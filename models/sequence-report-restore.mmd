@@ -1,0 +1,46 @@
+%% SQ-04 举报处置与原帖可见性恢复
+%% UC-17～18、UC-20，关联 UC-14～15、UC-21～22；AC-04
+sequenceDiagram
+autonumber
+actor Reporter as 举报者
+actor Reviewer as 授权审核人
+participant Report as 举报案件
+participant Visibility as 内容与公开入口
+participant Audit as 审计记录
+participant Notification as 通知事件
+actor Reader as 读者
+
+Reporter->>Report: 对可见帖子或回复提交类别及说明
+Report->>Report: 保存对象与当时的证据摘要
+Report->>Notification: 生成受理通知
+Report-->>Reporter: 返回受理状态
+Reviewer->>Report: 打开案件并核对会话、授权板块及上下文
+alt 超出版主管辖范围
+    Report-->>Reviewer: 拒绝直接处置并移交管理员
+    Note over Reviewer,Report: 移交后由管理员继续核实。
+else 当前审核人有权处理
+    Report-->>Reviewer: 提供可核实的证据
+end
+Reviewer->>Report: 有权审核人提交结论与理由
+alt 案件已被首个有效决定结案
+    Report-->>Reviewer: 返回已有结果
+else 首个有效结案
+    alt 举报成立并决定隐藏
+        Report->>Visibility: 隐藏目标并更新搜索、专题和旧直链的可见性
+    else 举报不成立
+        Report->>Visibility: 保持目标原有可见性
+    end
+    Report->>Audit: 记录原决定、操作者、理由与前后状态
+    Report->>Notification: 通知举报者和受影响作者
+end
+opt 原帖因处置被隐藏
+    Reader->>Visibility: 从搜索、专题或旧直链打开原帖
+    Visibility-->>Reader: 三处均不展示正文
+    opt 授权复核同意恢复
+        Reviewer->>Report: 提交恢复决定和理由
+        Report->>Visibility: 恢复为常规内容，专题继续引用同一原帖
+        Report->>Audit: 写入新决定并关联原处置
+        Reader->>Visibility: 从原专题打开
+        Visibility-->>Reader: 返回同一原帖
+    end
+end

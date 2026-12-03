@@ -1,0 +1,90 @@
+%% CL-03 评价、精选与社区治理
+%% UC-11～13、UC-17～19、UC-21～22
+classDiagram
+direction TB
+
+class Member["成员（CL-01）"]
+class Post["帖子（CL-01）"]
+class Comment["评论与回复（CL-01）"]
+class BoardGrant["板块授权（CL-01）"]
+class Notification["通知事件（CL-04）"]
+class HarvestRun["采集任务（CL-02）"]
+class ValueVote["价值评价"] {
+  方向
+  提交时刻
+  个人留存、有效或待复核
+  +撤回或改向()
+}
+class VoteReview["评价复核决定"] {
+  确认或剔除
+  理由
+}
+class Trust["信任等级"] {
+  注册时长
+  公开贡献及获评
+  +判定操作资格()
+}
+class AccountRestriction["账号处置"] {
+  限流、禁言或封禁
+  生效区间
+}
+class PersonalFilter["不感兴趣"] {
+  +过滤本人展示()
+}
+class Nomination["精选提名"] {
+  提名人
+  理由
+}
+class FeaturedCandidate["精选候选"] {
+  入池依据
+  +发起裁定()
+}
+class FeaturedDecision["精选与降权决定"] {
+  通过、退回、降权或复核
+  理由
+}
+class Report["举报案件"] {
+  类别和说明
+  证据摘要
+  受理状态和优先级
+  +受理或移交()
+}
+class ModerationDecision["处置决定"] {
+  结论和理由
+  +关联原决定()
+}
+class Audit["审计记录"] {
+  时间
+  操作者或任务号
+  目标
+  前后状态
+  理由
+}
+
+Member "1" -- "0..*" ValueVote : 提交
+Post "1" -- "0..*" ValueVote : 评价对象
+ValueVote "1" -- "0..*" VoteReview : 复核记录
+Member "1" -- "1" Trust : 操作时判定
+Member "1" -- "0..*" AccountRestriction : 被处置
+Member "1" -- "0..*" PersonalFilter : 个人偏好
+PersonalFilter "0..*" -- "1" Post : 仅过滤本人
+Member "1" -- "0..*" Nomination : 合资格时发起
+Nomination "0..*" -- "1" Post : 提名目标
+Post "1" -- "0..1" FeaturedCandidate : 当前候选
+FeaturedCandidate "0..1" -- "0..*" FeaturedDecision : 候选裁定
+Post "1" -- "0..*" FeaturedDecision : 精选或降权记录
+Member "1" -- "0..*" Report : 提交举报
+Report "0..*" --> "0..1" Post : 举报帖子
+Report "0..*" --> "0..1" Comment : 或举报回复
+Report "1" -- "0..*" ModerationDecision : 核实结论及复核
+ModerationDecision "0..*" --> "0..1" ModerationDecision
+ModerationDecision ..> BoardGrant : 核对版主管辖范围
+ModerationDecision ..> Notification : 通知当事人
+FeaturedDecision ..> Audit : 裁定原因与状态
+ModerationDecision ..> Audit : 处置与恢复
+AccountRestriction ..> Audit : 账号处置或权限调整
+Audit ..> HarvestRun : 自动操作按任务号查询
+
+note for ValueVote "每个成员对同一帖子最多保留一种价值评价。<br/>待复核、个人留存均不计入门槛。"
+note for FeaturedCandidate "候选来自已经公开的帖子。<br/>管理员确认后才能进入精选首页。"
+note for Report "举报对象是可见帖子或回复中的一种。<br/>普通成员无权改写审计记录。"

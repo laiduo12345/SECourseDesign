@@ -1,0 +1,49 @@
+%% SQ-05 身份验证、私有草稿和发布
+%% UC-01、UC-04、UC-22；AC-06；NFR-02、NFR-03
+sequenceDiagram
+autonumber
+actor Visitor as 游客
+participant Identity as 账号与会话
+participant Posting as 发帖与草稿
+participant Post as 帖子
+actor Other as 另一名成员
+
+Visitor->>Posting: 匿名尝试发帖
+Posting->>Identity: 校验会话
+Identity-->>Posting: 没有有效会话
+Posting-->>Visitor: 拒绝，帖子数不变
+Visitor->>Identity: 注册账号
+alt 账号未占用
+    Identity-->>Visitor: 注册成功
+else 账号已占用或重复注册
+    Identity-->>Visitor: 提示账号已存在，账号数不变
+end
+Visitor->>Identity: 使用账号登录
+alt 凭据有误
+    Identity-->>Visitor: 拒绝登录
+else 凭据正确
+    Identity-->>Visitor: 返回有时效的会话
+    Visitor->>Posting: 使用有效会话保存私有草稿
+    Posting->>Identity: 校验会话及操作权限
+    Posting->>Post: 保存归属于本人的草稿
+    Other->>Posting: 尝试读取或修改该草稿
+    Posting->>Post: 核对草稿归属
+    Posting-->>Other: 拒绝，原记录不变
+    Visitor->>Posting: 提交本人草稿发布
+    Posting->>Identity: 校验当前会话、角色和发布资格
+    Posting->>Posting: 核对发帖和回复的滚动配额
+    alt 授权、配额未满且对应必填项齐全
+        Posting->>Post: 发布普通帖子
+        Posting-->>Visitor: 返回可见帖子
+    else 授权不足或资料不全
+        Posting-->>Visitor: 给出原因，草稿仍为私有
+    else 超出配额
+        Posting-->>Visitor: 拒绝写入并给出最早可重试时间
+    end
+    Visitor->>Identity: 退出
+    Identity-->>Visitor: 旧会话失效
+    Visitor->>Posting: 用旧会话尝试发帖
+    Posting->>Identity: 校验旧会话
+    Identity-->>Posting: 已失效
+    Posting-->>Visitor: 拒绝，帖子数不变
+end

@@ -1,0 +1,60 @@
+%% SQ-03 合资格评价、精选和降权
+%% UC-11～13、UC-19；AC-03、AC-09、AC-11～13
+sequenceDiagram
+autonumber
+actor Member as 成员
+participant Platform as 评价与精选
+participant Vote as 价值评价
+participant Featured as 精选候选
+participant Notification as 通知事件
+actor Admin as 管理员
+
+Member->>Platform: 对可见帖子评价、撤回、改向或提名
+Platform->>Platform: 按操作时的会话、信誉和处置记录判定资格
+alt 禁言封禁或无有效会话
+    Platform-->>Member: 拒绝操作
+else 合资格提名
+    Platform->>Featured: 建立或复用唯一候选
+else 提名资格不足
+    Platform-->>Member: 拒绝提名
+else 撤回或改向
+    Platform->>Vote: 原票离开原方向窗口，有效计数同步更新
+    Note over Platform,Vote: 改向后的新票沿用下方评价判定。
+else 提交或重试同向评价
+    alt 同一选择重试
+        Vote-->>Member: 返回首次回执和提交时间
+    else 评价资格不足但允许保留
+        Platform->>Vote: 留存个人选择，门槛计数不变
+    else 合资格的新评价
+        Platform->>Vote: 统计同帖同向 60 秒窗口内的不同合资格成员
+        Note over Platform,Vote: 窗口左端点不计入本次统计，旧票原有有效性保留。
+        alt 含当前成员达到 3 人
+            Platform->>Vote: 仅本次触发票待复核，原有效票不变
+            Note over Vote,Admin: 时间窗口到期不自动放行。
+            Admin->>Platform: 确认或剔除待复核评价
+            alt 确认且该选择仍保留并且待审
+                Platform->>Vote: 只计入一次有效票
+            else 剔除、已撤回、已改向或重复复核
+                Platform->>Vote: 有效计数保持不变
+            end
+        else 少于 3 人
+            Platform->>Vote: 新票立即生效
+        end
+    end
+end
+opt 有效票变化后达到门槛
+    alt 3 个不同合资格成员有效正评
+        Platform->>Featured: 建立或复用唯一候选
+    else 3 个不同合资格成员有效低评
+        Platform->>Featured: 降权、撤出精选并送复核
+    end
+end
+opt 有待裁定的精选候选或降权复核
+    Admin->>Platform: 核对证据并记录决定和理由
+    alt 确认入选或恢复精选
+        Platform->>Featured: 展示仍可公开的内容
+        Platform->>Notification: 入选时通知内容贡献者
+    else 退回候选或维持降权
+        Platform->>Featured: 保留常规展示或维持降权
+    end
+end

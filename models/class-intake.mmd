@@ -1,0 +1,93 @@
+%% CL-02 外链推荐、采集与候选审核
+%% UC-05、UC-08～10、UC-23～24
+classDiagram
+direction LR
+
+class Member["成员（CL-01）"]
+class Post["帖子（CL-01）"]
+class Audit["审计记录（CL-03）"]
+class Recommendation["外链推荐记录"] {
+  提交的原文链接
+  推荐理由
+  回执
+  +保留提交内容()
+}
+class Resource["原文资源"] {
+  当前标题
+  原作者署名
+  +按规范地址或别名查重()
+  +对照标题和摘要初筛()
+}
+class Address["原文地址"] {
+  原始 URL
+  规范 URL
+  主地址或已确认别名
+}
+class Version["内容版本"] {
+  标题
+  摘要
+  原文发布时间
+  +保留同源更新及公开版本()
+}
+class Source["内容源"] {
+  订阅地址
+  启停状态
+  采集周期
+  领域
+  自动或审核发布策略
+  +维护策略()
+}
+class SourceSuggestion["来源建议"] {
+  建议地址
+  推荐理由
+}
+class SeedImport["种子导入"] {
+  遴选理由
+  +批量导入()
+}
+class HarvestRun["采集任务"] {
+  任务号
+  结果、新增与重复计数
+  自动重试次数
+  +采集或重跑()
+}
+class Candidate["待发布候选"] {
+  候选原文链接
+  标题和摘要
+  送审理由
+  审核状态
+  +补全元数据()
+}
+class Decision["审核决定"] {
+  通过、确认重复或退回
+  理由
+  +应用一次()
+}
+class AiSuggestion["AI 建议（E，可选）"] {
+  生成来源
+  摘要、标签或审核建议
+  +编辑或丢弃()
+}
+
+Member "1" -- "0..*" Recommendation : 提交
+Member "1" -- "0..*" SourceSuggestion : 建议
+Recommendation "0..*" -- "0..1" Resource : 关联原文
+Recommendation "0..1" -- "0..1" Candidate : 疑似重复送审
+Resource "1" -- "1..*" Address : 主地址与别名
+Resource "1" -- "1..*" Version : 版本历史
+Resource "0..1" -- "0..1" Post : 对应公开记录
+Source "1" -- "0..*" HarvestRun : 逐源采集
+Source "0..1" -- "0..*" Resource : 采集来源
+HarvestRun "0..1" -- "0..*" Candidate : 送审条目
+SeedImport "0..1" -- "0..*" Candidate : 批量导入的送审条目
+SeedImport "0..1" -- "0..*" Resource : 已收录的种子
+Candidate "0..*" ..> "0..*" Resource : 匹配候选原文
+Candidate "1" -- "0..*" Decision : 审核历史
+Candidate "0..1" -- "0..*" AiSuggestion : 辅助信息
+Member "1" -- "0..*" Decision : 管理员复核
+Decision ..> Audit : 记录人或任务与理由
+HarvestRun ..> Audit : 自动发布留痕
+
+note for Resource "同一规范 URL 指向同一原文记录。确认重复时将新地址关联为别名。"
+note for Candidate "缺少原文链接的候选不可发布。疑似重复须人工复核。"
+note for AiSuggestion "建议超时可改走规则初筛或人工队列。发布由业务审核决定。"

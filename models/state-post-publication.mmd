@@ -1,0 +1,39 @@
+%% ST-01 帖子发布状态
+%% UC-04～05、UC-10、UC-17～18
+stateDiagram-v2
+direction LR
+
+state "草稿" as Draft
+state "待审核" as Pending
+state "公开" as Public
+state "隐藏" as Hidden
+state "下架" as Withdrawn
+state "已删除" as Deleted
+
+[*] --> Draft : 作者保存草稿
+[*] --> Pending : 外部条目需要人工审核
+[*] --> Public : 外部条目通过校验且满足直接发布条件
+Draft --> Public : 作者提交 [必填项满足且可直接发布]
+Draft --> Pending : 外链草稿提交 [疑似重复待复核]
+Pending --> Public : 人工审核通过 [资料齐全且允许发布]
+Public --> Hidden : 授权版主隐藏
+Public --> Withdrawn : 管理员下架
+Hidden --> Public : 授权人员恢复 / 作为常规内容展示
+Withdrawn --> Public : 授权人员恢复 / 作为常规内容展示
+Public --> Deleted : 作者删除本人帖子或管理员删除
+Hidden --> Deleted : 管理员删除
+Withdrawn --> Deleted : 管理员删除
+Deleted --> [*]
+
+note right of Pending
+    待审期间，搜索、最新和板块均不展示候选。
+    退回或关联已有原文时不生成公开帖，见 ST-02。
+end note
+note right of Hidden
+    隐藏、下架或删除后撤下公开入口，
+    包括推荐流、旧直链和专题知识库。
+end note
+note right of Public
+    常规、候选、精选和降权属于独立推荐状态。
+    恢复后重新加精须重新走遴选流程。
+end note

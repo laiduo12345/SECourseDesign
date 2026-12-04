@@ -28,12 +28,16 @@ class Role["角色"] {
 class BoardGrant["板块授权"] {
   +核对处置范围()
 }
-class Board["板块"]
+class Board["板块"] {
+  名称
+}
 class Post["帖子"] {
   标题
   类型
   发布状态
   推荐状态
+  发布时间
+  更新时间
   +保存私有草稿()
   +校验后发布()
   +按可见性筛选()
@@ -49,7 +53,9 @@ class Adoption["采纳记录"] {
   采纳时间
   +更换当前采纳()
 }
-class Tag["标签"]
+class Tag["标签"] {
+  名称
+}
 class Bookmark["收藏"] {
   +收藏或取消()
 }

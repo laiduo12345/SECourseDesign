@@ -1,0 +1,26 @@
+%% ST-03 举报案件的处理状态
+%% UC-17～18，关联 UC-20～21
+stateDiagram-v2
+direction LR
+
+state "已受理" as Accepted
+state "核实中" as Verifying
+state "已移交" as Escalated
+state "已结案" as Closed
+
+[*] --> Accepted : 成员举报可见对象 / 保存证据并反馈受理
+Accepted --> Verifying : 有权审核人开始核实
+Verifying --> Escalated : 超出版主管辖范围 / 移交管理员
+Escalated --> Verifying : 管理员接手核实
+Verifying --> Closed : 首个有效决定 [成立] / 执行处置、记录理由并通知
+Verifying --> Closed : 首个有效决定 [不成立] / 保留内容、记录理由并通知
+Closed --> Closed : 复核同意恢复 / 新决定关联原决定，保留结案记录
+
+note right of Verifying
+    按举报对象所属板块核对版主权限。
+    结案前核对原文及上下文。
+end note
+note right of Closed
+    重复提交或并发决定只接受首次有效结案。
+    恢复须记录执行人及前后状态。
+end note

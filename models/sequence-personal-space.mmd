@@ -1,0 +1,43 @@
+%% SQ-09 个人主页、收藏、关注与浏览历史
+%% UC-02～03，关联 UC-07、UC-20；NFR-02～04
+sequenceDiagram
+autonumber
+actor Reader as 读者或成员
+participant Space as 个人空间
+participant Profile as 个人资料与公开贡献
+participant Records as 收藏、关注和浏览历史
+participant Content as 原帖及可见性
+
+Reader->>Space: 访问个人主页
+Space->>Profile: 读取资料及原创、推荐与贡献
+Space->>Content: 按读者权限筛选其中的公开内容
+Space-->>Reader: 返回个人资料与可读的公开贡献
+
+Reader->>Space: 编辑资料或访问、操作个人记录
+Space->>Space: 核验当前会话与记录归属
+alt 未登录或目标不属于本人
+    Space-->>Reader: 拒绝访问或修改
+else 本人的同一变更请求已处理
+    Space-->>Reader: 返回首次回执
+else 本人操作
+    alt 编辑个人资料
+        Space->>Profile: 保存昵称、头像、简介和技术栈
+    else 收藏帖子或关注作者、标签、内容源
+        Space->>Records: 核对可收藏的帖子或可关注的目标
+        alt 目标可用
+            Space->>Records: 按成员和目标建立或复用唯一关系
+        else 目标不可用
+            Records-->>Space: 返回原因，保留原记录
+        end
+    else 取消收藏或取消关注
+        Space->>Records: 移除指定关系，重复取消保持移除状态
+    else 查看收藏、关注或浏览历史
+        Space->>Records: 读取本人记录
+        Space->>Content: 回显帖子前复查其可读性
+    else 清理浏览历史
+        Space->>Records: 清理本人的浏览记录
+    end
+    Space-->>Reader: 返回个人记录或本次处理结果
+end
+Note over Space,Records: 变更请求按动作标识去重，首次成功的变更与回执一同保存。
+Note over Space,Records: 取消订阅后，关注流按本人剩余关注计算，见 SQ-10。

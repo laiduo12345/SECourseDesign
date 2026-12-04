@@ -1,5 +1,5 @@
 %% CL-03 评价、精选与社区治理
-%% UC-11～13、UC-17～19、UC-21～22
+%% UC-11～13、UC-17～19、UC-21～22，关联 UC-03、UC-07、UC-20
 classDiagram
 direction TB
 
@@ -10,13 +10,19 @@ class BoardGrant["板块授权（CL-01）"]
 class Notification["通知事件（CL-04）"]
 class HarvestRun["采集任务（CL-02）"]
 class ValueVote["价值评价"] {
-  方向
-  提交时刻
-  个人留存、有效或待复核
+  当前选择（可无）
   +撤回或改向()
+}
+class VoteSubmission["单次评价提交"] {
+  提交标识
+  方向
+  接收时刻及接收顺序
+  提交时的评价资格与信誉层级
+  状态
 }
 class VoteReview["评价复核决定"] {
   确认或剔除
+  决定时间
   理由
 }
 class Trust["信任等级"] {
@@ -29,7 +35,7 @@ class AccountRestriction["账号处置"] {
   生效区间
 }
 class PersonalFilter["不感兴趣"] {
-  +过滤本人展示()
+  +过滤本人的推荐与关注展示()
 }
 class Nomination["精选提名"] {
   提名人
@@ -40,8 +46,18 @@ class FeaturedCandidate["精选候选"] {
   +发起裁定()
 }
 class FeaturedDecision["精选与降权决定"] {
-  通过、退回、降权或复核
+  通过、退回、降权或恢复决定
+  决定时间
   理由
+}
+class FeaturedList["精选首页榜单"] {
+  榜单标识
+  榜单日期与发布时间
+  +发布首页榜单()
+}
+class FeaturedPlacement["首页展示项"] {
+  展示顺序
+  常规位或探索位
 }
 class Report["举报案件"] {
   类别和说明
@@ -50,6 +66,8 @@ class Report["举报案件"] {
   +受理或移交()
 }
 class ModerationDecision["处置决定"] {
+  处置时间
+  处置动作（举报不成立时可无）
   结论和理由
   +关联原决定()
 }
@@ -63,7 +81,10 @@ class Audit["审计记录"] {
 
 Member "1" -- "0..*" ValueVote : 提交
 Post "1" -- "0..*" ValueVote : 评价对象
-ValueVote "1" -- "0..*" VoteReview : 复核记录
+ValueVote "1" -- "1..*" VoteSubmission : 选择历史
+ValueVote "0..1" --> "0..1" VoteSubmission : 当前选择
+VoteSubmission "1" -- "0..1" VoteReview : 首个有效复核
+Member "1" -- "0..*" VoteReview : 管理员复核
 Member "1" -- "1" Trust : 操作时判定
 Member "1" -- "0..*" AccountRestriction : 被处置
 Member "1" -- "0..*" PersonalFilter : 个人偏好
@@ -73,18 +94,31 @@ Nomination "0..*" -- "1" Post : 提名目标
 Post "1" -- "0..1" FeaturedCandidate : 当前候选
 FeaturedCandidate "0..1" -- "0..*" FeaturedDecision : 候选裁定
 Post "1" -- "0..*" FeaturedDecision : 精选或降权记录
+FeaturedList "1" -- "0..*" FeaturedPlacement : 已发布的位置
+Post "1" -- "0..*" FeaturedPlacement : 首页展示历史
 Member "1" -- "0..*" Report : 提交举报
 Report "0..*" --> "0..1" Post : 举报帖子
 Report "0..*" --> "0..1" Comment : 或举报回复
-Report "1" -- "0..*" ModerationDecision : 核实结论及复核
-ModerationDecision "0..*" --> "0..1" ModerationDecision
+Report "0..1" -- "0..*" ModerationDecision : 关联案件
+Member "1" -- "0..*" ModerationDecision : 有权操作者
+ModerationDecision "0..*" --> "0..1" Post : 处置帖子
+ModerationDecision "0..*" --> "0..1" Comment : 或处置回复
+ModerationDecision "0..*" --> "0..1" ModerationDecision : 复核关联原决定
 ModerationDecision ..> BoardGrant : 核对版主管辖范围
 ModerationDecision ..> Notification : 通知当事人
 FeaturedDecision ..> Audit : 裁定原因与状态
+FeaturedDecision ..> Notification : 入选通知
+VoteReview ..> Audit : 复核原因与状态
 ModerationDecision ..> Audit : 处置与恢复
 AccountRestriction ..> Audit : 账号处置或权限调整
 Audit ..> HarvestRun : 自动操作按任务号查询
 
-note for ValueVote "每个成员对同一帖子最多保留一种价值评价。<br/>待复核、个人留存均不计入门槛。"
+note for ValueVote "首版只评价帖子。每个成员与帖子组合只有一条评价，至多一个当前选择。<br/>同向重试复用首次回执，改向产生新提交。"
+note for VoteSubmission "窗口统计用提交时资格与接收时间，剔除、撤回或被替换的票退出窗口。<br/>复核锁定具体提交，只有当前且待复核的票可改变计数。"
 note for FeaturedCandidate "候选来自已经公开的帖子。<br/>管理员确认后才能进入精选首页。"
-note for Report "举报对象是可见帖子或回复中的一种。<br/>普通成员无权改写审计记录。"
+note for FeaturedDecision "当前精选资格的入选时间取批准决定的时间。<br/>复核恢复原精选资格时沿用该批准决定。"
+note for FeaturedList "按平台配置的时区将每日第一个成功发布的榜单定为首榜。<br/>同榜单同一帖子只出现一次，生成重试沿用已发布结果。"
+note for FeaturedPlacement "帖子的首次首页展示时间取最早已发布位置的榜单发布时间。<br/>常规位和探索位都计入首页展示历史。"
+note for Report "举报对象是可见帖子或回复中的一种。<br/>同一案件只接受首个有效结案决定，复核另记。"
+note for ModerationDecision "直接版务无需案件。决定必须指向一个目标，案件处置的目标须与案件一致。<br/>管理员可全站处置，版主按目标所属板块授权。"
+note for Audit "普通成员无权改写审计记录。"

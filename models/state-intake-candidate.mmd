@@ -1,0 +1,28 @@
+%% ST-02 待发布候选的审核状态
+%% UC-05、UC-09～10
+stateDiagram-v2
+direction LR
+
+state "待审核" as Pending
+state "已关联原帖" as Linked
+state "已通过并发布" as Published
+state "已退回" as Returned
+
+[*] --> Pending : 疑似重复或来源策略要求人审
+Pending --> Pending : 管理员补全元数据
+Pending --> Linked : 确认重复 / 关联原文及地址别名
+Pending --> Published : 审核通过 [独立条目、原文链接齐全、来源允许发布]
+Pending --> Returned : 审核退回 [已填写理由]
+Linked --> [*]
+Published --> [*]
+Returned --> [*]
+
+note right of Pending
+    停用源的未审候选暂停发布。
+    可信源仅在无疑点时可走自动发布。
+    等价地址直接复用原记录，见 SQ-01、SQ-02。
+end note
+note right of Published
+    重复提交审核决定沿用已有结果，
+    同一原文最多产生一个公开条目。
+end note

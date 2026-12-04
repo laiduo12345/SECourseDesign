@@ -1,0 +1,99 @@
+%% CL-01 账号、权限与社区内容
+%% UC-01～04、UC-06～07、UC-22
+classDiagram
+direction LR
+
+class Member["成员"] {
+  账号
+  注册时间
+  +注册()
+  +登录()
+}
+class Session["会话"] {
+  有效期
+  失效时间
+  +校验()
+  +退出()
+}
+class Profile["个人资料"] {
+  昵称
+  头像
+  简介
+  技术栈
+  +本人修改()
+}
+class Role["角色"] {
+  角色名称
+}
+class BoardGrant["板块授权"] {
+  +核对处置范围()
+}
+class Board["板块"] {
+  名称
+}
+class Post["帖子"] {
+  标题
+  类型
+  发布状态
+  推荐状态
+  发布时间
+  更新时间
+  +保存私有草稿()
+  +校验后发布()
+  +按可见性筛选()
+}
+class Comment["评论与回复"] {
+  正文
+  +发布回复()
+}
+class Answer["答案"] {
+  正文
+}
+class Adoption["采纳记录"] {
+  采纳时间
+  +更换当前采纳()
+}
+class Tag["标签"] {
+  名称
+}
+class Bookmark["收藏"] {
+  +收藏或取消()
+}
+class Follow["关注"] {
+  目标类别
+  +关注或取消()
+}
+class ContentSource["内容源（CL-02）"]
+class BrowsingHistory["浏览历史"] {
+  最近访问时间
+  +本人清理()
+}
+
+Member "1" -- "0..*" Session : 登录建立
+Member "1" -- "1" Profile : 维护
+Member "0..*" -- "1..*" Role : 持有
+Member "1" -- "0..*" BoardGrant : 版主授权
+BoardGrant "0..*" -- "1" Board : 限定板块
+Member "0..1" -- "0..*" Post : 站内作者
+Board "0..1" -- "0..*" Post : 归属
+Post "0..*" -- "0..*" Tag : 标记
+Post "1" -- "0..*" Comment : 讨论
+Comment "0..1" -- "0..*" Comment : 父回复
+Member "1" -- "0..*" Comment : 撰写
+Post "1" -- "0..*" Answer : 技术问答
+Member "1" -- "0..*" Answer : 回答
+Post "1" -- "0..*" Adoption : 采纳历史
+Post "1" ..> "0..1" Adoption : 当前采纳
+Adoption "0..*" -- "1" Answer : 选中的答案
+Member "1" -- "0..*" Bookmark : 本人收藏
+Bookmark "0..*" -- "1" Post : 目标
+Member "1" -- "0..*" Follow : 本人关注
+Follow "0..*" ..> "0..1" Member : 作者
+Follow "0..*" ..> "0..1" Tag : 标签
+Follow "0..*" ..> "0..1" ContentSource : 来源
+Member "1" -- "0..*" BrowsingHistory : 本人历史
+BrowsingHistory "0..*" -- "1" Post : 访问对象
+
+note for Post "私有草稿仅作者可读写。发布前须选定板块。<br/>游客仅能读取公开内容。检索按读者权限筛选。"
+note for Adoption "仅提问者可选取本题答案。更换后保留历史，当前采纳最多一项。"
+note for Follow "每条关注只指向作者、标签、来源中的一种。"

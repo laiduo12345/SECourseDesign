@@ -1,0 +1,50 @@
+%% SQ-02 采集分流与中断恢复
+%% UC-08～10、UC-23；AC-01、AC-02、AC-07、AC-10；NFR-04、NFR-08
+sequenceDiagram
+autonumber
+actor Admin as 管理员
+participant Scheduler as 调度与采集
+participant Source as 内容源
+participant Run as 采集任务
+participant Resource as 原文资源
+participant Candidate as 待发布候选
+
+Note over Scheduler,Source: 定时调度或管理员触发，仅拉取本轮启用的来源。
+loop 逐个启用源
+    Scheduler->>Run: 记录任务号与本轮来源
+    Scheduler->>Source: 拉取并解析 RSS 或 Atom
+    alt 源超时或格式错误
+        opt 超时
+            Scheduler->>Source: 自动重试，最多 3 次
+        end
+        opt 格式错误或超时重试耗尽
+            Scheduler->>Run: 标记该源失败并记录原因
+            Note over Scheduler,Run: 继续其他来源；管理员可手动重跑故障源。
+        end
+    end
+    opt 获得有效订阅数据，包括重试成功
+        loop 每条解析结果
+            Scheduler->>Resource: 按规范地址及内容特征查重
+            alt 命中已有地址或别名
+                Resource-->>Scheduler: 复用原记录；同源更新追加版本
+            else 疑似重复、新源或策略要求人审
+                Scheduler->>Candidate: 写入待审条目并记录原因
+            else 可信自动源且无疑点
+                Scheduler->>Resource: 写入常规公开条目
+            end
+        end
+        alt 本轮正常结束
+            Scheduler->>Run: 确认任务并记录新增、重复与失败数
+        else 条目已写入但任务确认前中断
+            Note over Run,Resource: 已写入的条目仍可通过规范地址识别。
+            Admin->>Scheduler: 恢复后重跑
+            Scheduler->>Resource: 复核本批规范地址，复用已有项并补齐缺失项
+            Scheduler->>Candidate: 复用已有候选，补齐缺失候选
+            Scheduler->>Run: 确认重跑结果
+        end
+    end
+end
+opt 人工复核待审条目
+    Admin->>Candidate: 核对原文和疑似匹配，处理通过、关联或退回
+    Note over Candidate: 审核决定见 ST-02；停用源的未审候选暂停发布。
+end

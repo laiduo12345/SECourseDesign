@@ -1,0 +1,55 @@
+%% CL-04 专题知识库、周报与站内通知
+%% UC-14～16、UC-20，关联 UC-06、UC-17
+classDiagram
+direction TB
+
+class Post["帖子（CL-01）"]
+class Member["成员（CL-01）"]
+class Topic["技术专题"] {
+  封面与简介
+  +编排目录()
+}
+class TopicEntry["专题条目"] {
+  排序位置
+}
+class KnowledgeEntry["知识条目"] {
+  过时标记
+  来源（派生）
+  +检查原帖可见性()
+}
+class Correction["勘误"] {
+  适用版本
+  说明
+  记录时间
+}
+class Digest["社区周报（E）"] {
+  周期
+  草稿或已发布
+  +汇总本期可见精选()
+  +确认发布()
+}
+class Notification["通知事件"] {
+  事件来源和业务对象
+  发生时间
+  +按事件去重投递()
+}
+class InboxItem["收件记录"] {
+  已读状态
+  归档状态
+  +标记已读()
+  +归档()
+}
+
+Member "1" -- "0..*" Topic : 管理员编排
+Topic "1" -- "0..*" TopicEntry : 顺序收录
+TopicEntry "0..*" --> "1" KnowledgeEntry : 收录知识
+KnowledgeEntry "0..*" --> "1" Post : 引用原帖
+KnowledgeEntry "1" -- "0..*" Correction : 适用版本与勘误
+Digest "0..*" ..> "0..*" Post
+Digest "0..1" ..> "0..1" Notification : 确认发布产生事件
+Notification "1" -- "0..*" InboxItem : 按收件人投递
+Member "1" -- "0..*" InboxItem : 本人收件箱
+
+note for TopicEntry "同一专题内同一原帖只收录一次。<br/>原帖不可见时，公开检索与专题均停止展示。"
+note for KnowledgeEntry "沿原帖引用取得筛选所需的来源。站内内容标记为站内。<br/>外部内容取 CL-02 的内容源，未关联时取原文网站。"
+note for Notification "评论、采纳、举报进度等业务动作可触发通知。<br/>同一事件重试不增加消息数或未读数。"

@@ -1,17 +1,17 @@
 %% SQ-02 采集分流与中断恢复
-%% UC-08～10、UC-23；AC-01、AC-02、AC-07、AC-10；NFR-04、NFR-08
+%% UC-08～10、UC-21、UC-23；AC-01、AC-02、AC-07、AC-10；NFR-04、NFR-08
 sequenceDiagram
 autonumber
 actor Admin as 管理员
 participant Scheduler as 调度与采集
 participant Source as 内容源
 participant Run as 采集任务
-participant Resource as 原文资源
+participant Intake as 外部条目处理
 participant Candidate as 待发布候选
 
 Note over Scheduler,Source: 定时调度或管理员触发，仅拉取本轮启用的来源。
 loop 逐个启用源
-    Scheduler->>Run: 记录任务号与本轮来源
+    Scheduler->>Run: 记录任务号、批次和来源
     Scheduler->>Source: 拉取并解析 RSS 或 Atom
     alt 源超时或格式错误
         opt 超时
@@ -24,27 +24,30 @@ loop 逐个启用源
     end
     opt 获得有效订阅数据，包括重试成功
         loop 每条解析结果
-            Scheduler->>Resource: 按规范地址及内容特征查重
-            alt 命中已有地址或别名
-                Resource-->>Scheduler: 复用原记录；同源更新追加版本
+            Scheduler->>Intake: 按批次和条目标识处理，查询规范 URL
+            alt 本批输入已有处理结果
+                Intake-->>Scheduler: 复用该条结果
+            else 命中已有原文地址或别名
+                Intake->>Intake: 关联原文并记录结果，同源更新仅追加一次新版本
+            else 命中同地址的待审项
+                Intake->>Candidate: 复用候选，追加本次采集来源
             else 疑似重复、新源或策略要求人审
-                Scheduler->>Candidate: 写入待审条目并记录原因
+                Intake->>Candidate: 建立待审项并记录原因与采集来源
             else 可信自动源且无疑点
-                Scheduler->>Resource: 写入常规公开条目
+                Intake->>Intake: 建立唯一原文与常规帖，记录自动发布任务号
             end
+            Note over Run,Intake: 条目变更与处理结果一同落地，任务按本批结果汇总。
         end
         alt 本轮正常结束
             Scheduler->>Run: 确认任务并记录新增、重复与失败数
         else 条目已写入但任务确认前中断
-            Note over Run,Resource: 已写入的条目仍可通过规范地址识别。
-            Admin->>Scheduler: 恢复后重跑
-            Scheduler->>Resource: 复核本批规范地址，复用已有项并补齐缺失项
-            Scheduler->>Candidate: 复用已有候选，补齐缺失候选
-            Scheduler->>Run: 确认重跑结果
+            Admin->>Scheduler: 恢复并重跑原批次
+            Scheduler->>Intake: 复用已落地结果，仅处理缺失项
+            Scheduler->>Run: 按逐条结果确认并汇总，无重复计数
         end
     end
 end
 opt 人工复核待审条目
     Admin->>Candidate: 核对原文和疑似匹配，处理通过、关联或退回
-    Note over Candidate: 审核决定见 ST-02；停用源的未审候选暂停发布。
+    Note over Candidate: 按 ST-02 处理并同步回执。候选的采集源停用时暂停通过发布。
 end

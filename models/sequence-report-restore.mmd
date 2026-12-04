@@ -3,8 +3,11 @@
 sequenceDiagram
 autonumber
 actor Reporter as 举报者
-actor Reviewer as 授权审核人
+actor Moderator as 版主
+actor Admin as 管理员
+actor Reviewer as 当前有权审核人
 participant Report as 举报案件
+participant Moderation as 内容处置
 participant Visibility as 内容与公开入口
 participant Audit as 审计记录
 participant Notification as 通知事件
@@ -14,34 +17,49 @@ Reporter->>Report: 对可见帖子或回复提交类别及说明
 Report->>Report: 保存对象与当时的证据摘要
 Report->>Notification: 生成受理通知
 Report-->>Reporter: 返回受理状态
-Reviewer->>Report: 打开案件并核对会话、授权板块及上下文
-alt 超出版主管辖范围
-    Report-->>Reviewer: 拒绝直接处置并移交管理员
-    Note over Reviewer,Report: 移交后由管理员继续核实。
-else 当前审核人有权处理
-    Report-->>Reviewer: 提供可核实的证据
+alt 版主尝试核实案件
+    Moderator->>Report: 打开案件，核对会话及目标所属板块
+    alt 超出版主管辖范围
+        Report-->>Moderator: 移交并结束该版主的处理
+        Admin->>Report: 接手核实证据和上下文
+    else 版主有权处理
+        Report-->>Moderator: 提供可核实的证据
+    end
+else 管理员直接核实案件
+    Admin->>Report: 打开案件并核实证据和上下文
 end
-Reviewer->>Report: 有权审核人提交结论与理由
-alt 案件已被首个有效决定结案
-    Report-->>Reviewer: 返回已有结果
+Note over Reviewer,Report: 有权审核人是有管辖权的版主或处理此案的管理员。
+Reviewer->>Report: 提交结论与理由，复验会话与案件权限
+alt 无权处理当前案件
+    Report-->>Reviewer: 拒绝结案
+else 案件已经结案
+    Report-->>Reviewer: 返回首个有效结果
 else 首个有效结案
-    alt 举报成立并决定隐藏
-        Report->>Visibility: 隐藏目标并更新板块列表、搜索、专题及直链的可见性
+    alt 举报成立
+        Report->>Moderation: 记录关联案件的决定并处置目标
+        alt 决定隐藏帖子
+            Moderation->>Visibility: 撤下原帖及相关公开入口
+        else 决定隐藏回复
+            Moderation->>Visibility: 仅撤下目标回复
+        else 其他已授权处置
+            Moderation->>Visibility: 按 SQ-06 的动作规则更新目标
+        end
     else 举报不成立
-        Report->>Visibility: 保持目标原有可见性
+        Report->>Moderation: 记录结论和原状态
     end
     Report->>Audit: 记录原决定、操作者、理由与前后状态
-    Report->>Notification: 通知举报者和受影响作者
+    Report->>Notification: 记录同一结案事件，通知举报者和受影响作者
 end
+Note over Report,Audit: 首次有效结案、内容处置和审计一起生效。
 opt 原帖因处置被隐藏
     Reader->>Visibility: 在板块列表、搜索和专题中查找原帖
     Visibility-->>Reader: 三处均撤下该帖
     Reader->>Visibility: 打开原帖旧直链
     Visibility-->>Reader: 正文不可见
     opt 授权复核同意恢复
-        Reviewer->>Report: 提交恢复决定和理由
-        Report->>Visibility: 恢复为常规内容，专题继续引用同一原帖
-        Report->>Audit: 写入新决定并关联原处置
+        Reviewer->>Moderation: 提交恢复决定和理由，核对权限和待恢复的原处置
+        Moderation->>Visibility: 恢复同一原帖并按常规内容展示
+        Moderation->>Audit: 写入新决定并关联原处置，保留原结案
         Reader->>Visibility: 分别从原专题和旧直链打开
         Visibility-->>Reader: 两个入口均返回同一原帖
     end

@@ -1,0 +1,43 @@
+%% SQ-06 直接版务与内容可见性
+%% UC-18、UC-21～22，关联 UC-07、UC-14～15、UC-17；AC-04、NFR-02、NFR-07
+sequenceDiagram
+autonumber
+actor Operator as 版主或管理员
+actor Member as 回复者
+participant Moderation as 内容处置
+participant Scope as 会话与板块授权
+participant Content as 帖子与回复
+participant Featured as 精选遴选
+participant Audit as 审计记录
+
+Operator->>Moderation: 对帖子或回复提交版务动作及理由
+Moderation->>Scope: 校验会话、动作权限和目标所属板块
+alt 无权限
+    Moderation-->>Operator: 拒绝操作，内容和决定均无变化
+else 同一动作请求已处理
+    Moderation-->>Operator: 返回首次结果
+else 操作获授权
+    Moderation->>Content: 校验目标当前状态，恢复时核对对应原决定
+    alt 状态不允许该动作
+        Moderation-->>Operator: 返回原因，保留现状
+    else 可执行
+        alt 隐藏或恢复回复
+            Moderation->>Content: 更新该回复，所属帖可见性保持原状
+        else 隐藏、下架或删除帖子
+            Moderation->>Content: 更新发布状态，使所有公开入口撤下原帖
+        else 恢复可恢复的帖子
+            Moderation->>Content: 恢复同一原帖，按常规未置顶内容展示
+        else 锁定或置顶
+            Moderation->>Content: 锁定限制新回复，置顶仅展示可读的公开帖
+        else 提交加精或管理员加精
+            Moderation->>Featured: 提交候选或按 SQ-03 记录管理员裁定
+        end
+        Moderation->>Audit: 记录独立版务决定、理由及前后状态
+        Moderation-->>Operator: 返回决定与处置结果
+    end
+end
+opt 成员尝试回复已锁定的可见帖子
+    Member->>Content: 提交新回复
+    Content-->>Member: 拒绝发布回复，原帖仍可访问
+end
+Note over Scope,Content: 回复的板块从所属帖子取得。推荐、搜索、置顶、专题与直链共用原帖可见性判断。

@@ -15,7 +15,7 @@ class TopicEntry["专题条目"] {
 class KnowledgeEntry["知识条目"] {
   过时标记
   来源（派生）
-  +检查原帖可见性()
+  +按读者检查原帖可见性()
 }
 class Correction["勘误"] {
   适用版本
@@ -50,6 +50,6 @@ Digest "0..1" ..> "0..1" Notification : 确认发布产生事件
 Notification "1" -- "0..*" InboxItem : 按收件人投递
 Member "1" -- "0..*" InboxItem : 本人收件箱
 
-note for TopicEntry "同一专题内同一原帖只收录一次。<br/>原帖不可见时，公开检索与专题均停止展示。"
+note for TopicEntry "同一专题内同一原帖只收录一次。<br/>公开检索、专题及条目详情都按原帖可见性筛选。<br/>隐藏原帖时保留专题引用，恢复后继续引用同一帖。"
 note for KnowledgeEntry "沿原帖引用取得筛选所需的来源。站内内容标记为站内。<br/>外部内容取 CL-02 的内容源，未关联时取原文网站。"
 note for Notification "评论、采纳、举报进度等业务动作可触发通知。<br/>同一事件重试不增加消息数或未读数。"

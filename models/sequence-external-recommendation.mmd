@@ -1,41 +1,52 @@
 %% SQ-01 外链推荐与人工复核
-%% UC-05、UC-10；AC-01、AC-07、AC-10 的推荐分支
+%% UC-04～05、UC-10；AC-01、AC-07、AC-10 的推荐分支
 sequenceDiagram
 autonumber
 actor Member as 成员
 participant Platform as 推荐与发布
-participant Resource as 原文资源
-participant Candidate as 待发布候选
+participant Intake as 外部条目处理
+participant Candidate as 候选审核
+participant Post as 帖子与草稿
 actor Admin as 管理员
 
-Member->>Platform: 提交标题、原文、来源、板块与推荐理由
+Member->>Platform: 提交外链表单或本人外链草稿
 Platform->>Platform: 检查外链权限与必填项
 alt 无权限或必填项缺失
     Platform-->>Member: 保留输入并提示原因
 else 有权且资料齐全
-    Platform->>Resource: 按规范 URL 与已确认别名查重
-    alt 等价 URL 命中
-        Resource-->>Platform: 返回同一原文记录
-        Platform-->>Member: 关联原记录；有阅读权限时提供原帖入口
-    else 不同地址的标题及摘要相似度达到 0.80
-        Resource-->>Platform: 返回匹配记录供审核
-        Platform->>Candidate: 保存待审核条目、推荐记录与疑似原因
-        Candidate-->>Member: 返回待审回执，公开列表无新增
-        Admin->>Candidate: 核对原文、疑似匹配项和送审理由
-        alt 确认重复
-            Admin->>Resource: 将新地址关联为原文别名
-            Candidate-->>Member: 更新回执为已关联
-        else 确认独立且原文链接齐全
-            Admin->>Platform: 通过并记录决定
-            Platform->>Resource: 创建或复用唯一的原文及公开记录
-            Platform-->>Member: 更新回执并进入最新与所属板块
-        else 退回
-            Admin->>Candidate: 记录退回理由
-            Candidate-->>Member: 更新回执为退回
+    Platform->>Intake: 按输入标识留存推荐并查询规范 URL
+    alt 同一输入重试
+        Intake-->>Member: 返回已有回执
+    else 主地址或别名已归属原文
+        Intake-->>Member: 回执关联原文，仅在可读时给原帖入口
+    else 命中待审项或不同地址疑似重复
+        Intake->>Candidate: 复用或建立候选并关联该次推荐
+        opt 来自外链草稿
+            Candidate->>Post: 草稿进入待审核
         end
+        Intake-->>Member: 返回待审回执，公开列表无新增
     else 全新合规条目
-        Platform->>Resource: 建立唯一公开记录
-        Platform-->>Member: 显示新帖与原文入口
+        Intake->>Post: 建立一次原文和公开帖，有草稿则沿用本帖
+        Intake-->>Member: 返回常规新帖与原文入口
     end
 end
-Note over Platform,Resource: 同一规范 URL 并发提交、重复执行审核决定复用首次结果。
+
+opt 管理员另行审核待发布候选
+    Admin->>Candidate: 核对原文、匹配项与送审理由，提交决定
+    alt 已有有效决定
+        Candidate-->>Admin: 返回原决定与结果
+    else 确认重复
+        Candidate->>Intake: 确认别名并更新各输入回执
+        Candidate->>Post: 送审草稿回为私有
+    else 确认独立且满足发布条件
+        Candidate->>Post: 发布发起草稿或新建唯一公开帖，其余送审稿回为私有
+        Candidate->>Intake: 更新各回执为指向同一原帖
+    else 填写理由后退回
+        Candidate->>Intake: 更新各回执为退回
+        Candidate->>Post: 送审草稿回为私有
+    else 不满足审核条件
+        Candidate-->>Admin: 保持待审并提示原因
+    end
+end
+Note over Intake,Candidate: 推荐、种子和采集对同一规范 URL 只登记一个待审项或原文。审核结果、回执和草稿一同更新。
+Note over Intake,Candidate: 不同规范 URL 按 SRS §3.4 比对，相似度达到 0.80 时送人审。

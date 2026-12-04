@@ -11,13 +11,15 @@ state "下架" as Withdrawn
 state "已删除" as Deleted
 
 [*] --> Draft : 作者保存草稿
-[*] --> Pending : 外部条目需要人工审核
 [*] --> Public : 外部条目通过校验且满足直接发布条件
 Draft --> Public : 作者提交 [必填项满足且可直接发布]
-Draft --> Pending : 外链草稿提交 [疑似重复待复核]
-Pending --> Public : 人工审核通过 [资料齐全且允许发布]
+Draft --> Draft : 等价地址命中 / 保留草稿，回执关联原帖
+Draft --> Pending : 外链草稿提交 [关联待审候选]
+Pending --> Public : 候选通过 [本稿为候选的发起草稿]
+Pending --> Draft : 候选退回、关联原帖或由其他来源成帖 / 保留稿件和回执
 Public --> Hidden : 授权版主隐藏
 Public --> Withdrawn : 管理员下架
+Public --> Public : 授权锁帖、置顶或提交加精
 Hidden --> Public : 授权人员恢复 / 作为常规内容展示
 Withdrawn --> Public : 授权人员恢复 / 作为常规内容展示
 Public --> Deleted : 作者删除本人帖子或管理员删除
@@ -26,14 +28,16 @@ Withdrawn --> Deleted : 管理员删除
 Deleted --> [*]
 
 note right of Pending
-    待审期间，搜索、最新和板块均不展示候选。
-    退回或关联已有原文时不生成公开帖，见 ST-02。
+    待审稿件只有作者可从个人空间查看。
+    审核人通过候选核对送审内容，候选负责审核流转，见 ST-02。
+    无发起草稿的候选通过后才新建公开帖。
 end note
 note right of Hidden
     隐藏、下架或删除后撤下公开入口，
-    包括推荐流、旧直链和专题知识库。
+    包括推荐流、置顶位、旧直链和专题知识库。
 end note
 note right of Public
     常规、候选、精选和降权属于独立推荐状态。
-    恢复后重新加精须重新走遴选流程。
+    锁定禁止新回复，帖子仍可见。
+    恢复后按常规未置顶内容展示，重新加精须重新遴选。
 end note

@@ -1,5 +1,5 @@
 %% SQ-05 身份验证、私有草稿和发布
-%% UC-01、UC-04、UC-22；AC-06；NFR-02、NFR-03
+%% UC-01、UC-04～05、UC-22；AC-06、AC-08；NFR-02、NFR-03
 sequenceDiagram
 autonumber
 actor Visitor as 游客
@@ -32,7 +32,10 @@ else 凭据正确
     Visitor->>Posting: 提交本人草稿发布
     Posting->>Identity: 校验当前会话、角色和发布资格
     Posting->>Posting: 核对发帖和回复的滚动配额
-    alt 授权、配额未满且对应必填项齐全
+    alt 授权、配额未满且资料齐全的外链推荐
+        Posting->>Posting: 按 SQ-01 查重并更新草稿与回执
+        Posting-->>Visitor: 回执显示已发布、已关联或待审核
+    else 授权、配额未满且对应必填项齐全的站内帖
         Posting->>Post: 发布普通帖子
         Posting-->>Visitor: 返回可见帖子
     else 授权不足或资料不全

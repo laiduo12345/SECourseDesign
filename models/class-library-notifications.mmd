@@ -1,10 +1,12 @@
 %% CL-04 专题知识库、周报与站内通知
-%% UC-14～16、UC-20，关联 UC-06、UC-17
+%% UC-14～16、UC-20，关联 UC-03、UC-06～07、UC-12、UC-17
 classDiagram
 direction TB
 
 class Post["帖子（CL-01）"]
 class Member["成员（CL-01）"]
+class Adoption["采纳记录（CL-01）"]
+class ReadingQuery["内容查询（CL-01）"]
 class Topic["技术专题"] {
   封面与简介
   +编排目录()
@@ -29,11 +31,14 @@ class Digest["社区周报（E）"] {
   +确认发布()
 }
 class Notification["通知事件"] {
+  稳定的业务事件标识
+  事件类型
   事件来源和业务对象
   发生时间
-  +按事件去重投递()
+  接收者集合
 }
 class InboxItem["收件记录"] {
+  首次投递时间
   已读状态
   归档状态
   +标记已读()
@@ -45,11 +50,14 @@ Topic "1" -- "0..*" TopicEntry : 顺序收录
 TopicEntry "0..*" --> "1" KnowledgeEntry : 收录知识
 KnowledgeEntry "0..*" --> "1" Post : 引用原帖
 KnowledgeEntry "1" -- "0..*" Correction : 适用版本与勘误
+ReadingQuery ..> KnowledgeEntry : 知识库入口筛选
 Digest "0..*" ..> "0..*" Post
 Digest "0..1" ..> "0..1" Notification : 确认发布产生事件
+Adoption "0..1" --> "0..1" Notification : 一次采纳触发一次事件
 Notification "1" -- "0..*" InboxItem : 按收件人投递
 Member "1" -- "0..*" InboxItem : 本人收件箱
 
 note for TopicEntry "同一专题内同一原帖只收录一次。<br/>公开检索、专题及条目详情都按原帖可见性筛选。<br/>隐藏原帖时保留专题引用，恢复后继续引用同一帖。"
 note for KnowledgeEntry "沿原帖引用取得筛选所需的来源。站内内容标记为站内。<br/>外部内容取 CL-02 的内容源，未关联时取原文网站。"
-note for Notification "评论、采纳、举报进度等业务动作可触发通知。<br/>同一事件重试不增加消息数或未读数。"
+note for Notification "事件标识对应一次业务动作，重放沿用该标识。<br/>采纳通知以采纳记录标识区分真实发生的每次采纳，接收者是该记录所选答案的作者。"
+note for InboxItem "业务事件标识与收件人组合唯一。<br/>重试复用已有记录，保留已读与归档状态，未读数不因重放增加。"

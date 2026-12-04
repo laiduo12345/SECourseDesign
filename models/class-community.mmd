@@ -1,5 +1,5 @@
 %% CL-01 账号、权限与社区内容
-%% UC-01～04、UC-06～07、UC-22
+%% UC-01～04、UC-06～07、UC-22，关联 UC-15、UC-20
 classDiagram
 direction LR
 
@@ -21,6 +21,7 @@ class Profile["个人资料"] {
   简介
   技术栈
   +本人修改()
+  +查看公开作品与贡献()
 }
 class Role["角色"] {
   角色名称
@@ -53,8 +54,14 @@ class Answer["答案"] {
   正文
 }
 class Adoption["采纳记录"] {
+  采纳记录标识
   采纳时间
   +更换当前采纳()
+}
+class AdoptionRequest["采纳请求回执"] {
+  请求标识
+  提交的答案标识
+  首次处理结果
 }
 class Tag["标签"] {
   名称
@@ -66,10 +73,17 @@ class Follow["关注"] {
   目标类别
   +关注或取消()
 }
-class ContentSource["内容源（CL-02）"]
+class Source["内容源（CL-02）"]
 class BrowsingHistory["浏览历史"] {
   最近访问时间
   +本人清理()
+}
+class ReadingQuery["内容查询"] {
+  入口与关键词
+  类型、板块、标签、质量状态
+  知识库来源
+  排序与分页
+  +筛选可读内容()
 }
 
 Member "1" -- "0..*" Session : 登录建立
@@ -86,18 +100,28 @@ Member "1" -- "0..*" Comment : 撰写
 Post "1" -- "0..*" Answer : 技术问答
 Member "1" -- "0..*" Answer : 回答
 Post "1" -- "0..*" Adoption : 采纳历史
-Post "1" ..> "0..1" Adoption : 当前采纳
+Post "0..1" --> "0..1" Adoption : 当前采纳
 Adoption "0..*" -- "1" Answer : 选中的答案
+Post "1" -- "0..*" AdoptionRequest : 本题处理回执
+AdoptionRequest "1" --> "0..1" Adoption : 实际新增的采纳记录
 Member "1" -- "0..*" Bookmark : 本人收藏
 Bookmark "0..*" -- "1" Post : 目标
 Member "1" -- "0..*" Follow : 本人关注
 Follow "0..*" ..> "0..1" Member : 作者
 Follow "0..*" ..> "0..1" Tag : 标签
-Follow "0..*" ..> "0..1" ContentSource : 来源
+Follow "0..*" ..> "0..1" Source : 来源
 Member "1" -- "0..*" BrowsingHistory : 本人历史
 BrowsingHistory "0..*" -- "1" Post : 访问对象
+Post ..> Source : 经原文资源确定采集来源
+ReadingQuery ..> Post : 按原帖权限筛选
+ReadingQuery ..> Follow : 关注入口匹配
 
 note for Post "私有草稿仅作者可读写，发布前须选定板块。审核人从候选查看送审内容。<br/>公开入口按原帖的有效可见性筛选。锁定限制新回复，置顶须满足公开可见。"
+note for Profile "他人只能查看可读的公开原创、推荐和贡献。资料修改限本人。"
 note for Comment "回复可独立隐藏。对读者展示回复时，同时检查回复和所属帖的可见性。"
-note for Adoption "仅提问者可选取本题答案。更换后保留历史，当前采纳最多一项。"
-note for Follow "每条关注只指向作者、标签、来源中的一种。"
+note for Adoption "仅提问者可选择本题答案。当前项必须属于本题采纳历史。<br/>更换保留旧记录，采纳标记只由当前项决定。"
+note for AdoptionRequest "同一问题内请求标识唯一。重放同一请求返回首次回执。<br/>选择当前答案只记录回执，使用同一标识提交不同答案则拒绝。"
+note for Bookmark "每位成员对同一帖子至多有一条收藏。收藏只能由本人查看和修改。"
+note for Follow "每条关注只指向作者、标签、来源中的一种。<br/>成员与目标类型、目标标识的组合唯一。取消后按剩余关注重新匹配。"
+note for BrowsingHistory "每位成员每帖只记一次最近成功阅读时间。仅本人可查阅或清理。"
+note for ReadingQuery "组合条件共同生效。先按入口、权限和筛选条件确定结果，再排序分页。<br/>关注流可多路命中，同一帖子只返回一次。"

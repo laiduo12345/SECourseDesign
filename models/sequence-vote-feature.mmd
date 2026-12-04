@@ -1,5 +1,5 @@
 %% SQ-03 合资格评价、精选和降权
-%% UC-11～13、UC-19；AC-03、AC-09、AC-11～13
+%% UC-11～13、UC-19，关联 UC-20；AC-03、AC-09、AC-11～13
 sequenceDiagram
 autonumber
 actor Member as 成员
@@ -26,7 +26,7 @@ else 处理评价
             Platform->>Vote: 结束原选择，移出原方向窗口并扣除其有效票
         end
         opt 首次提交或改向
-            Platform->>Vote: 建立新提交，记录标识、接收时间、方向及当次资格
+            Platform->>Vote: 建立新提交，记录标识、接收时间、方向、资格及信誉层级
             alt 无计分资格但允许留存
                 Platform->>Vote: 留存个人选择
             else 当次合资格
@@ -73,10 +73,17 @@ opt 管理员主动遴选或收到版主提交
 end
 opt 有待裁定的精选候选或降权复核
     Admin->>Platform: 核对证据并记录决定和理由
-    alt 确认入选或恢复精选
-        Platform->>Featured: 展示仍可公开的内容
-        Platform->>Notification: 入选时通知内容贡献者
+    alt 同一裁定已处理
+        Platform-->>Admin: 返回首次决定，沿用原入选时间
+    else 批准入选且帖子仍可公开
+        Platform->>Featured: 记录通过决定与入选时间
+        Platform->>Notification: 按本次入选事件通知内容贡献者
+    else 复核恢复仍可公开的原精选
+        Platform->>Featured: 恢复精选资格并沿用原入选时间
+    else 复核恢复常规展示
+        Platform->>Featured: 撤销降权，恢复常规状态
     else 退回候选或维持降权
         Platform->>Featured: 保留常规展示或维持降权
     end
 end
+Note over Platform,Featured: 首页展示与首次展示时间在 SQ-08 中记录。

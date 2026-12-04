@@ -1,0 +1,17 @@
+%% ST-05 问题的采纳状态
+%% UC-06、UC-20；AC-05、NFR-04
+stateDiagram-v2
+direction LR
+
+state "未采纳" as Open
+state "有当前采纳" as Adopted
+
+[*] --> Open : 创建技术问答
+Open --> Adopted : 提问者首次选择本题答案 / 建立记录与当前项
+Adopted --> Adopted : 提问者改选本题其他答案 / 保留历史，切换当前项
+
+note right of Adopted
+    同一时刻仅当前答案显示采纳标记。
+    相同请求重放或选择当前答案均不改变当前项。
+    每次实际切换产生独立采纳记录，通知见 SQ-07。
+end note

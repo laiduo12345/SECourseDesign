@@ -1,0 +1,46 @@
+%% SQ-07 更换采纳与通知投递
+%% UC-06、UC-20；AC-05、NFR-03、NFR-04、NFR-06
+sequenceDiagram
+autonumber
+actor Author as 提问者
+participant Adoption as 问答与采纳记录
+participant Event as 通知事件
+participant Inbox as 收件箱
+actor Recipient as 答主或其他收件人
+
+Author->>Adoption: 提交问题、目标答案与请求标识
+Adoption->>Adoption: 核验会话、提问者身份及答案归属
+alt 越权或答案不属于当前问题
+    Adoption-->>Author: 拒绝，保留当前项
+else 同一请求标识绑定了其他答案
+    Adoption-->>Author: 拒绝，返回请求标识冲突
+else 同一请求已处理
+    Adoption-->>Author: 返回首次回执，当前项不变
+else 目标已经是当前答案
+    Adoption->>Adoption: 记录本次回执，保持当前项
+    Adoption-->>Author: 返回已采纳
+else 首次采纳或改选另一答案
+    Adoption->>Adoption: 新增采纳记录并切换唯一当前项，保留旧记录
+    Adoption->>Event: 以新采纳记录标识建立事件，接收者为本次答主
+    Adoption-->>Author: 返回回执，仅显示当前答案的采纳标记
+end
+Note over Adoption,Event: 同一问题的采纳变更依次处理。I2 起，采纳记录、当前项、回执和事件一同落地。
+
+opt 投递已保存的业务事件或重放
+    Event->>Inbox: 对每位接收者按事件标识投递
+    alt 事件与接收者已有收件记录
+        Inbox-->>Event: 复用原记录，保留已读和归档状态
+    else 首次投递
+        Inbox->>Inbox: 建立唯一未读收件记录
+    end
+end
+
+Recipient->>Inbox: 查看收件箱或归档，或标记消息已读
+alt 无有效会话或请求他人记录
+    Inbox-->>Recipient: 拒绝访问
+else 查看本人收件箱或归档
+    Inbox-->>Recipient: 返回本人的对应记录
+else 标记本人单条或全部已读
+    Inbox->>Inbox: 更新已读状态和本人未读数
+    Inbox-->>Recipient: 返回处理结果
+end

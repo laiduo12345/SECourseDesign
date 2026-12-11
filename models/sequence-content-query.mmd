@@ -1,0 +1,42 @@
+%% SQ-10 入口、关注流与组合检索
+%% UC-03、UC-07、UC-13～15，关联 UC-11、UC-17～18；AC-03、AC-04、NFR-01、NFR-03
+sequenceDiagram
+autonumber
+actor Reader as 读者
+participant Query as 入口与检索
+participant Records as 个人关注、偏好及浏览历史
+participant Content as 帖子、专题与精选
+
+Reader->>Query: 选择入口或提供关键词、筛选条件、排序与页条件
+alt 个人关注入口缺少有效会话
+    Query-->>Reader: 提示登录
+else 有权访问入口
+    alt 个人关注入口
+        Query->>Records: 从当前账号取作者、标签和来源订阅
+        Query->>Content: 按当前订阅匹配新帖，同帖多路命中仅取一次
+    else 知识库入口
+        Query->>Content: 按关键词、标签、来源匹配知识条目，取得原帖与过时标记
+    else 最新、板块、问答或精选
+        Query->>Content: 取得入口范围内的帖子，精选须有管理员批准且仍具资格
+    end
+    Query->>Content: 复用原帖可见性判断，并应用其余组合条件
+    opt 登录读者访问推荐展示或个人关注
+        Query->>Records: 按本人的不感兴趣偏好过滤
+    end
+    Query->>Query: 对筛选结果排序分页，最新入口按发布时间倒序
+    Query-->>Reader: 返回可读结果或空结果，知识库条目带过时标记
+end
+Note over Query,Content: 排序值相同时用结果标识稳定分页。
+
+opt 从结果、专题或旧直链打开详情
+    Reader->>Query: 请求帖子或知识条目详情
+    Query->>Content: 用当前权限重新判断原帖可见性
+    alt 原帖仍可读
+        Query-->>Reader: 返回正文，知识条目显示过时标记、勘误和原帖入口
+        opt 已登录且成功阅读
+            Query->>Records: 更新本人对该帖的最近访问时间
+        end
+    else 原帖不可读
+        Query-->>Reader: 不返回正文或受限内容
+    end
+end

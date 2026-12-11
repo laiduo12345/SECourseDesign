@@ -1,0 +1,32 @@
+%% ST-04 单次评价提交状态
+%% UC-11～13、UC-19，AC-03、AC-09、AC-11～13
+stateDiagram-v2
+direction LR
+
+state "个人留存" as Personal
+state "待复核" as Pending
+state "有效" as Effective
+state "已剔除" as Excluded
+state "已撤回或被替换" as Inactive
+
+[*] --> Personal : 新选择 [可留存但不合资格]
+[*] --> Effective : 合资格新选择 [同帖同向窗口少于 3 人]
+[*] --> Pending : 合资格新选择 [同帖同向窗口达到 3 人]
+Pending --> Effective : 管理员确认 [仍为当前待复核选择] / 计入一次
+Pending --> Excluded : 管理员剔除 [仍为当前待复核选择] / 移出窗口
+Personal --> Inactive : 撤回或改向
+Effective --> Inactive : 撤回或改向 / 移出窗口，扣除有效票
+Pending --> Inactive : 撤回或改向 / 移出窗口
+
+note right of Pending
+    过窗后继续待复核，先前有效票保留。
+    窗口使用 (t−60 秒, t]，含当前合资格账号。
+end note
+note right of Inactive
+    改向用新标识建立另一笔提交。
+    复核这笔旧票不会改变当前选择或计数。
+end note
+note right of Excluded
+    保留复核决定，票不计分也不占窗口。
+    同向重试复用原提交，撤回或改向可结束当前选择。
+end note

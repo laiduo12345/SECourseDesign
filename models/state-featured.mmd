@@ -1,0 +1,29 @@
+%% ST-06 帖子推荐状态
+%% UC-12～13，关联 UC-17～18；AC-03、AC-04、AC-13
+stateDiagram-v2
+direction LR
+
+state "常规" as Normal
+state "精选候选" as Candidate
+state "精选" as Featured
+state "降权复核" as Downranked
+
+[*] --> Normal : 帖子首次公开
+Normal --> Candidate : 达到正评门槛、获合资格提名或由管理员遴选
+Candidate --> Featured : 管理员批准 [仍可公开] / 记录入选时间
+Candidate --> Normal : 管理员退回 / 记录理由
+Normal --> Downranked : 达到低评门槛
+Candidate --> Downranked : 达到低评门槛
+Featured --> Downranked : 达到低评门槛 / 撤出精选与探索位
+Downranked --> Featured : 管理员同意恢复原精选资格 [仍可公开]
+Downranked --> Normal : 管理员撤销降权并恢复常规
+Downranked --> Downranked : 复核维持降权 / 记录理由
+
+note right of Featured
+    入选时间与实际首页展示分别记录，榜单见 SQ-08。
+    复核恢复沿用原入选时间和已有展示历史。
+end note
+note right of Normal
+    原帖可见性由 ST-01 决定。
+    原帖从隐藏或下架恢复时，推荐状态重置为常规。
+end note

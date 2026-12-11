@@ -1,0 +1,31 @@
+%% SQ-08 精选首页与探索曝光
+%% UC-07、UC-12～13，关联 UC-11；AC-03、AC-04、SRS §3.4
+sequenceDiagram
+autonumber
+participant Board as 精选榜单生成
+participant Content as 精选资格与原帖
+participant Placements as 首页展示项
+actor Reader as 读者
+
+Board->>Placements: 查询榜单发布标识与当日已发布榜单
+alt 同一次榜单已发布
+    Placements-->>Board: 返回已发布结果及展示历史
+else 生成新榜单
+    Board->>Content: 取管理员已批准、仍保有精选资格且可公开的帖子
+    Content-->>Board: 返回入选时间、排序依据及原帖
+    Board->>Placements: 查询各帖最早的已发布首页展示
+    Board->>Board: 按有效正评、I3 高信誉正评、最近更新依次排序
+    opt 当日首榜且有近 24 小时入选、从未展示的合格帖
+        Board->>Board: 至少安排一条进入探索位，该帖在榜单中只出现一次
+    end
+    Board->>Content: 发布前重查候选探索帖及各展示项的可见性和精选资格
+    opt 预选探索帖已失去资格且仍有合格帖
+        Board->>Board: 换为另一条合格帖
+    end
+    Board->>Placements: 发布榜单与可展示的位置，记录常规和探索展示
+end
+Note over Board,Placements: 当日首榜的判定和榜单发布一同生效，发布失败可重试。
+
+Reader->>Board: 访问精选首页
+Board->>Content: 按读者权限和当前精选资格复查原帖
+Board-->>Reader: 返回可读条目，对本人应用不感兴趣过滤

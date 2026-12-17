@@ -1,0 +1,22 @@
+flowchart TB
+   web["浏览器 · Vue 3 + TypeScript<br/>社区页面 / 管理页面"] -->|同源 HTTPS| edge["反向代理 · 静态资源 + /api"]
+   feeds["获准的公开订阅源<br/>RSS / Atom"] -->|订阅条目| worker
+   subgraph app ["同一 Python 应用 · 两个运行入口"]
+     api["FastAPI · HTTP 入口<br/>参数校验 / 身份 / 响应"] --> cases
+     worker["采集进程 · 周期调度 / 重试<br/>网络请求在事务外"] --> cases
+     cases["应用服务 · 校验权限 / 组织事务 / 记录回执"]
+     cases --> a["账户与社区<br/>身份 / 投稿 / 问答"]
+     cases --> b["外部内容<br/>查重 / 采集 / 审核"]
+     cases --> c["评价与治理<br/>精选 / 版务 / 审计"]
+     cases --> d["知识与通知<br/>专题 / 事件 / 收件箱"]
+     a & b & c & d --> store["SQLAlchemy · 共享事务与可见性查询"]
+   end
+   edge -->|JSON| api
+   store --> db[("PostgreSQL · 业务数据 / 任务进度 / 审计")]
+   classDef entry fill:#e9f2ff,stroke:#6092c6,color:#103d68
+   classDef core fill:#115b5b,stroke:#115b5b,color:#ffffff
+   classDef data fill:#fff4db,stroke:#d3a146,color:#5e4108
+   class api,worker entry
+   class cases,store core
+   class db data
+   style app fill:#f5f9f9,stroke:#82afab

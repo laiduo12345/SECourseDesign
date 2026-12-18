@@ -1,0 +1,72 @@
+erDiagram
+    direction TB
+    posts ||--o{ comments : "回复"
+    comments |o--o{ reports : "或举报回复"
+    posts |o--o{ reports : "举报帖子"
+    reports |o--o{ moderation_decisions : "结案或复核"
+    posts ||--o| knowledge_entries : "保留原帖引用"
+    knowledge_entries ||--o{ topic_entries : "收录"
+    topics ||--o{ topic_entries : "目录顺序"
+    knowledge_entries ||--o{ corrections : "版本勘误"
+    members ||--o{ inbox_items : "本人收件"
+    notification_events ||--o{ inbox_items : "同一事件只投递一次"
+    members {
+        bigint id PK
+    }
+    notification_events {
+        text event_key PK
+        text kind
+        text object_key
+    }
+    inbox_items {
+        text event_key PK, FK
+        bigint member_id PK, FK
+        timestamptz read_at
+        timestamptz archived_at
+    }
+    posts {
+        bigint id PK
+        text publication_state
+    }
+    comments {
+        bigint id PK
+        bigint post_id FK
+        bigint parent_id FK
+        boolean hidden
+    }
+    reports {
+        bigint id PK
+        bigint post_id FK
+        bigint comment_id FK
+        text evidence
+        text status
+    }
+    moderation_decisions {
+        bigint id PK
+        bigint report_id FK
+        bigint prior_id FK
+        bigint operator_id FK
+        bigint post_id FK
+        bigint comment_id FK
+        text kind
+        text reason
+    }
+    knowledge_entries {
+        bigint post_id PK, FK
+        boolean outdated
+    }
+    topics {
+        bigint id PK
+        text title
+    }
+    topic_entries {
+        bigint topic_id PK, FK
+        bigint post_id PK, FK
+        int position
+    }
+    corrections {
+        bigint id PK
+        bigint post_id FK
+        text applies_to
+        text note
+    }

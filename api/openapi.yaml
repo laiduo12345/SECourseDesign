@@ -24,6 +24,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Session'
+              example:
+                csrfToken: demo-csrf-value
         '403':
           $ref: '#/components/responses/E403'
         '422':
@@ -58,8 +60,16 @@ paths:
               schema:
                 type: string
                 minLength: 1
+              example: df_session=demo-session; Path=/; HttpOnly; Secure; SameSite=Lax
         '401':
-          $ref: '#/components/responses/E401'
+          description: 登录名或口令错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: INVALID_CREDENTIALS
+                message: 登录名或口令错误。
         '403':
           $ref: '#/components/responses/E403'
         '422':
@@ -111,7 +121,14 @@ paths:
         '403':
           $ref: '#/components/responses/E403'
         '409':
-          $ref: '#/components/responses/E409'
+          description: 登录名已被使用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: LOGIN_TAKEN
+                message: 登录名已被使用。
         '422':
           $ref: '#/components/responses/E422'
         '429':
@@ -138,16 +155,22 @@ paths:
           - featured
           - following
           - library
+        description: 阅读入口
+        example: latest
       - name: q
         in: query
         schema:
           type: string
           minLength: 1
+        description: 搜索关键词
+        example: PostgreSQL
       - name: boardId
         in: query
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 板块编号
+        example: '3'
       - name: kind
         in: query
         schema:
@@ -157,11 +180,13 @@ paths:
           - discussion
           - question
           - external
+        description: 类型
       - name: tag
         in: query
         schema:
           type: string
           minLength: 1
+        description: 标签名称
       - name: quality
         in: query
         schema:
@@ -171,11 +196,13 @@ paths:
           - candidate
           - featured
           - downranked
+        description: 推荐状态
       - name: source
         in: query
         schema:
           type: string
           minLength: 1
+        description: 来源名称
       - name: sort
         in: query
         schema:
@@ -184,11 +211,13 @@ paths:
           - latest
           - updated
           - rank
+        description: 结果排序方式
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -196,11 +225,15 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       - name: authorId
         in: query
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 作者编号
+        example: '12'
       responses:
         '200':
           description: 请求成功
@@ -231,6 +264,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       responses:
         '200':
           description: 请求成功
@@ -257,6 +292,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -295,6 +332,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -355,6 +394,7 @@ paths:
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -362,6 +402,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -389,6 +431,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 草稿编号
+        example: '11'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -416,7 +460,8 @@ paths:
     post:
       operationId: recommend
       summary: 推荐外部资源
-      description: UC-05。检查外链资格和草稿归属。等价地址关联原帖，疑似重复转人审，独立且合规的内容常规发布。
+      description: UC-05。检查外链资格和草稿归属。规范地址或已确认别名命中时关联原文（linked）。不同地址的相似度达到 0.80 时转人工审核（pending），管理员可通过候选裁定将回执从待审更新为已关联。全新且合规的内容直接发布（published）。三种结果都返回
+        200，可按回执编号查询进度。
       parameters:
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
@@ -433,6 +478,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Receipt'
+              examples:
+                published:
+                  summary: 新原文直接发布
+                  value:
+                    receiptId: '302'
+                    outcome: published
+                    postId: '68'
+                linked:
+                  summary: 同一原文已存在且原帖可读
+                  value:
+                    receiptId: '301'
+                    outcome: linked
+                    postId: '67'
+                pending:
+                  summary: 疑似重复，等待人工审核
+                  value:
+                    receiptId: '301'
+                    outcome: pending
+                    candidateId: '91'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -459,6 +523,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 候选编号
+        example: '91'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -474,6 +540,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Receipt'
+              example:
+                receiptId: '301'
+                outcome: linked
+                postId: '67'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -498,6 +568,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 采集任务编号
+        example: '21'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -531,6 +603,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -546,6 +620,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/VoteResult'
+              examples:
+                positive:
+                  summary: 有效正评
+                  value:
+                    submissionId: '81'
+                    status: effective
+                    acceptedAt: '2026-12-17T10:00:00Z'
+                withdraw:
+                  summary: 无当前评价时撤回
+                  value:
+                    status: none
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -570,6 +655,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 单次评价提交编号
+        example: '81'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -609,6 +696,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -648,6 +737,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 问题帖子编号
+        example: '52'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -718,6 +809,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 板块编号
+        example: '3'
       - name: status
         in: query
         schema:
@@ -727,11 +820,13 @@ paths:
           - verifying
           - escalated
           - closed
+        description: 当前处理状态
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -739,16 +834,22 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       - name: from
         in: query
         schema:
           type: string
           format: date-time
+        description: 起始时间
+        example: '2026-12-17T09:15:00Z'
       - name: to
         in: query
         schema:
           type: string
           format: date-time
+        description: 结束时间
+        example: '2026-12-17T11:00:00Z'
       responses:
         '200':
           description: 请求成功
@@ -776,6 +877,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 举报案件编号
+        example: '31'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -815,6 +918,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 决定编号
+        example: '41'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -830,6 +935,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DecisionResult'
+              example:
+                decisionId: '45'
+                decidedAt: '2026-12-17T10:00:00Z'
+                action: restore
+                reason: 复核原文后确认属于技术资料引用。
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -853,11 +963,14 @@ paths:
         schema:
           type: boolean
           default: false
+        description: 是否归档
+        example: false
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -865,6 +978,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -892,6 +1007,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 成员编号
+        example: '12'
       responses:
         '200':
           description: 请求成功
@@ -954,6 +1071,7 @@ paths:
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -961,6 +1079,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -988,6 +1108,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -1020,6 +1142,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -1048,6 +1172,7 @@ paths:
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -1055,6 +1180,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -1085,12 +1212,16 @@ paths:
           - author
           - tag
           - source
+        description: 类型
+        example: author
       - name: targetId
         in: path
         required: true
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 关注目标编号
+        example: '25'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -1126,12 +1257,16 @@ paths:
           - author
           - tag
           - source
+        description: 类型
+        example: author
       - name: targetId
         in: path
         required: true
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 关注目标编号
+        example: '25'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -1160,6 +1295,7 @@ paths:
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -1167,6 +1303,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -1237,6 +1375,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 草稿编号
+        example: '11'
       responses:
         '200':
           description: 请求成功
@@ -1265,6 +1405,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 草稿编号
+        example: '11'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -1303,6 +1445,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 草稿编号
+        example: '11'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -1332,11 +1476,14 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -1344,6 +1491,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -1373,6 +1522,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -1414,11 +1565,14 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '52'
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -1426,6 +1580,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -1455,6 +1611,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '52'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -1527,6 +1685,7 @@ paths:
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -1534,6 +1693,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -1560,6 +1721,7 @@ paths:
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -1567,6 +1729,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -1626,6 +1790,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 内容源编号
+        example: '8'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -1665,6 +1831,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 内容源编号
+        example: '8'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -1697,11 +1865,14 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 内容源编号
+        example: '8'
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -1709,16 +1880,22 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       - name: from
         in: query
         schema:
           type: string
           format: date-time
+        description: 起始时间
+        example: '2026-12-17T09:15:00Z'
       - name: to
         in: query
         schema:
           type: string
           format: date-time
+        description: 结束时间
+        example: '2026-12-17T11:00:00Z'
       responses:
         '200':
           description: 请求成功
@@ -1746,11 +1923,14 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 采集任务编号
+        example: '21'
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -1758,6 +1938,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -1787,6 +1969,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 输入回执编号
+        example: '301'
       responses:
         '200':
           description: 请求成功
@@ -1794,6 +1978,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Receipt'
+              example:
+                receiptId: '301'
+                outcome: linked
+                postId: '67'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1848,6 +2036,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 内容源编号
+        example: '8'
       - name: status
         in: query
         schema:
@@ -1858,16 +2048,21 @@ paths:
           - linked
           - returned
           - merged
+        description: 当前处理状态
+        example: pending
       - name: q
         in: query
         schema:
           type: string
           minLength: 1
+        description: 搜索关键词
+        example: PostgreSQL
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -1875,6 +2070,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -1902,6 +2099,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 候选编号
+        example: '91'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -1950,6 +2149,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BatchDecisionResult'
+              example:
+                items:
+                - candidateId: '91'
+                  result:
+                    receiptId: '301'
+                    outcome: linked
+                    postId: '67'
+                - candidateId: '92'
+                  result:
+                    code: STATE_CONFLICT
+                    message: 候选已由另一位管理员裁定。
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1974,6 +2184,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -2006,6 +2218,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -2035,6 +2249,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -2073,6 +2289,7 @@ paths:
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -2080,6 +2297,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -2108,11 +2327,14 @@ paths:
           enum:
           - candidate
           - downranked
+        description: 当前状态
+        example: candidate
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -2120,6 +2342,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -2146,6 +2370,7 @@ paths:
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -2153,6 +2378,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -2213,6 +2440,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 专题编号
+        example: '9'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -2252,11 +2481,14 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 专题编号
+        example: '9'
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -2264,6 +2496,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -2294,12 +2528,16 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 专题编号
+        example: '9'
       - name: postId
         in: path
         required: true
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '1'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       responses:
@@ -2309,6 +2547,19 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeItem'
+              example:
+                post:
+                  id: '1'
+                  title: 升级案例
+                  kind: article
+                  boardId: '3'
+                  publishedAt: '2026-12-17T00:00:00Z'
+                  tags:
+                  - 数据库
+                source: 站内
+                outdated: false
+                corrections: []
+                originalPath: /posts/1
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -2333,6 +2584,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 专题编号
+        example: '9'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -2372,6 +2625,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '1'
       responses:
         '200':
           description: 请求成功
@@ -2402,6 +2657,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 帖子编号
+        example: '1'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -2417,6 +2674,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/KnowledgeItem'
+              example:
+                post:
+                  id: '1'
+                  title: 升级案例
+                  kind: article
+                  boardId: '3'
+                  publishedAt: '2026-12-17T00:00:00Z'
+                  tags:
+                  - 数据库
+                source: 站内
+                outdated: true
+                corrections:
+                - appliesTo: v2
+                  note: 该选项已变更
+                  recordedAt: '2026-12-17T10:00:00Z'
+                originalPath: /posts/1
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -2441,6 +2714,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 举报案件编号
+        example: '31'
       responses:
         '200':
           description: 请求成功
@@ -2470,6 +2745,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 举报案件编号
+        example: '31'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -2485,6 +2762,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReportResult'
+              example:
+                reportId: '31'
+                status: verifying
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -2542,6 +2822,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 成员编号
+        example: '25'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -2557,6 +2839,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DecisionResult'
+              example:
+                decisionId: '46'
+                decidedAt: '2026-12-17T10:00:00Z'
+                action: mute
+                reason: 重复发布无关推广。
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -2581,6 +2868,8 @@ paths:
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 成员编号
+        example: '25'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
       requestBody:
@@ -2596,6 +2885,11 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DecisionResult'
+              example:
+                decisionId: '47'
+                decidedAt: '2026-12-17T10:00:00Z'
+                action: roles
+                reason: 负责数据库板块的内容审核。
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -2685,31 +2979,40 @@ paths:
         schema:
           type: string
           minLength: 1
+        description: 被操作对象标识
+        example: post/51
       - name: taskKey
         in: query
         schema:
           type: string
           minLength: 1
+        description: 执行任务标识
       - name: operatorId
         in: query
         schema:
           type: string
           pattern: ^[1-9][0-9]*$
+        description: 操作成员编号
       - name: from
         in: query
         schema:
           type: string
           format: date-time
+        description: 起始时间
+        example: '2026-12-17T09:15:00Z'
       - name: to
         in: query
         schema:
           type: string
           format: date-time
+        description: 结束时间
+        example: '2026-12-17T11:00:00Z'
       - name: cursor
         in: query
         schema:
           type: string
           minLength: 1
+        description: 上一页返回的游标
       - name: limit
         in: query
         schema:
@@ -2717,6 +3020,8 @@ paths:
           minimum: 1
           maximum: 100
           default: 20
+        description: 每页条数
+        example: 20
       responses:
         '200':
           description: 请求成功
@@ -2743,11 +3048,15 @@ paths:
         schema:
           type: string
           format: date-time
+        description: 起始时间
+        example: '2026-12-17T09:15:00Z'
       - name: to
         in: query
         schema:
           type: string
           format: date-time
+        description: 结束时间
+        example: '2026-12-17T11:00:00Z'
       responses:
         '200':
           description: 请求成功
@@ -2778,6 +3087,7 @@ components:
       schema:
         type: string
         minLength: 1
+      example: demo-csrf-value
     Key:
       name: Idempotency-Key
       in: header
@@ -2787,6 +3097,7 @@ components:
         type: string
         minLength: 1
         maxLength: 128
+      example: demo-request-67
   responses:
     E401:
       description: 会话无效或已退出
@@ -2794,36 +3105,55 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+          example:
+            code: SESSION_EXPIRED
+            message: 会话无效或已退出。
     E403:
       description: 权限、来源或防伪校验失败
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+          example:
+            code: FORBIDDEN
+            message: 权限、来源或防伪校验失败。
     E404:
       description: 资源不存在或不可见
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+          example:
+            code: NOT_FOUND
+            message: 资源不存在或不可见。
     E409:
       description: 请求键绑定其他内容或状态冲突
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+          example:
+            code: IDEMPOTENCY_CONFLICT
+            message: 同一请求键已绑定其他内容。
     E422:
       description: 请求字段不满足约束
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+          example:
+            code: INVALID_INPUT
+            message: 请求字段不满足约束。
     E429:
       description: 超额，返回最早可重试时刻
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+          example:
+            code: RATE_LIMITED
+            message: 请求超出额度，请稍后再试。
+            retryAt: '2026-12-17T10:10:00Z'
   schemas:
     Error:
       type: object
@@ -2832,12 +3162,15 @@ components:
         code:
           type: string
           minLength: 1
+          description: 业务错误码，示例值仅用于说明
         message:
           type: string
           minLength: 1
+          description: 可向用户展示的说明
         retryAt:
           type: string
           format: date-time
+          description: 最早可重试时间
       required:
       - code
       - message
@@ -2851,24 +3184,35 @@ components:
         csrfToken:
           type: string
           minLength: 1
+          description: 防伪令牌，登录后轮换
         memberId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 成员编号
         roles:
           type: array
           items:
             type: string
             minLength: 1
+          description: 当前会话拥有的角色
         grantedBoards:
           type: array
           items:
             type: string
             pattern: ^[1-9][0-9]*$
+          description: 授权管理的板块编号
         expiresAt:
           type: string
           format: date-time
+          description: 会话到期时间
       required:
       - csrfToken
+      examples:
+      - csrfToken: demo-renewed-csrf
+        memberId: '12'
+        roles:
+        - member
+        expiresAt: '2026-12-18T10:00:00Z'
     Credentials:
       type: object
       additionalProperties: false
@@ -2876,13 +3220,18 @@ components:
         login:
           type: string
           minLength: 1
+          description: 登录名
         password:
           type: string
           minLength: 1
           writeOnly: true
+          description: 登录口令，仅供写入
       required:
       - login
       - password
+      examples:
+      - login: demo_user
+        password: example-only-123!
     Register:
       type: object
       additionalProperties: false
@@ -2890,8 +3239,11 @@ components:
         memberId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 成员编号
       required:
       - memberId
+      examples:
+      - memberId: '12'
     PostSummary:
       type: object
       additionalProperties: false
@@ -2899,9 +3251,11 @@ components:
         id:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 原帖编号
         title:
           type: string
           minLength: 1
+          description: 标题
         kind:
           type: string
           enum:
@@ -2909,25 +3263,32 @@ components:
           - discussion
           - question
           - external
+          description: 帖子类型
         boardId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 板块编号
         publishedAt:
           type: string
           format: date-time
+          description: 发布时间
         tags:
           type: array
           items:
             type: string
             minLength: 1
+          description: 关联标签
         authorId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 作者编号
         source:
           type: string
           minLength: 1
+          description: 来源名称
         outdated:
           type: boolean
+          description: 是否已标记过时
         quality:
           type: string
           enum:
@@ -2935,39 +3296,52 @@ components:
           - candidate
           - featured
           - downranked
+          description: 推荐状态
         positiveVotes:
           type: integer
           minimum: 0
+          description: 有效正评数
         negativeVotes:
           type: integer
           minimum: 0
+          description: 有效低评数
         pinned:
           type: boolean
+          description: 是否置顶
         locked:
           type: boolean
+          description: 是否锁定
         updatedAt:
           type: string
           format: date-time
+          description: 最后修改时间
         excerpt:
           type: string
           minLength: 1
+          description: 内容摘要
         externalUrl:
           type: string
           format: uri
+          description: 外部原文链接
         highTrustPositiveVotes:
           type: integer
           minimum: 0
+          description: 高信誉成员有效正评数
         authorName:
           type: string
           minLength: 1
+          description: 作者显示名
         recommendedBy:
           type: string
           minLength: 1
+          description: 推荐人
         externalAuthor:
           type: string
           minLength: 1
+          description: 原文作者
         myFilter:
           type: boolean
+          description: 本人是否已过滤该帖
       required:
       - id
       - title
@@ -2975,6 +3349,15 @@ components:
       - boardId
       - publishedAt
       - tags
+      examples:
+      - id: '51'
+        boardId: '3'
+        title: PostgreSQL 慢查询排查实践
+        kind: article
+        publishedAt: '2026-12-17T09:15:00Z'
+        tags:
+        - PostgreSQL
+        authorId: '12'
     PostPage:
       type: object
       additionalProperties: false
@@ -2983,29 +3366,46 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PostSummary'
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - id: '51'
+          boardId: '3'
+          title: PostgreSQL 慢查询排查实践
+          kind: article
+          publishedAt: '2026-12-17T09:15:00Z'
+          tags:
+          - PostgreSQL
+          authorId: '12'
     Post:
       type: object
       additionalProperties: false
       properties:
         summary:
           $ref: '#/components/schemas/PostSummary'
+          description: 原帖的公开摘要与状态
         bodyMarkdown:
           type: string
           minLength: 1
+          description: Markdown 正文
         originalUrl:
           type: string
           format: uri
           pattern: ^https?://
+          description: 原始文章链接
         attribution:
           type: string
           minLength: 1
+          description: 署名或引用说明
         outdated:
           type: boolean
+          description: 是否已标记过时
         corrections:
           type: array
           items:
@@ -3015,25 +3415,44 @@ components:
               appliesTo:
                 type: string
                 minLength: 1
+                description: 适用版本或范围
               note:
                 type: string
                 minLength: 1
+                description: 勘误说明
               recordedAt:
                 type: string
                 format: date-time
+                description: 登记时间
             required:
             - appliesTo
             - note
             - recordedAt
+          description: 勘误记录
         myVote:
           $ref: '#/components/schemas/VoteResult'
+          description: 本人对该帖的评价
         bookmarked:
           type: boolean
+          description: 本人是否已收藏
         reason:
           type: string
           minLength: 1
+          description: 操作或处理原因
       required:
       - summary
+      examples:
+      - summary:
+          id: '51'
+          boardId: '3'
+          title: PostgreSQL 慢查询排查实践
+          kind: article
+          publishedAt: '2026-12-17T09:15:00Z'
+          tags:
+          - PostgreSQL
+          authorId: '12'
+        bodyMarkdown: 先对照执行计划，再检查索引选择。
+        bookmarked: false
     Draft:
       type: object
       additionalProperties: false
@@ -3045,32 +3464,47 @@ components:
           - discussion
           - question
           - external
+          description: 稿件类型
         title:
           type: string
           minLength: 1
+          description: 标题
         boardId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 板块编号
         bodyMarkdown:
           type: string
           minLength: 1
+          description: Markdown 正文
         tags:
           type: array
           items:
             type: string
             minLength: 1
+          description: 关联标签
         originalUrl:
           type: string
           format: uri
           pattern: ^https?://
+          description: 原始文章链接
         source:
           type: string
           minLength: 1
+          description: 来源名称
         reason:
           type: string
           minLength: 1
+          description: 推荐外部原文的理由
       required:
       - kind
+      examples:
+      - kind: article
+        boardId: '3'
+        title: PostgreSQL 慢查询排查实践
+        bodyMarkdown: 先对照执行计划，再检查索引选择。
+        tags:
+        - PostgreSQL
     DraftResult:
       type: object
       additionalProperties: false
@@ -3078,12 +3512,17 @@ components:
         draftId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 草稿编号
         updatedAt:
           type: string
           format: date-time
+          description: 最后修改时间
       required:
       - draftId
       - updatedAt
+      examples:
+      - draftId: '11'
+        updatedAt: '2026-12-17T10:00:00Z'
     PublishResult:
       type: object
       additionalProperties: false
@@ -3091,8 +3530,11 @@ components:
         postId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 帖子编号
       required:
       - postId
+      examples:
+      - postId: '51'
     Recommendation:
       type: object
       additionalProperties: false
@@ -3100,16 +3542,20 @@ components:
         title:
           type: string
           minLength: 1
+          description: 标题
         originalUrl:
           type: string
           format: uri
           pattern: ^https?://
+          description: 原始文章链接
         source:
           type: string
           minLength: 1
+          description: 来源名称
         boardId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 板块编号
         reason:
           type: string
           minLength: 1
@@ -3117,9 +3563,11 @@ components:
         summary:
           type: string
           minLength: 1
+          description: 摘要
         draftId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 草稿编号
       required:
       - title
       - originalUrl
@@ -3127,11 +3575,11 @@ components:
       - boardId
       - reason
       examples:
-      - title: ABCDEF
+      - title: PostgreSQL 慢查询排查实践
         originalUrl: https://example.org/article/7?utm_source=weekly
         source: 工程周刊
         boardId: '3'
-        reason: 附有复现环境和测试数据。
+        reason: 包含执行计划与索引调整前后的对比。
     Receipt:
       type: object
       additionalProperties: false
@@ -3139,6 +3587,7 @@ components:
         receiptId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 输入回执编号
         outcome:
           type: string
           enum:
@@ -3147,6 +3596,7 @@ components:
           - pending
           - returned
           - failed
+          description: 本次处理结果
         postId:
           type: string
           pattern: ^[1-9][0-9]*$
@@ -3154,12 +3604,15 @@ components:
         candidateId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 候选编号
         reason:
           type: string
           minLength: 1
+          description: 退回或失败时说明原因
         mergedInto:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 合并后保留的候选编号
       required:
       - receiptId
       - outcome
@@ -3184,6 +3637,7 @@ components:
             enum:
             - approve
             - return
+            description: 执行的动作
           reason:
             type: string
             minLength: 1
@@ -3198,9 +3652,11 @@ components:
             type: string
             enum:
             - link
+            description: 执行的动作
           resourceId:
             type: string
             pattern: ^[1-9][0-9]*$
+            description: 原文编号
           reason:
             type: string
             minLength: 1
@@ -3213,6 +3669,8 @@ components:
       - action: link
         resourceId: '67'
         reason: 核实为同篇镜像。
+      - action: approve
+        reason: 核实为独立原文，来源与署名齐全。
       description: 人工审核与自动发布分离。link 必须指明要关联的原文。
     Vote:
       type: object
@@ -3224,6 +3682,7 @@ components:
           - positive
           - negative
           - withdraw
+          description: 评价方向或撤回
       required:
       - direction
       examples:
@@ -3236,6 +3695,7 @@ components:
         submissionId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 单次评价提交编号
         status:
           type: string
           enum:
@@ -3245,12 +3705,18 @@ components:
           - excluded
           - inactive
           - none
+          description: 当前处理状态
         acceptedAt:
           type: string
           format: date-time
+          description: 服务端受理时间
       required:
       - status
       description: 首次评价和改向返回 submissionId 及 acceptedAt。同向重试保留初次时间，未投票时撤回返回 none。
+      examples:
+      - submissionId: '81'
+        status: effective
+        acceptedAt: '2026-12-17T10:00:00Z'
     Review:
       type: object
       additionalProperties: false
@@ -3260,6 +3726,7 @@ components:
           enum:
           - confirm
           - exclude
+          description: 执行的动作
         reason:
           type: string
           minLength: 1
@@ -3267,6 +3734,9 @@ components:
       required:
       - action
       - reason
+      examples:
+      - action: confirm
+        reason: 已核对，评价来自独立阅读者。
     FeatureDecision:
       type: object
       additionalProperties: false
@@ -3279,6 +3749,7 @@ components:
           - restore_featured
           - restore_normal
           - maintain_downrank
+          description: 执行的动作
         reason:
           type: string
           minLength: 1
@@ -3286,6 +3757,9 @@ components:
       required:
       - action
       - reason
+      examples:
+      - action: approve
+        reason: 步骤完整，已复核测试数据。
     FeatureResult:
       type: object
       additionalProperties: false
@@ -3293,6 +3767,7 @@ components:
         decisionId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 决定编号
         featureState:
           type: string
           enum:
@@ -3300,9 +3775,13 @@ components:
           - candidate
           - featured
           - downranked
+          description: 裁定后的推荐状态
       required:
       - decisionId
       - featureState
+      examples:
+      - decisionId: '42'
+        featureState: featured
     Adopt:
       type: object
       additionalProperties: false
@@ -3310,6 +3789,7 @@ components:
         answerNo:
           type: integer
           minimum: 1
+          description: 题内答案序号
       required:
       - answerNo
       examples:
@@ -3321,15 +3801,22 @@ components:
         adoptionId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 采纳记录编号
         answerNo:
           type: integer
           minimum: 1
+          description: 题内答案序号
         changed:
           type: boolean
+          description: 本次是否改变采纳结果
       required:
       - adoptionId
       - answerNo
       - changed
+      examples:
+      - adoptionId: '24'
+        answerNo: 2
+        changed: true
     Report:
       oneOf:
       - type: object
@@ -3338,12 +3825,15 @@ components:
           postId:
             type: string
             pattern: ^[1-9][0-9]*$
+            description: 帖子编号
           category:
             type: string
             minLength: 1
+            description: 举报类别
           description:
             type: string
             minLength: 1
+            description: 举报说明
         required:
         - postId
         - category
@@ -3354,16 +3844,26 @@ components:
           commentId:
             type: string
             pattern: ^[1-9][0-9]*$
+            description: 评论或回复编号
           category:
             type: string
             minLength: 1
+            description: 举报类别
           description:
             type: string
             minLength: 1
+            description: 举报说明
         required:
         - commentId
         - category
         - description
+      examples:
+      - postId: '51'
+        category: spam
+        description: 文末有与讨论无关的推广链接。
+      - commentId: '101'
+        category: spam
+        description: 回复中有无关广告。
     ReportResult:
       type: object
       additionalProperties: false
@@ -3371,6 +3871,7 @@ components:
         reportId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 举报案件编号
         status:
           type: string
           enum:
@@ -3378,14 +3879,20 @@ components:
           - verifying
           - escalated
           - closed
+          description: 当前处理状态
         decision:
           $ref: '#/components/schemas/DecisionResult'
+          description: 可见的处置决定
         resolution:
           type: string
           minLength: 1
+          description: 结案说明
       required:
       - reportId
       - status
+      examples:
+      - reportId: '31'
+        status: accepted
     CloseReport:
       type: object
       additionalProperties: false
@@ -3400,6 +3907,7 @@ components:
           - delete
           - lock
           - unpin
+          description: 执行的动作
         reason:
           type: string
           minLength: 1
@@ -3407,6 +3915,9 @@ components:
       required:
       - action
       - reason
+      examples:
+      - action: hide_post
+        reason: 核实包含无关推广内容。
     DecisionResult:
       type: object
       additionalProperties: false
@@ -3414,19 +3925,28 @@ components:
         decisionId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 决定编号
         action:
           type: string
           minLength: 1
+          description: 执行的动作
         decidedAt:
           type: string
           format: date-time
+          description: 作出决定的时间
         reason:
           type: string
           minLength: 1
+          description: 操作或处理原因
       required:
       - decisionId
       - action
       - decidedAt
+      examples:
+      - decisionId: '41'
+        decidedAt: '2026-12-17T10:00:00Z'
+        action: hide_post
+        reason: 核实包含无关推广内容。
     Restore:
       type: object
       additionalProperties: false
@@ -3437,6 +3957,8 @@ components:
           description: 须填写具体理由
       required:
       - reason
+      examples:
+      - reason: 复核原文后确认属于技术资料引用。
     RunResult:
       type: object
       additionalProperties: false
@@ -3444,6 +3966,7 @@ components:
         runId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 采集任务编号
         status:
           type: string
           enum:
@@ -3451,9 +3974,13 @@ components:
           - running
           - completed
           - failed
+          description: 当前处理状态
       required:
       - runId
       - status
+      examples:
+      - runId: '21'
+        status: queued
     Inbox:
       type: object
       additionalProperties: false
@@ -3467,45 +3994,68 @@ components:
               eventKey:
                 type: string
                 minLength: 1
+                description: 事件唯一标识
               kind:
                 type: string
                 minLength: 1
+                description: 类型
               deliveredAt:
                 type: string
                 format: date-time
+                description: 投递时间
               read:
                 type: boolean
+                description: 是否已读
               archived:
                 type: boolean
+                description: 是否归档
               objectKey:
                 type: string
                 minLength: 1
+                description: 对应业务对象标识
               message:
                 type: string
                 minLength: 1
+                description: 可向用户展示的说明
             required:
             - eventKey
             - kind
             - deliveredAt
             - read
             - archived
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
         unread:
           type: integer
           minimum: 0
+          description: 未读消息总数
       required:
       - items
       - unread
+      examples:
+      - unread: 1
+        items:
+        - eventKey: reply/101
+          kind: reply
+          deliveredAt: '2026-12-17T10:00:00Z'
+          read: false
+          archived: false
+          objectKey: post/51
+          message: 你的帖子收到了一条新回复。
     Ack:
       type: object
       additionalProperties: false
       properties:
         accepted:
           type: boolean
+          description: 请求是否被接受
       required:
       - accepted
+      examples:
+      - accepted: true
     ProfileInput:
       type: object
       additionalProperties: false
@@ -3513,14 +4063,22 @@ components:
         nickname:
           type: string
           minLength: 1
+          description: 公开昵称
         avatarUrl:
           type: string
+          description: 头像链接
         bio:
           type: string
+          description: 个人简介
         techStack:
           type: string
+          description: 技术栈
       required:
       - nickname
+      examples:
+      - nickname: 林舟
+        techStack: Python / SQL
+        bio: 关注数据库性能与可靠性。
     Profile:
       type: object
       additionalProperties: false
@@ -3528,19 +4086,31 @@ components:
         memberId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 成员编号
         profile:
           $ref: '#/components/schemas/ProfileInput'
+          description: 公开个人资料
         publicCount:
           type: integer
           minimum: 0
+          description: 公开贡献数
         eligibleForNomination:
           type: boolean
+          description: 是否满足提名条件
         externalLinkAllowed:
           type: boolean
+          description: 是否允许提交外链
       required:
       - memberId
       - profile
       - publicCount
+      examples:
+      - memberId: '12'
+        profile:
+          nickname: 林舟
+          techStack: Python / SQL
+          bio: 关注数据库性能与可靠性。
+        publicCount: 6
     BookmarksPage:
       type: object
       additionalProperties: false
@@ -3549,11 +4119,23 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PostSummary'
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - id: '51'
+          boardId: '3'
+          title: PostgreSQL 慢查询排查实践
+          kind: article
+          publishedAt: '2026-12-17T09:15:00Z'
+          tags:
+          - PostgreSQL
+          authorId: '12'
     FollowsPage:
       type: object
       additionalProperties: false
@@ -3570,21 +4152,31 @@ components:
                 - author
                 - tag
                 - source
+                description: 类型
               targetId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 关注目标编号
               name:
                 type: string
                 minLength: 1
+                description: 显示名称
             required:
             - kind
             - targetId
             - name
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - kind: author
+          targetId: '25'
+          name: 苏雨
     HistoryPage:
       type: object
       additionalProperties: false
@@ -3597,17 +4189,33 @@ components:
             properties:
               post:
                 $ref: '#/components/schemas/PostSummary'
+                description: 原帖摘要
               lastSeenAt:
                 type: string
                 format: date-time
+                description: 最近一次阅读时间
             required:
             - post
             - lastSeenAt
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - post:
+            id: '51'
+            boardId: '3'
+            title: PostgreSQL 慢查询排查实践
+            kind: article
+            publishedAt: '2026-12-17T09:15:00Z'
+            tags:
+            - PostgreSQL
+            authorId: '12'
+          lastSeenAt: '2026-12-17T10:00:00Z'
     Catalog:
       type: object
       additionalProperties: false
@@ -3621,12 +4229,15 @@ components:
               id:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 记录编号
               name:
                 type: string
                 minLength: 1
+                description: 显示名称
             required:
             - id
             - name
+          description: 可见板块
         tags:
           type: array
           items:
@@ -3636,12 +4247,15 @@ components:
               id:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 记录编号
               name:
                 type: string
                 minLength: 1
+                description: 显示名称
             required:
             - id
             - name
+          description: 关联标签
         sources:
           type: array
           items:
@@ -3651,16 +4265,29 @@ components:
               id:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 记录编号
               name:
                 type: string
                 minLength: 1
+                description: 显示名称
             required:
             - id
             - name
+          description: 公开内容源
       required:
       - boards
       - tags
       - sources
+      examples:
+      - boards:
+        - id: '3'
+          name: 数据库
+        tags:
+        - id: '7'
+          name: PostgreSQL
+        sources:
+        - id: '8'
+          name: 工程周刊
     DraftView:
       type: object
       additionalProperties: false
@@ -3668,21 +4295,36 @@ components:
         draftId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 草稿编号
         state:
           type: string
           enum:
           - draft
           - pending
+          description: 当前状态
         content:
           $ref: '#/components/schemas/Draft'
+          description: 稿件内容
         updatedAt:
           type: string
           format: date-time
+          description: 最后修改时间
       required:
       - draftId
       - state
       - content
       - updatedAt
+      examples:
+      - draftId: '11'
+        state: draft
+        content:
+          kind: article
+          boardId: '3'
+          title: PostgreSQL 慢查询排查实践
+          bodyMarkdown: 先对照执行计划，再检查索引选择。
+          tags:
+          - PostgreSQL
+        updatedAt: '2026-12-17T10:00:00Z'
     DraftsPage:
       type: object
       additionalProperties: false
@@ -3691,11 +4333,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DraftView'
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - draftId: '11'
+          state: draft
+          content:
+            kind: article
+            boardId: '3'
+            title: PostgreSQL 慢查询排查实践
+            bodyMarkdown: 先对照执行计划，再检查索引选择。
+            tags:
+            - PostgreSQL
+          updatedAt: '2026-12-17T10:00:00Z'
     EditPost:
       type: object
       additionalProperties: false
@@ -3703,21 +4359,30 @@ components:
         title:
           type: string
           minLength: 1
+          description: 标题
         bodyMarkdown:
           type: string
           minLength: 1
+          description: Markdown 正文
         tags:
           type: array
           items:
             type: string
             minLength: 1
+          description: 关联标签
         boardId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 板块编号
       required:
       - title
       - bodyMarkdown
       - tags
+      examples:
+      - title: PostgreSQL 慢查询排查实践
+        bodyMarkdown: 先对照执行计划，再检查索引选择。
+        tags:
+        - PostgreSQL
     CommentInput:
       type: object
       additionalProperties: false
@@ -3725,16 +4390,21 @@ components:
         body:
           type: string
           minLength: 1
+          description: 正文
         parentId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 被回复的评论编号
         mentionIds:
           type: array
           items:
             type: string
             pattern: ^[1-9][0-9]*$
+          description: 提及的成员编号
       required:
       - body
+      examples:
+      - body: 能否补充调整前的扫描行数？
     Comment:
       type: object
       additionalProperties: false
@@ -3742,23 +4412,33 @@ components:
         commentId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 评论或回复编号
         authorId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 作者编号
         body:
           type: string
           minLength: 1
+          description: 正文
         parentId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 被回复的评论编号
         createdAt:
           type: string
           format: date-time
+          description: 创建时间
       required:
       - commentId
       - authorId
       - body
       - createdAt
+      examples:
+      - commentId: '101'
+        authorId: '25'
+        createdAt: '2026-12-17T10:00:00Z'
+        body: 能否补充调整前的扫描行数？
     AnswerInput:
       type: object
       additionalProperties: false
@@ -3766,8 +4446,11 @@ components:
         body:
           type: string
           minLength: 1
+          description: 正文
       required:
       - body
+      examples:
+      - body: 建议先查看执行计划中的实际行数和估计行数。
     Answer:
       type: object
       additionalProperties: false
@@ -3775,23 +4458,34 @@ components:
         answerNo:
           type: integer
           minimum: 1
+          description: 题内答案序号
         authorId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 作者编号
         body:
           type: string
           minLength: 1
+          description: 正文
         adopted:
           type: boolean
+          description: 是否为当前采纳的答案
         createdAt:
           type: string
           format: date-time
+          description: 创建时间
       required:
       - answerNo
       - authorId
       - body
       - adopted
       - createdAt
+      examples:
+      - answerNo: 2
+        authorId: '25'
+        createdAt: '2026-12-17T10:00:00Z'
+        adopted: false
+        body: 建议先查看执行计划中的实际行数和估计行数。
     CommentsPage:
       type: object
       additionalProperties: false
@@ -3800,11 +4494,19 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Comment'
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - commentId: '101'
+          authorId: '25'
+          createdAt: '2026-12-17T10:00:00Z'
+          body: 能否补充调整前的扫描行数？
     AnswersPage:
       type: object
       additionalProperties: false
@@ -3813,11 +4515,20 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Answer'
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - answerNo: 2
+          authorId: '25'
+          createdAt: '2026-12-17T10:00:00Z'
+          adopted: false
+          body: 建议先查看执行计划中的实际行数和估计行数。
     Suggestion:
       type: object
       additionalProperties: false
@@ -3826,6 +4537,7 @@ components:
           type: string
           format: uri
           pattern: ^https?://
+          description: 建议的订阅地址
         reason:
           type: string
           minLength: 1
@@ -3833,6 +4545,9 @@ components:
       required:
       - url
       - reason
+      examples:
+      - url: https://example.org/feed.xml
+        reason: 每周发布可复现的工程案例。
     SuggestionsPage:
       type: object
       additionalProperties: false
@@ -3846,20 +4561,32 @@ components:
               id:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 记录编号
               memberId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 成员编号
               suggestion:
                 $ref: '#/components/schemas/Suggestion'
+                description: 来源建议
             required:
             - id
             - memberId
             - suggestion
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - id: '19'
+          memberId: '12'
+          suggestion:
+            url: https://example.org/feed.xml
+            reason: 每周发布可复现的工程案例。
     SourceInput:
       type: object
       additionalProperties: false
@@ -3867,30 +4594,38 @@ components:
         name:
           type: string
           minLength: 1
+          description: 显示名称
         feedUrl:
           type: string
           format: uri
           pattern: ^https?://
+          description: 订阅地址
         protocol:
           type: string
           enum:
           - rss
           - atom
+          description: 订阅格式
         domain:
           type: string
           minLength: 1
+          description: 来源域名
         reputation:
           type: integer
+          description: 来源信誉值
         intervalMinutes:
           type: integer
           minimum: 1
+          description: 采集间隔（分钟）
         enabled:
           type: boolean
+          description: 是否启用
         policy:
           type: string
           enum:
           - review
           - auto
+          description: 发布前审核策略
       required:
       - name
       - feedUrl
@@ -3900,6 +4635,15 @@ components:
       - intervalMinutes
       - enabled
       - policy
+      examples:
+      - name: 工程周刊
+        feedUrl: https://example.org/feed.xml
+        protocol: rss
+        domain: example.org
+        reputation: 80
+        intervalMinutes: 60
+        enabled: true
+        policy: review
     Source:
       type: object
       additionalProperties: false
@@ -3907,15 +4651,30 @@ components:
         sourceId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 内容源编号
         config:
           $ref: '#/components/schemas/SourceInput'
+          description: 订阅配置
         nextRunAt:
           type: string
           format: date-time
+          description: 下次运行时间
       required:
       - sourceId
       - config
       - nextRunAt
+      examples:
+      - sourceId: '8'
+        config:
+          name: 工程周刊
+          feedUrl: https://example.org/feed.xml
+          protocol: rss
+          domain: example.org
+          reputation: 80
+          intervalMinutes: 60
+          enabled: true
+          policy: review
+        nextRunAt: '2026-12-17T11:00:00Z'
     SourcesPage:
       type: object
       additionalProperties: false
@@ -3924,11 +4683,26 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Source'
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - sourceId: '8'
+          config:
+            name: 工程周刊
+            feedUrl: https://example.org/feed.xml
+            protocol: rss
+            domain: example.org
+            reputation: 80
+            intervalMinutes: 60
+            enabled: true
+            policy: review
+          nextRunAt: '2026-12-17T11:00:00Z'
     NewSource:
       type: object
       additionalProperties: false
@@ -3936,28 +4710,36 @@ components:
         name:
           type: string
           minLength: 1
+          description: 显示名称
         feedUrl:
           type: string
           format: uri
           pattern: ^https?://
+          description: 订阅地址
         protocol:
           type: string
           enum:
           - rss
           - atom
+          description: 订阅格式
         domain:
           type: string
           minLength: 1
+          description: 来源域名
         reputation:
           type: integer
+          description: 来源信誉值
         intervalMinutes:
           type: integer
           minimum: 1
+          description: 采集间隔（分钟）
         enabled:
           type: boolean
+          description: 是否启用
         policy:
           const: review
           default: review
+          description: 发布前审核策略
       required:
       - name
       - feedUrl
@@ -3966,6 +4748,15 @@ components:
       - reputation
       - intervalMinutes
       - enabled
+      examples:
+      - name: 工程周刊
+        feedUrl: https://example.org/feed.xml
+        protocol: rss
+        domain: example.org
+        reputation: 80
+        intervalMinutes: 60
+        enabled: true
+        policy: review
     RunsPage:
       type: object
       additionalProperties: false
@@ -3978,30 +4769,39 @@ components:
             properties:
               run:
                 $ref: '#/components/schemas/RunResult'
+                description: 采集任务
               sourceId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 内容源编号
               batchKey:
                 type: string
                 minLength: 1
+                description: 来源内的批次标识
               retries:
                 type: integer
                 minimum: 0
+                description: 已重试次数
               added:
                 type: integer
                 minimum: 0
+                description: 新增条目数
               duplicates:
                 type: integer
                 minimum: 0
+                description: 已有关联条目数
               pending:
                 type: integer
                 minimum: 0
+                description: 待审核数
               failed:
                 type: integer
                 minimum: 0
+                description: 失败数
               failure:
                 type: string
                 minLength: 1
+                description: 失败原因
             required:
             - run
             - sourceId
@@ -4011,11 +4811,25 @@ components:
             - duplicates
             - pending
             - failed
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - run:
+            runId: '21'
+            status: completed
+          sourceId: '8'
+          batchKey: feed-8-20261217
+          retries: 0
+          added: 1
+          duplicates: 0
+          pending: 0
+          failed: 0
     RunItemsPage:
       type: object
       additionalProperties: false
@@ -4029,6 +4843,7 @@ components:
               inputKey:
                 type: string
                 minLength: 1
+                description: 批次内输入标识
               initialOutcome:
                 type: string
                 enum:
@@ -4036,17 +4851,29 @@ components:
                 - linked
                 - pending
                 - failed
+                description: 首次处理结果，用于批次统计
               receipt:
                 $ref: '#/components/schemas/Receipt'
+                description: 当前回执
             required:
             - inputKey
             - initialOutcome
             - receipt
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - inputKey: article-7
+          initialOutcome: published
+          receipt:
+            receiptId: '302'
+            outcome: published
+            postId: '68'
     SeedBatch:
       type: object
       additionalProperties: false
@@ -4065,28 +4892,42 @@ components:
               rowKey:
                 type: string
                 minLength: 1
+                description: 批次内行标识
               originalUrl:
                 type: string
                 format: uri
                 pattern: ^https?://
+                description: 原始文章链接
               title:
                 type: string
                 minLength: 1
+                description: 标题
               source:
                 type: string
                 minLength: 1
+                description: 来源名称
               boardId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 板块编号
             required:
             - rowKey
             - originalUrl
             - title
             - source
             - boardId
+          description: 条目列表
       required:
       - reason
       - items
+      examples:
+      - reason: 包含执行计划与索引调整前后的对比。
+        items:
+        - rowKey: row-1
+          originalUrl: https://example.org/article/7?utm_source=weekly
+          title: PostgreSQL 慢查询排查实践
+          source: 工程周刊
+          boardId: '3'
     BatchResult:
       type: object
       additionalProperties: false
@@ -4095,8 +4936,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Receipt'
+          description: 逐行处理回执
       required:
       - receipts
+      examples:
+      - receipts:
+        - receiptId: '302'
+          outcome: published
+          postId: '68'
     CandidateEdit:
       type: object
       additionalProperties: false
@@ -4104,24 +4951,35 @@ components:
         title:
           type: string
           minLength: 1
+          description: 标题
         summary:
           type: string
+          description: 摘要
         originalUrl:
           type: string
           format: uri
           pattern: ^https?://
+          description: 原始文章链接
         boardId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 板块编号
         source:
           type: string
           minLength: 1
+          description: 来源名称
         attribution:
           type: string
           minLength: 1
+          description: 署名或引用说明
       required:
       - title
       - boardId
+      examples:
+      - title: PostgreSQL 慢查询排查实践
+        originalUrl: https://example.org/article/7?utm_source=weekly
+        boardId: '3'
+        source: 工程周刊
     Candidate:
       type: object
       additionalProperties: false
@@ -4129,6 +4987,7 @@ components:
         candidateId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 候选编号
         status:
           type: string
           enum:
@@ -4137,27 +4996,35 @@ components:
           - linked
           - returned
           - merged
+          description: 当前处理状态
         title:
           type: string
           minLength: 1
+          description: 标题
         summary:
           type: string
+          description: 摘要
         originalUrl:
           type: string
           format: uri
           pattern: ^https?://
+          description: 原始文章链接
         sourceId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 内容源编号
         boardId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 板块编号
         reason:
           type: string
           minLength: 1
+          description: 操作或处理原因
         submittedReason:
           type: string
           minLength: 1
+          description: 提交时的推荐理由
         matches:
           type: array
           items:
@@ -4167,33 +5034,53 @@ components:
               resourceId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 原文编号
               title:
                 type: string
                 minLength: 1
+                description: 标题
               similarity:
                 type: number
                 minimum: 0
                 maximum: 1
+                description: 相似度
             required:
             - resourceId
             - title
             - similarity
+          description: 相似原文列表
         mergedInto:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 合并后保留的候选编号
         receiptIds:
           type: array
           items:
             type: string
             pattern: ^[1-9][0-9]*$
+          description: 关联的回执编号
         attribution:
           type: string
           minLength: 1
+          description: 署名或引用说明
       required:
       - candidateId
       - status
       - reason
       - matches
+      examples:
+      - candidateId: '91'
+        status: pending
+        title: PostgreSQL 慢查询排查实践
+        originalUrl: https://example.org/article/7?utm_source=weekly
+        boardId: '3'
+        reason: 与已有文章标题相近。
+        matches:
+        - resourceId: '67'
+          title: PostgreSQL 慢查询排查
+          similarity: 0.82
+        receiptIds:
+        - '301'
     CandidatesPage:
       type: object
       additionalProperties: false
@@ -4202,11 +5089,27 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Candidate'
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - candidateId: '91'
+          status: pending
+          title: PostgreSQL 慢查询排查实践
+          originalUrl: https://example.org/article/7?utm_source=weekly
+          boardId: '3'
+          reason: 与已有文章标题相近。
+          matches:
+          - resourceId: '67'
+            title: PostgreSQL 慢查询排查
+            similarity: 0.82
+          receiptIds:
+          - '301'
     BatchDecisions:
       type: object
       additionalProperties: false
@@ -4221,13 +5124,27 @@ components:
               candidateId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 候选编号
               decision:
                 $ref: '#/components/schemas/IntakeDecision'
+                description: 单项复核决定
             required:
             - candidateId
             - decision
+          description: 条目列表
       required:
       - items
+      examples:
+      - items:
+        - candidateId: '91'
+          decision:
+            action: link
+            resourceId: '67'
+            reason: 核实为同篇镜像。
+        - candidateId: '92'
+          decision:
+            action: return
+            reason: 缺少可核验的署名。
     BatchDecisionResult:
       type: object
       additionalProperties: false
@@ -4241,15 +5158,29 @@ components:
               candidateId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 候选编号
               result:
                 oneOf:
                 - $ref: '#/components/schemas/Receipt'
                 - $ref: '#/components/schemas/Error'
+                description: 单项回执或错误
             required:
             - candidateId
             - result
+          description: 条目列表
       required:
       - items
+      examples:
+      - items:
+        - candidateId: '91'
+          result:
+            receiptId: '301'
+            outcome: linked
+            postId: '67'
+        - candidateId: '92'
+          result:
+            code: STATE_CONFLICT
+            message: 候选已由另一位管理员裁定。
     NominationResult:
       type: object
       additionalProperties: false
@@ -4257,8 +5188,11 @@ components:
         candidateId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 候选编号
       required:
       - candidateId
+      examples:
+      - candidateId: '93'
     VoteQueuePage:
       type: object
       additionalProperties: false
@@ -4272,31 +5206,45 @@ components:
               postId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 帖子编号
               memberId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 成员编号
               submissionId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 单次评价提交编号
               acceptedAt:
                 type: string
                 format: date-time
+                description: 服务端受理时间
               direction:
                 type: string
                 enum:
                 - positive
                 - negative
+                description: 评价方向或撤回
             required:
             - postId
             - memberId
             - submissionId
             - acceptedAt
             - direction
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - postId: '51'
+          memberId: '12'
+          submissionId: '81'
+          acceptedAt: '2026-12-17T10:00:00Z'
+          direction: positive
     FeatureQueuePage:
       type: object
       additionalProperties: false
@@ -4309,30 +5257,52 @@ components:
             properties:
               post:
                 $ref: '#/components/schemas/PostSummary'
+                description: 原帖摘要
               basis:
                 type: string
                 minLength: 1
+                description: 进入复核队列的依据
               positiveVotes:
                 type: integer
                 minimum: 0
+                description: 有效正评数
               negativeVotes:
                 type: integer
                 minimum: 0
+                description: 有效低评数
               decisionHistory:
                 type: array
                 items:
                   $ref: '#/components/schemas/DecisionResult'
+                description: 历次裁定
             required:
             - post
             - basis
             - positiveVotes
             - negativeVotes
             - decisionHistory
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - post:
+            id: '51'
+            boardId: '3'
+            title: PostgreSQL 慢查询排查实践
+            kind: article
+            publishedAt: '2026-12-17T09:15:00Z'
+            tags:
+            - PostgreSQL
+            authorId: '12'
+          basis: 三次有效正评
+          positiveVotes: 3
+          negativeVotes: 0
+          decisionHistory: []
     TopicInput:
       type: object
       additionalProperties: false
@@ -4340,12 +5310,18 @@ components:
         title:
           type: string
           minLength: 1
+          description: 标题
         coverUrl:
           type: string
+          description: 专题封面链接
         intro:
           type: string
+          description: 专题简介
       required:
       - title
+      examples:
+      - title: 数据库故障排查
+        intro: 整理可复现的排障步骤。
     Topic:
       type: object
       additionalProperties: false
@@ -4353,11 +5329,18 @@ components:
         topicId:
           type: string
           pattern: ^[1-9][0-9]*$
+          description: 专题编号
         details:
           $ref: '#/components/schemas/TopicInput'
+          description: 专题信息
       required:
       - topicId
       - details
+      examples:
+      - topicId: '9'
+        details:
+          title: 数据库故障排查
+          intro: 整理可复现的排障步骤。
     TopicsPage:
       type: object
       additionalProperties: false
@@ -4366,22 +5349,33 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Topic'
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - topicId: '9'
+          details:
+            title: 数据库故障排查
+            intro: 整理可复现的排障步骤。
     KnowledgeItem:
       type: object
       additionalProperties: false
       properties:
         post:
           $ref: '#/components/schemas/PostSummary'
+          description: 原帖摘要
         source:
           type: string
           minLength: 1
+          description: 来源名称
         outdated:
           type: boolean
+          description: 是否已标记过时
         corrections:
           type: array
           items:
@@ -4391,16 +5385,20 @@ components:
               appliesTo:
                 type: string
                 minLength: 1
+                description: 适用版本或范围
               note:
                 type: string
                 minLength: 1
+                description: 勘误说明
               recordedAt:
                 type: string
                 format: date-time
+                description: 登记时间
             required:
             - appliesTo
             - note
             - recordedAt
+          description: 勘误记录
         originalPath:
           type: string
           minLength: 1
@@ -4435,11 +5433,30 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/KnowledgeItem'
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - post:
+            id: '1'
+            title: 升级案例
+            kind: article
+            boardId: '3'
+            publishedAt: '2026-12-17T00:00:00Z'
+            tags:
+            - 数据库
+          source: 站内
+          outdated: true
+          corrections:
+          - appliesTo: v2
+            note: 该选项已变更
+            recordedAt: '2026-12-17T10:00:00Z'
+          originalPath: /posts/1
     Order:
       type: object
       additionalProperties: false
@@ -4450,8 +5467,13 @@ components:
             type: string
             pattern: ^[1-9][0-9]*$
           uniqueItems: true
+          description: 按新顺序排列的帖子编号
       required:
       - postIds
+      examples:
+      - postIds:
+        - '51'
+        - '1'
     Correction:
       type: object
       additionalProperties: false
@@ -4459,15 +5481,22 @@ components:
         appliesTo:
           type: string
           minLength: 1
+          description: 适用版本或范围
         note:
           type: string
           minLength: 1
+          description: 勘误说明
         outdated:
           type: boolean
+          description: 是否已标记过时
       required:
       - appliesTo
       - note
       - outdated
+      examples:
+      - appliesTo: v2
+        note: 该选项已变更
+        outdated: true
     ReportsPage:
       type: object
       additionalProperties: false
@@ -4480,23 +5509,40 @@ components:
             properties:
               report:
                 $ref: '#/components/schemas/ReportResult'
+                description: 举报案件
               target:
                 $ref: '#/components/schemas/Report'
+                description: 被举报对象及说明
               evidence:
                 type: string
                 minLength: 1
+                description: 核实证据
               priority:
                 type: integer
+                description: 处理优先级
             required:
             - report
             - target
             - evidence
             - priority
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - report:
+            reportId: '31'
+            status: accepted
+          target:
+            postId: '51'
+            category: spam
+            description: 文末有与讨论无关的推广链接。
+          evidence: 正文末段包含跳转广告。
+          priority: 1
     ReportStep:
       type: object
       additionalProperties: false
@@ -4507,8 +5553,11 @@ components:
           - verify
           - escalate
           - take_over
+          description: 执行的动作
       required:
       - action
+      examples:
+      - action: verify
     Direct:
       oneOf:
       - type: object
@@ -4517,6 +5566,7 @@ components:
           postId:
             type: string
             pattern: ^[1-9][0-9]*$
+            description: 帖子编号
           action:
             type: string
             enum:
@@ -4529,6 +5579,7 @@ components:
             - unpin
             - nominate
             - feature
+            description: 执行的动作
           reason:
             type: string
             minLength: 1
@@ -4543,10 +5594,12 @@ components:
           commentId:
             type: string
             pattern: ^[1-9][0-9]*$
+            description: 评论或回复编号
           action:
             type: string
             enum:
             - hide_comment
+            description: 执行的动作
           reason:
             type: string
             minLength: 1
@@ -4555,6 +5608,13 @@ components:
         - commentId
         - action
         - reason
+      examples:
+      - postId: '51'
+        action: hide_post
+        reason: 核实包含无关推广内容。
+      - commentId: '101'
+        action: hide_comment
+        reason: 核实为无关广告。
     Restriction:
       type: object
       additionalProperties: false
@@ -4565,6 +5625,7 @@ components:
           - throttle
           - mute
           - ban
+          description: 执行的动作
         reason:
           type: string
           minLength: 1
@@ -4576,6 +5637,10 @@ components:
       required:
       - action
       - reason
+      examples:
+      - action: mute
+        reason: 重复发布无关推广。
+        endsAt: '2026-12-18T10:00:00Z'
     Roles:
       type: object
       additionalProperties: false
@@ -4590,12 +5655,14 @@ components:
             - admin
           minItems: 1
           uniqueItems: true
+          description: 角色列表
         boardIds:
           type: array
           items:
             type: string
             pattern: ^[1-9][0-9]*$
           uniqueItems: true
+          description: 管辖板块编号列表
         reason:
           type: string
           minLength: 1
@@ -4604,6 +5671,13 @@ components:
       - roles
       - boardIds
       - reason
+      examples:
+      - roles:
+        - member
+        - moderator
+        boardIds:
+        - '3'
+        reason: 负责数据库板块的内容审核。
     NoticeAction:
       oneOf:
       - type: object
@@ -4612,12 +5686,14 @@ components:
           eventKey:
             type: string
             minLength: 1
+            description: 事件唯一标识
           action:
             type: string
             enum:
             - read
             - archive
             - unarchive
+            description: 执行的动作
         required:
         - eventKey
         - action
@@ -4628,9 +5704,14 @@ components:
             type: string
             enum:
             - read_all
+            description: 执行的动作
         required:
         - action
       description: 使用 JSON 正文传递事件键，可包含斜杠。
+      examples:
+      - eventKey: reply/101
+        action: read
+      - action: read_all
     Unread:
       type: object
       additionalProperties: false
@@ -4638,9 +5719,12 @@ components:
         unread:
           type: integer
           minimum: 0
+          description: 未读消息总数
       required:
       - unread
       description: 未读且未归档的本人消息数。
+      examples:
+      - unread: 0
     Notice:
       type: object
       additionalProperties: false
@@ -4648,12 +5732,17 @@ components:
         title:
           type: string
           minLength: 1
+          description: 标题
         body:
           type: string
           minLength: 1
+          description: 正文
       required:
       - title
       - body
+      examples:
+      - title: 社区维护通知
+        body: 本周六凌晨将进行例行维护。
     AuditPage:
       type: object
       additionalProperties: false
@@ -4667,28 +5756,37 @@ components:
               auditId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 审计记录编号
               targetKey:
                 type: string
                 minLength: 1
+                description: 被操作对象标识
               operatorId:
                 type: string
                 pattern: ^[1-9][0-9]*$
+                description: 操作成员编号
               taskKey:
                 type: string
                 minLength: 1
+                description: 执行任务标识
               action:
                 type: string
                 minLength: 1
+                description: 执行的动作
               reason:
                 type: string
                 minLength: 1
+                description: 操作或处理原因
               before:
                 type: object
+                description: 变更前的状态
               after:
                 type: object
+                description: 变更后的状态
               occurredAt:
                 type: string
                 format: date-time
+                description: 发生时间
             required:
             - auditId
             - targetKey
@@ -4697,11 +5795,25 @@ components:
             - before
             - after
             - occurredAt
+          description: 条目列表
         nextCursor:
           type: string
           minLength: 1
+          description: 下一页游标，沿用原筛选条件
       required:
       - items
+      examples:
+      - items:
+        - auditId: '71'
+          targetKey: post/51
+          operatorId: '25'
+          action: hide_post
+          reason: 核实包含无关推广内容。
+          before:
+            visibility: public
+          after:
+            visibility: hidden
+          occurredAt: '2026-12-17T10:00:00Z'
     Stats:
       type: object
       additionalProperties: false
@@ -4713,23 +5825,29 @@ components:
             normal:
               type: integer
               minimum: 0
+              description: 常规帖数
             candidate:
               type: integer
               minimum: 0
+              description: 候选帖数
             featured:
               type: integer
               minimum: 0
+              description: 精选帖数
             downranked:
               type: integer
               minimum: 0
+              description: 降权帖数
           required:
           - normal
           - candidate
           - featured
           - downranked
+          description: 按推荐状态统计的帖子数
         reportsClosed:
           type: integer
           minimum: 0
+          description: 已结案数
         harvest:
           type: object
           additionalProperties: false
@@ -4737,21 +5855,38 @@ components:
             added:
               type: integer
               minimum: 0
+              description: 新增条目数
             duplicates:
               type: integer
               minimum: 0
+              description: 已有关联条目数
             failed:
               type: integer
               minimum: 0
+              description: 失败数
             pending:
               type: integer
               minimum: 0
+              description: 待审核数
           required:
           - added
           - duplicates
           - failed
           - pending
+          description: 采集统计
       required:
       - qualityCounts
       - reportsClosed
       - harvest
+      examples:
+      - qualityCounts:
+          normal: 124
+          candidate: 5
+          featured: 9
+          downranked: 2
+        reportsClosed: 6
+        harvest:
+          added: 12
+          duplicates: 5
+          failed: 1
+          pending: 2

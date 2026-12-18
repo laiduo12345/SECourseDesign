@@ -1,0 +1,68 @@
+erDiagram
+    direction TB
+    members ||--o{ sessions : "登录"
+    members |o--o{ posts : "站内作者"
+    boards |o--o{ posts : "发布前选定"
+    posts ||--o{ answers : "问答帖"
+    answers ||--o{ adoptions : "采纳历史"
+    adoptions ||--o{ adoption_requests : "请求回执"
+    adoption_requests {
+        bigint question_id PK, FK
+        text request_key PK
+        int answer_no FK
+        bigint adoption_id FK
+        boolean changed
+    }
+    posts ||--o{ post_tags : "标注"
+    tags ||--o{ post_tags : "标签"
+    members {
+        bigint id PK
+        text login UK
+        text password_hash
+        timestamptz registered_at
+    }
+    sessions {
+        bigint id PK
+        bigint member_id FK
+        text token_hash UK
+        timestamptz expires_at
+        timestamptz revoked_at
+    }
+    boards {
+        bigint id PK
+        text name UK
+    }
+    posts {
+        bigint id PK
+        bigint author_id FK
+        bigint board_id FK
+        text kind
+        text title
+        text body_markdown
+        text publication_state
+        boolean locked
+        boolean pinned
+        timestamptz published_at
+        timestamptz updated_at
+    }
+    answers {
+        bigint question_id PK, FK
+        int answer_no PK
+        bigint author_id FK
+        text body
+    }
+    adoptions {
+        bigint id PK
+        bigint question_id FK
+        int answer_no FK
+        timestamptz chosen_at
+        timestamptz ended_at
+    }
+    post_tags {
+        bigint post_id PK, FK
+        bigint tag_id PK, FK
+    }
+    tags {
+        bigint id PK
+        text name UK
+    }

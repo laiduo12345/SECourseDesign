@@ -19,7 +19,7 @@ DevForum 将站内经验和外部资料汇聚到可追溯的讨论帖。一次�
 | ER-03 | `docs/design/curation.md` | 集中评价、精选决定、首页展示历史 |
 | ER-04 | `docs/design/governance.md` | 举报、知识条目、专题、通知与审计 |
 | DB-01 | `db/README.md`、`db/schema.sql`、`db/verify.py` | PostgreSQL 关系结构、范式说明、完整建表和并发验证 |
-| API-01 | `api/README.md`、`api/openapi.yaml`、`api/verify.py` | 内部调用、外部订阅和 76 个 HTTP 操作 |
+| API-01 | [接口分类与手册](../../api/README.md)、[OpenAPI 契约](../../api/openapi.yaml)、[校验脚本](../../api/verify.py) | 7 类共 76 个 HTTP 操作的参数、响应及错误示例，另列内部调用和外部订阅 |
 
 ## 总体设计
 

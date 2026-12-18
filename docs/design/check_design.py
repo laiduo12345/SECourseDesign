@@ -19,13 +19,14 @@ def require(ok, label):
 
 def check_links():
     total = 0
-    docs = [*HERE.glob("*.md"), *ADR.glob("*.md"), ROOT / "api/README.md", ROOT / "db/README.md"]
+    docs = [*HERE.glob("*.md"), *ADR.glob("*.md"), ROOT / "api/README.md",
+            *(ROOT / "api/reference").glob("*.md"), ROOT / "db/README.md"]
     for path in docs:
         for link in re.findall(r"\]\(([^)]+)\)", read(path)):
             if link.startswith("https://"):
                 continue
             name, _, anchor = link.partition("#")
-            target = (path.parent / name).resolve()
+            target = (path.parent / name).resolve() if name else path
             require(target.is_file(), link)
             if anchor:
                 require(f'id="{anchor}"' in read(target), link)

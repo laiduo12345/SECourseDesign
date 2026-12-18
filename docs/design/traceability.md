@@ -37,13 +37,13 @@
 
 | 需求 | 设计责任 | 验收安排和证据 |
 | --- | --- | --- |
-| NFR-01 性能 | reading · ER-01、04 · ADR-04 | 同机同版固定 1 万公开内容、1000 账号、10 板块。20 并发，预热 1 分钟，测 5 分钟。最新、组合检索各至少 500 次，分别 P95 ≤ 2 秒、服务端错误率 < 1%。外部采集单测 |
-| NFR-02 授权 | identity · ER-01 · ADR-06 | 游客、退出后旧会话、跨成员、跨板块、普通成员加精。核查拒绝前后原值、带盐口令散列和日志脱敏 |
-| NFR-03 隐私 | community、intake · ER-01、02、04 | 跨账号访问私有稿、历史、通知应拒绝。活动脚本无效，重定向至受限地址的采集被拒 |
-| NFR-04 一致性 | intake、curation、notifications · ER-01～04 | DB-01 检查唯一键、恢复、重放与并发。应用阶段在任务未确认时注入中断，单源超时最多自动重试 3 次，其他源仍完成 |
-| NFR-05 适配 | Vue · ADR-01 | 1280 与 360 CSS 像素分别走查搜索、推荐、举报。键盘导航、焦点、错误及过时提示、无横向裁切 |
-| NFR-06 通知 | notifications · ER-04 · ADR-05 | 回复、采纳、结案各 10 次，从业务提交至刷新可见 ≤ 10 秒。重试后未读数不增加 |
-| NFR-07 审计 | moderation · ER-04 | 抽查通过、退回、隐藏、恢复、权限调整和自动发布。人或任务、目标、理由、前后状态齐全，普通用户改写失败 |
-| NFR-08 降级 | intake · ER-02 · ADR-05 | 同一轮混入失效订阅，正常源继续。启用扩展时模拟 AI 超时，人工审核与已发布内容不受影响 |
+| NFR-01 性能 | reading · ER-01、04 · [ADR-04](../adr/ADR-04-search-authorization.md) | 同机同版固定 1 万公开内容、1000 账号、10 板块。20 并发，预热 1 分钟，测 5 分钟。最新、组合检索各至少 500 次，分别 P95 ≤ 2 秒、服务端错误率 < 1%。外部采集单测 |
+| NFR-02 授权 | identity · ER-01 · [ADR-06](../adr/ADR-06-api-session-deployment.md) | 游客、退出后旧会话、跨成员、跨板块、普通成员加精。核查拒绝前后原值、带盐口令散列和日志脱敏 |
+| NFR-03 隐私 | community、intake · ER-01、02、04 · [ADR-01](../adr/ADR-01-frontend.md)、[ADR-06](../adr/ADR-06-api-session-deployment.md) | 跨账号访问私有稿、历史、通知应拒绝。活动脚本无效，重定向至受限地址的采集被拒 |
+| NFR-04 一致性 | intake、curation、notifications · ER-01～04 · [ADR-02](../adr/ADR-02-backend-architecture.md)、[ADR-03](../adr/ADR-03-database.md)、[ADR-05](../adr/ADR-05-collection-notification.md) | DB-01 检查唯一键、恢复、重放与并发。应用阶段在任务未确认时注入中断，单源超时最多自动重试 3 次，其他源仍完成 |
+| NFR-05 适配 | Vue · [ADR-01](../adr/ADR-01-frontend.md) | 1280 与 360 CSS 像素分别走查搜索、推荐、举报。键盘导航、焦点、错误及过时提示、无横向裁切 |
+| NFR-06 通知 | notifications · ER-04 · [ADR-05](../adr/ADR-05-collection-notification.md) | 回复、采纳、结案各 10 次，从业务提交至刷新可见 ≤ 10 秒。重试后未读数不增加 |
+| NFR-07 审计 | moderation · ER-04 · [ADR-02](../adr/ADR-02-backend-architecture.md) | 抽查通过、退回、隐藏、恢复、权限调整和自动发布。人或任务、目标、理由、前后状态齐全，普通用户改写失败 |
+| NFR-08 降级 | intake · ER-02 · [ADR-05](../adr/ADR-05-collection-notification.md) | 同一轮混入失效订阅，正常源继续。启用扩展时模拟 AI 超时，人工审核与已发布内容不受影响 |
 
 数据库脚本与契约验证只覆盖相应结构和局部行为。上述端到端指标以编码后的实测记录为准。

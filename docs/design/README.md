@@ -12,7 +12,8 @@ DevForum 将站内经验和外部资料汇聚到可追溯的讨论帖。一次�
 
 | 编号 | 位置 | 设计责任 |
 | --- | --- | --- |
-| ARCH-01 | `docs/design/architecture.md` | 架构图、8 个逻辑模块、6 项 ADR、部署与故障路径 |
+| ARCH-01 | [系统架构](architecture.md) | 架构图、8 个逻辑模块、部署与故障路径 |
+| ADR-01～06 | [架构决策目录](../adr/README.md) | 分别记录浏览器端、应用边界、持久化、检索、采集和部署的选择、理由与取舍 |
 | ER-01 | `docs/design/community.md` | 身份、权限、帖子、草稿、讨论、采纳历史 |
 | ER-02 | `docs/design/intake.md` | 原文身份、输入回执、版本、订阅和审核 |
 | ER-03 | `docs/design/curation.md` | 集中评价、精选决定、首页展示历史 |
@@ -66,4 +67,4 @@ DevForum 将站内经验和外部资料汇聚到可追溯的讨论帖。一次�
 
 ## 整体验证
 
-将设计索引中的文件检出到同一工作目录后，使用 Python 3.10 或更高版本在仓库根目录运行 `python docs/design/check_design.py`。脚本核对字段字典、建表脚本、图中字段、分析矩阵、OpenAPI 操作和本地链接。DB-01 和 API-01 另有独立的验证脚本。
+将设计索引中的文件检出到同一工作目录后，使用 Python 3.10 或更高版本在仓库根目录运行 `python docs/design/check_design.py`。脚本核对架构决策记录、字段字典、建表脚本、图中字段、分析矩阵、OpenAPI 操作和本地链接。DB-01 和 API-01 另有独立的验证脚本。

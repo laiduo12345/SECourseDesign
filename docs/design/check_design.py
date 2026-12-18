@@ -5,6 +5,7 @@ from xml.etree import ElementTree
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+ADR = ROOT / "docs/adr"
 
 
 def read(path):
@@ -18,7 +19,8 @@ def require(ok, label):
 
 def check_links():
     total = 0
-    for path in [*HERE.glob("*.md"), ROOT / "api/README.md", ROOT / "db/README.md"]:
+    docs = [*HERE.glob("*.md"), *ADR.glob("*.md"), ROOT / "api/README.md", ROOT / "db/README.md"]
+    for path in docs:
         for link in re.findall(r"\]\(([^)]+)\)", read(path)):
             if link.startswith("https://"):
                 continue
@@ -29,6 +31,29 @@ def check_links():
                 require(f'id="{anchor}"' in read(target), link)
             total += 1
     return total
+
+
+def check_decisions():
+    index = read(ADR / "README.md")
+    architecture = read(HERE / "architecture.md")
+    records = set()
+    for path in sorted(ADR.glob("ADR-*.md")):
+        match = re.fullmatch(r"(ADR-\d{2,})-.+", path.stem)
+        require(match, path.name)
+        number = match[1]
+        require(number not in records, f"duplicate {number}")
+        records.add(number)
+        text = read(path)
+        require(re.match(rf"# {number}\s", text), path.name)
+        require(f"[{number}]({path.name})" in index, f"{number} missing from index")
+        require(f"](../adr/{path.name})" in architecture, f"{number} missing from architecture")
+        sections = re.split(r"^## (.+)$", text, flags=re.M)
+        answers = dict(zip(sections[1::2], sections[2::2], strict=True))
+        for question in ("选了什么", "为什么", "放弃了什么"):
+            require(answers.get(question, "").split("\n---")[0].strip(), f"{number} {question}")
+    required = {f"ADR-{n:02}" for n in range(1, 7)}
+    require(required <= records, f"missing decisions: {required - records}")
+    return len(records)
 
 
 def check_fields():
@@ -88,6 +113,7 @@ def check_trace(tables):
 
 
 if __name__ == "__main__":
+    print(f"{check_decisions()} architecture decisions")
     schema = check_fields()
     print(f"{len(schema)} tables, {sum(map(len, schema.values()))} columns, 5 diagrams")
     print(f"{check_links()} local links, {check_trace(schema)} operations, 24 use cases PASS")

@@ -1,0 +1,31 @@
+%% DD-03 评价与精选
+classDiagram
+direction TB
+class CurationService {
+  +change_vote(post, actor, action, key) VoteResult
+  +reviewVote(id, verdict) VoteResult
+  +decideFeature(post, verdict) Decision
+}
+class Eligibility {
+  +snapshot(actor, t) Tier
+  +canNominate(actor) bool
+}
+class VoteStore {
+  +lockPost(id) Post
+  +current(post, actor) Vote
+  +close(vote, t)
+  +append(vote)
+}
+class VoteWindow {
+  +members(post, sign, t) Set
+  +classify(tier, count) Status
+}
+class FeaturePolicy {
+  +reconcile(post, totals)
+  +restore(post, approval)
+  +rank(day) List
+}
+CurationService ..> Eligibility : 资格快照
+CurationService ..> VoteStore : 按帖串行
+CurationService ..> VoteWindow : 分向判定
+CurationService ..> FeaturePolicy : 有效票与榜单

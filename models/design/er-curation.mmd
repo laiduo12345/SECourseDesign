@@ -1,0 +1,58 @@
+erDiagram
+    direction TB
+    members ||--o{ vote_submissions : "按成员留档"
+    posts ||--o{ vote_submissions : "按帖串行"
+    vote_submissions ||--o| vote_reviews : "复核具体票"
+    posts ||--o{ featured_candidates : "历次入池"
+    posts ||--o{ featured_decisions : "精选或降权"
+    posts ||--o{ placements : "展示历史"
+    featured_lists ||--o{ placements : "榜单位置"
+    vote_submissions {
+        bigint id PK
+        bigint post_id FK
+        bigint member_id FK
+        text direction
+        text eligibility
+        text status
+        timestamptz accepted_at
+        timestamptz ended_at
+    }
+    vote_reviews {
+        bigint submission_id PK, FK
+        bigint reviewer_id FK
+        text verdict
+        text reason
+    }
+    posts {
+        bigint id PK
+        text publication_state
+        text feature_state
+    }
+    members {
+        bigint id PK
+    }
+    featured_candidates {
+        bigint id PK
+        bigint post_id FK
+        text basis
+        timestamptz closed_at
+    }
+    featured_decisions {
+        bigint id PK
+        bigint post_id FK
+        bigint candidate_id FK
+        text action
+        timestamptz decided_at
+    }
+    featured_lists {
+        bigint id PK
+        text publish_key UK
+        date local_day
+        boolean is_first
+    }
+    placements {
+        bigint list_id PK, FK
+        int position PK
+        bigint post_id FK
+        text slot
+    }

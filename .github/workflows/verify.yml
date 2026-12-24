@@ -1,0 +1,46 @@
+name: DevForum verification
+
+on:
+  push:
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  design:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r .github/requirements-ci.txt
+      - name: Check architecture, database dictionary and traceability
+        run: python docs/design/check_design.py
+      - name: Check OpenAPI examples and generated reference
+        run: python api/verify.py
+      - name: Check test coverage mapping when the case library is present
+        run: |
+          if [ -d docs/testing ]; then
+            python docs/testing/check_cases.py
+          fi
+
+  postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
+        with:
+          persist-credentials: false
+      - name: Pull the pinned test image
+        run: |
+          image=$(python3 -c 'from db.verify import IMAGE; print(IMAGE)')
+          docker pull "$image"
+      - name: Check two empty databases and six concurrent writes
+        run: python3 db/verify.py

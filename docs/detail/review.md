@@ -1,4 +1,4 @@
-# 第 15 周详细设计评审单
+# 详细设计评审单
 
 [规约与各项被审版本](README.md) · [概要设计基线](../design/README.md) · [协作规范](../project-operation-rules.md)
 

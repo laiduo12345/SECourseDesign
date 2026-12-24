@@ -17,7 +17,7 @@
 | [DD-02　外链汇聚](https://github.com/laiduo12345/SECourseDesign/blob/c3044b7ece315b11cb67cb67f40b2b0e9a477e85/docs/detail/intake.md) | [#56](https://github.com/laiduo12345/SECourseDesign/pull/56) | `docs/detail/intake.md` | 规范地址、跨入口去重、候选和批次补缺 |
 | [DD-03　评价与精选](https://github.com/laiduo12345/SECourseDesign/blob/e7a399e7424da70af2f579489fae9f0e02138586/docs/detail/curation.md) | [#57](https://github.com/laiduo12345/SECourseDesign/pull/57) | `docs/detail/curation.md` | 当前票、60 秒窗口、单票复核和撤榜 |
 | [DEP-01　单机部署](https://github.com/laiduo12345/SECourseDesign/blob/23f7bddcff2526aa40f1befd87974c192c06d1b2/docs/detail/deployment.md) | [#58](https://github.com/laiduo12345/SECourseDesign/pull/58) | `docs/detail/deployment.md` | 端口、网络、卷、启动顺序和恢复演练 |
-| [三轮迭代计划](https://github.com/laiduo12345/SECourseDesign/blob/e69e93cfce733b25e17914fee1869ac9be7c4bcc/docs/iterations.md) | [#59](https://github.com/laiduo12345/SECourseDesign/pull/59) | `docs/iterations.md` | 20 条故事的负责人、时间、验收、风险及回顾 |
+| [三轮迭代计划](https://github.com/laiduo12345/SECourseDesign/blob/c29586e17c89293d294dc9f907c2937db8b488be/docs/iterations.md) | [#59](https://github.com/laiduo12345/SECourseDesign/pull/59) | `docs/iterations.md` | 20 条故事的负责人、任务、验收、风险及回顾 |
 | [测试计划](https://github.com/laiduo12345/SECourseDesign/blob/9cc63016b4c6c8a72b765e3737d292930ce450f7/docs/testing/README.md) | [#60](https://github.com/laiduo12345/SECourseDesign/pull/60) | `docs/testing/README.md` | 分层策略、样本、性能口径和记录方式 |
 | [测试用例与追溯](https://github.com/laiduo12345/SECourseDesign/blob/9cc63016b4c6c8a72b765e3737d292930ce450f7/docs/testing/cases.md) | [#60](https://github.com/laiduo12345/SECourseDesign/pull/60) | `docs/testing/cases.md` | 40 条用例初稿，含 13 个验收场景和 8 项非功能要求 |
 | [持续集成](https://github.com/laiduo12345/SECourseDesign/blob/983f07fcc5a81f303ddf839d7ef7a22079439da3/docs/continuous-integration.md) | [#53](https://github.com/laiduo12345/SECourseDesign/pull/53) | `docs/continuous-integration.md` | 设计、契约和 PostgreSQL 的自动检查 |
@@ -52,7 +52,7 @@
 
 ## 进入编码前
 
-先按[评审单](review.md)核对设计和未决事项。通过后优先完成 I1 双账号演示，作者退出前保存草稿，再登录继续编辑，另一成员在发布前不可读、发布后可检索。后续补全推荐复核和问答。采集与治理在 I2 启用，动态资格与知识沉淀在 I3 验收。具体时间以[迭代计划](https://github.com/laiduo12345/SECourseDesign/blob/e69e93cfce733b25e17914fee1869ac9be7c4bcc/docs/iterations.md)与小组确认结果为准。
+先按[评审单](review.md)核对设计和未决事项。通过后优先完成 I1 双账号演示，作者退出前保存草稿，再登录继续编辑，另一成员在发布前不可读、发布后可检索。后续补全推荐复核和问答。采集与治理在 I2 启用，动态资格与知识沉淀在 I3 验收。各轮范围与验收条件以[迭代计划](https://github.com/laiduo12345/SECourseDesign/blob/c29586e17c89293d294dc9f907c2937db8b488be/docs/iterations.md)与小组确认结果为准。
 
 完整材料集成后，在仓库根目录依次执行下列检查。先按[环境说明](https://github.com/laiduo12345/SECourseDesign/blob/983f07fcc5a81f303ddf839d7ef7a22079439da3/docs/continuous-integration.md)安装依赖并准备固定镜像。
 

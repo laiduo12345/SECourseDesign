@@ -139,7 +139,7 @@ paths:
     get:
       operationId: posts
       summary: 组合检索
-      description: UC-07、15。只返回可读内容，先筛选再排序分页。关注入口要求登录。同一帖子只出现一次。 知识库入口额外返回过时标记和来源，打开知识详情取得版本和勘误。
+      description: UC-07、15。只返回可读内容，先筛选再排序分页。关注入口要求登录，多路命中只出现一次。常规入口默认按发布时间、帖子编号倒序。知识库额外返回过时标记和来源，latest 按收录时间，updated 按原帖更新时间，均以帖子编号倒序打破并列。精选首页使用已发布榜单顺序。切换条件后丢弃旧游标。
       security:
       - {}
       - sessionCookie: []
@@ -162,7 +162,7 @@ paths:
         schema:
           type: string
           minLength: 1
-        description: 搜索关键词
+        description: 对可读原帖标题、正文或可展示摘要、标签名做字面子串匹配，通配符按普通字符处理。
         example: PostgreSQL
       - name: boardId
         in: query
@@ -211,7 +211,8 @@ paths:
           - latest
           - updated
           - rank
-        description: 结果排序方式
+          default: latest
+        description: 常规与知识库列表默认 latest，精选首页按榜单位置展示。
       - name: cursor
         in: query
         schema:
@@ -729,7 +730,7 @@ paths:
     put:
       operationId: adopt
       summary: 选择本题答案
-      description: UC-06。仅提问者。重放返回首次回执，已是当前答案则不再触发通知。
+      description: UC-06。仅提问者。重放返回首次回执，已是当前答案则不再触发通知。先采纳 A 再改选 B，重放 A 的请求仍返回 A 的首次回执。客户端重查 answers，以最新 adopted 标记显示 B。
       parameters:
       - name: questionId
         in: path
@@ -910,7 +911,7 @@ paths:
     post:
       operationId: restore
       summary: 复核恢复
-      description: UC-18。按板块及动作核权，保留原结案，追加恢复决定。
+      description: UC-18。按板块及动作核权，锁定目标并核对原决定仍是该对象当前生效的隐藏或下架决定。用新请求引用旧决定、不同对象或已删除内容时拒绝恢复，状态冲突返回 409。成功时保留原结案并追加恢复决定。相同请求重放只返回原回执，不重做恢复。
       parameters:
       - name: decisionId
         in: path

@@ -1,6 +1,6 @@
 # DevForum 编码与测试迭代计划
 
-讨论稿 · 2026-12-24 · [需求基线](srs.md) · [增量范围](design/README.md) · [GitHub 里程碑](https://github.com/laiduo12345/SECourseDesign/milestones)
+讨论稿 · [需求基线](srs.md) · [增量范围](design/README.md) · [GitHub 里程碑](https://github.com/laiduo12345/SECourseDesign/milestones)
 
 目标是让作者完成一篇复盘的保存、发布与检索，再接入站外资料、精选和知识沉淀。沿用 GitHub 上的 20 条用户故事与当前负责人。三个里程碑均不设置截止日期。教师评审通过后开始编码，各轮按验收结果推进。联调分工和版本号供小组确认。
 

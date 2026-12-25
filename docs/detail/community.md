@@ -16,13 +16,21 @@ I1 · [UC-04 投稿](../requirements-traceability-v1.md#uc-04) · [UC-22 权限�
 | --- | --- | --- |
 | `saveDraft` | `PostingService.saveDraft(actor, input, key)` | 输入至少含稿件类型。创建 `posts` 私有行，外链补充字段写 `external_drafts`，标签经 `post_tags` 关联。允许暂缺标题或板块 |
 | `drafts`、`draft` | 按会话成员和归属查询 | 不向其他成员返回正文、标签、附件信息或是否存在。管理审核只取送审快照 |
-| `replaceDraft`、`removeDraft` | 锁定本人稿件，复查状态后整稿替换或删除 | 仅 `draft` 可改。送审中不得借编辑更新快照，已发布内容另走 `editPost` |
+| `replaceDraft`、`removeDraft` | 锁定本人稿件，复查状态和版本后整稿替换或删除 | 仅 `draft` 可改。送审中不得借编辑更新快照，已发布内容另走 `editPost` |
 | `publish` | `PostingService.publish(actor, id, key)` | 站内稿由 draft 转为 public。外链通过 `recommend` 进入查重流程，禁止从站内发布入口绕过审核 |
 | `community.publish` | 同一事务内接收作者或任务、板块与已确认原文版本 | 由外链构件调用，验证来源和版本后写公开帖，禁止自开事务或重复扣额度 |
 
 - Draft 持有稿号、作者号、类型、标题、板块、Markdown、标签集合与状态。外链草稿另存原地址、来源和推荐理由。Markdown 在展示时做安全过滤，保留代码块。
 - Scope 取 `(member_id, operation, target_key, request_key)`。创建时目标为固定集合标识，发布时为稿号。`request_receipts` 保存规范请求摘要和结果引用，写响应前再次检查结果的可见性。
 - Limit 返回是否允许、拒绝原因和最早重试时刻。`publication_actions` 记录成功动作的成员、稳定动作键、类型、正文摘要和发生时间。动作键包含操作与目标，避免不同稿件复用请求键时冲突。
+
+## 草稿版本与重试
+
+创建、详情、列表项和保存结果都包含独立整数 `version`。创建时为 1。整稿替换和删除用 `X-Draft-Version` 传回读到的版本。写入先锁成员，需要稿号时再锁本人稿件，锁后复验会话、操作权限和归属。非作者与不存在的稿号均返回 `404`。
+
+请求摘要包含提交版本及规范化内容。原键同请求先取回执，再决定是否需要执行新写入。例如第 3 版成功保存为第 4 版后，重试原请求仍取得第 4 版回执。另一个窗口用新键保存或删除第 3 版会收到 `409 DRAFT_VERSION_CONFLICT`。缺失或无效版本返回 `422`。
+
+新写入仅允许 `draft`。整稿替换时清除已移除的标签关联和外链字段，删除时标记 `deleted`，保留审核引用和重放所需的稿号。正文、关联、版本递增和成功回执一并提交，发生故障一起回滚。删除重放仍返回 `204`。保存与删除均不增加发布流水。
 
 ## 发布时的调用顺序
 

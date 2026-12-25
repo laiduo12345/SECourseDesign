@@ -87,6 +87,97 @@ def publish(db, member, draft, key, *, external=None):
     return result
 
 
+from datetime import datetime
+from fastapi import Query
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+
+Identifier = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,18}$")]
+
+
+class AnswerInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: str = Field(min_length=1, pattern=r"\S")
+
+
+class CommentInput(AnswerInput):
+    parentId: Identifier | None = None
+    mentionIds: list[Identifier] = Field(default_factory=list)
+
+
+def readable(db, post_id, *, question=False, write=False):
+    sql = "SELECT * FROM posts WHERE id=:id AND publication_state='public'"
+    post = one(db, sql + (" FOR UPDATE" if write else " FOR SHARE"), id=post_id)
+    if not post:
+        raise Rejected(404, "帖子不可见")
+    if question and post.kind != "question":
+        raise Rejected(422, "仅问答可作答")
+    return post
+
+
+COMMENTS = """SELECT id AS seq, id::text AS "commentId", parent_id::text AS "parentId",
+    author_id::text AS "authorId", body, created_at AS "createdAt"
+    FROM comments WHERE post_id=:id AND NOT hidden"""
+ANSWERS = """SELECT a.answer_no AS seq, a.answer_no AS "answerNo",
+    a.author_id::text AS "authorId", a.body, a.created_at AS "createdAt",
+    EXISTS (SELECT FROM adoptions d WHERE d.question_id=a.question_id
+        AND d.answer_no=a.answer_no AND d.ended_at IS NULL) AS adopted
+    FROM answers a WHERE a.question_id=:id"""
+
+
+def public_item(row):
+    return {k: v for k, v in row.items() if k != "seq" and v is not None}
+
+
+def page(db, post, query, cursor, limit):
+    readable(db, post, question=query == ANSWERS)
+    rows = db.execute(text(f"""SELECT * FROM ({query}) items
+        WHERE seq>:cursor ORDER BY seq LIMIT :count"""),
+        dict(id=post, cursor=cursor, count=limit+1)).mappings().all()
+    result = {"items": [public_item(row) for row in rows[:limit]]}
+    if len(rows) > limit:
+        result["nextCursor"] = str(rows[limit-1].seq)
+    return result
+
+
+def contribute(db, member, post_id, key, data):
+    comment = isinstance(data, CommentInput)
+    op = "addComment" if comment else "addAnswer"
+    query = COMMENTS if comment else ANSWERS
+    lock_member(db, member)
+    post = readable(db, post_id, question=not comment, write=True)
+    payload = data.model_dump()
+    prior = receipt(db, member, op, post_id, key, payload)
+    if prior:
+        row = one(db, f"SELECT * FROM ({query}) items WHERE seq=:seq",
+                  id=post_id, seq=prior["seq"])
+        if not row:
+            raise Rejected(404, "回复不可见")
+        return public_item(row)
+    if post.locked:
+        raise Rejected(403, "已锁帖")
+    params = dict(id=post_id, m=member, body=data.body)
+    if comment:
+        parent = int(data.parentId) if data.parentId else None
+        if parent and not one(db, """SELECT id FROM comments
+                WHERE post_id=:id AND id=:parent AND NOT hidden FOR SHARE""",
+                id=post_id, parent=parent):
+            raise Rejected(422, "父评论不可用")
+        seq = db.scalar(text("""INSERT INTO comments(post_id,parent_id,author_id,body)
+            VALUES (:id,:parent,:m,:body) RETURNING id"""), dict(params, parent=parent))
+    else:
+        seq = db.scalar(text("""INSERT INTO answers(question_id,answer_no,author_id,body)
+            SELECT :id,coalesce(max(answer_no),0)+1,:m,:body FROM answers
+            WHERE question_id=:id RETURNING answer_no"""), params)
+    result = {"seq": seq}
+    if comment:
+        result["mentionIds"] = list(dict.fromkeys(data.mentionIds))
+    record(db, member, op, post_id, key, payload, result,
+           "comment" if comment else "answer", data.body)
+    return public_item(one(db, f"SELECT * FROM ({query}) items WHERE seq=:seq",
+                           id=post_id, seq=seq))
+
+
+
 def router(transaction, authorize):
     routes = APIRouter(prefix="/api/v1")
 
@@ -94,5 +185,25 @@ def router(transaction, authorize):
     def publication(draftId: int, request: Request, key: Key):
         with transaction() as db:
             return publish(db, authorize(db, request), draftId, key)
+
+    @routes.get("/posts/{postId}/comments", operation_id="comments")
+    def comments(postId: int, cursor: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+        with transaction() as db:
+            return page(db, postId, COMMENTS, cursor, limit)
+
+    @routes.get("/posts/{postId}/answers", operation_id="answers")
+    def answers(postId: int, cursor: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+        with transaction() as db:
+            return page(db, postId, ANSWERS, cursor, limit)
+
+    @routes.post("/posts/{postId}/comments", status_code=201, operation_id="addComment")
+    def reply(postId: int, data: CommentInput, request: Request, key: Key):
+        with transaction() as db:
+            return contribute(db, authorize(db, request), postId, key, data)
+
+    @routes.post("/posts/{postId}/answers", status_code=201, operation_id="addAnswer")
+    def answer(postId: int, data: AnswerInput, request: Request, key: Key):
+        with transaction() as db:
+            return contribute(db, authorize(db, request), postId, key, data)
 
     return routes

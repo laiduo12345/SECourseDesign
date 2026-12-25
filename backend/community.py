@@ -3,8 +3,9 @@ from hashlib import sha256
 import json
 from typing import Annotated
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Header, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 from sqlalchemy import text
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
@@ -86,10 +87,6 @@ def publish(db, member, draft, key, *, external=None):
     record(db, member, "publish", draft, key, external, result, "post", post.body_markdown)
     return result
 
-
-from datetime import datetime
-from fastapi import Query
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 Identifier = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,18}$")]
 
@@ -178,6 +175,49 @@ def contribute(db, member, post_id, key, data):
 
 
 
+class Choice(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    answerNo: PositiveInt
+
+
+def adopt(db, member, question, key, number):
+    lock_member(db, member)
+    post = readable(db, question, question=True, write=True)
+    if post.author_id != member:
+        raise Rejected(403, "只有提问者可以采纳")
+    previous = one(db, """SELECT * FROM adoption_requests
+        WHERE question_id=:q AND request_key=:k""", q=question, k=key)
+    if previous:
+        if previous.answer_no != number:
+            raise Rejected(409, "请求键与原答案不匹配")
+        return {"adoptionId": str(previous.adoption_id), "answerNo": number,
+                "changed": previous.changed}
+    answer = one(db, """SELECT author_id FROM answers
+        WHERE question_id=:q AND answer_no=:n""", q=question, n=number)
+    if not answer:
+        raise Rejected(404, "本题没有该答案")
+    current = one(db, """SELECT * FROM adoptions
+        WHERE question_id=:q AND ended_at IS NULL""", q=question)
+    changed = current is None or current.answer_no != number
+    if changed:
+        db.execute(text("""UPDATE adoptions SET ended_at=clock_timestamp()
+            WHERE question_id=:q AND ended_at IS NULL"""), {"q": question})
+        selected = db.scalar(text("""INSERT INTO adoptions(question_id,answer_no)
+            VALUES (:q,:n) RETURNING id"""), dict(q=question,n=number))
+        # I2 can resolve the immutable answer author via (question_id, answer_no).
+        db.execute(text("""INSERT INTO notification_events(event_key,kind,object_key)
+            VALUES (:event,'adoption',:ref)"""),
+            dict(event=f"adoption/{selected}", ref=str(selected)))
+    else:
+        selected = current.id
+    db.execute(text("""INSERT INTO adoption_requests
+        (question_id,request_key,answer_no,adoption_id,changed)
+        VALUES (:q,:k,:n,:id,:changed)"""),
+        dict(q=question,k=key,n=number,id=selected,changed=changed))
+    return {"adoptionId": str(selected), "answerNo": number, "changed": changed}
+
+
+
 def router(transaction, authorize):
     routes = APIRouter(prefix="/api/v1")
 
@@ -205,5 +245,10 @@ def router(transaction, authorize):
     def answer(postId: int, data: AnswerInput, request: Request, key: Key):
         with transaction() as db:
             return contribute(db, authorize(db, request), postId, key, data)
+
+    @routes.put("/questions/{questionId}/adoption", operation_id="adopt")
+    def select_answer(questionId: int, data: Choice, request: Request, key: Key):
+        with transaction() as db:
+            return adopt(db, authorize(db, request), questionId, key, data.answerNo)
 
     return routes

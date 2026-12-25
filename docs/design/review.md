@@ -1,13 +1,28 @@
 # DevForum 概要设计评审单
 
-本次评审覆盖概要设计 v1.0、[六项架构决策](../adr/README.md)、四个领域的数据模型、数据库脚本和接口契约。请在下表记录实际审阅的 PR、提交号与评审结论。
+本次评审覆盖概要设计 v1.0、[六项架构决策](../adr/README.md)、四个领域的数据模型、数据库脚本和接口契约。以下为 2026-12-18 的 GitHub 评审记录。2026-12-24 合入 `dev`，集成提交为 `abf50dc`。表内提交号标识被审版本。评论、批准与正式签字分别记录。
 
-| 评审内容 | 核对方式 | 评审人、日期、结论与记录链接 |
+| PR 与被审提交 | 范围 | GitHub Review | 补充评论 |
+| --- | --- | --- | --- |
+| [#42](https://github.com/laiduo12345/SECourseDesign/pull/42) · `0b78cf8` | 架构与 ADR | [22ays 提出澄清意见](https://github.com/laiduo12345/SECourseDesign/pull/42#pullrequestreview-6405853880) | [LiuHaonuo 留言通过](https://github.com/laiduo12345/SECourseDesign/pull/42#issuecomment-7831415707) |
+| [#43](https://github.com/laiduo12345/SECourseDesign/pull/43) · `5102535` | 社区与问答 | [22ays 批准](https://github.com/laiduo12345/SECourseDesign/pull/43#pullrequestreview-6405980107) | [LiuHaonuo 留言通过](https://github.com/laiduo12345/SECourseDesign/pull/43#issuecomment-7832810156) |
+| [#44](https://github.com/laiduo12345/SECourseDesign/pull/44) · `2724b3b` | 外链与采集 | [22ays 批准](https://github.com/laiduo12345/SECourseDesign/pull/44#pullrequestreview-6405989272) | [LiuHaonuo 留言通过](https://github.com/laiduo12345/SECourseDesign/pull/44#issuecomment-7832836746) |
+| [#45](https://github.com/laiduo12345/SECourseDesign/pull/45) · `8d9a3ff` | 评价与精选 | [22ays 批准](https://github.com/laiduo12345/SECourseDesign/pull/45#pullrequestreview-6405997238) | [LiuHaonuo 留言通过](https://github.com/laiduo12345/SECourseDesign/pull/45#issuecomment-7832848452) |
+| [#46](https://github.com/laiduo12345/SECourseDesign/pull/46) · `2905d07` | 治理与通知 | [22ays 批准](https://github.com/laiduo12345/SECourseDesign/pull/46#pullrequestreview-6406004637) | [LiuHaonuo 留言通过](https://github.com/laiduo12345/SECourseDesign/pull/46#issuecomment-7832880327) |
+| [#47](https://github.com/laiduo12345/SECourseDesign/pull/47) · `7d7ec16` | 建表与并发约束 | [22ays 批准](https://github.com/laiduo12345/SECourseDesign/pull/47#pullrequestreview-6406032727) | [LiuHaonuo 留言通过](https://github.com/laiduo12345/SECourseDesign/pull/47#issuecomment-7832911985) |
+| [#48](https://github.com/laiduo12345/SECourseDesign/pull/48) · `a2e0967` | 接口契约 | [22ays 提出澄清意见](https://github.com/laiduo12345/SECourseDesign/pull/48#pullrequestreview-6405891719) | [LiuHaonuo 留言通过](https://github.com/laiduo12345/SECourseDesign/pull/48#issuecomment-7832519190) |
+| [#49](https://github.com/laiduo12345/SECourseDesign/pull/49) · `a4a4bf7` | 规约与追溯 | [22ays 批准](https://github.com/laiduo12345/SECourseDesign/pull/49#pullrequestreview-6406079933) | 无其他留言 |
+
+## 评审意见处理与复测
+
+| 来源 | 本轮拟修订内容 | 复核方法 |
 | --- | --- | --- |
-| 架构与 ADR | 逐项确认选择、理由和放弃的方案，重点核对事务边界及采集故障隔离 | 待架构决策人签字 |
-| 数据库 | 核对四张 ER 图、数据字典、范式与建库复现结果 | 待评审 |
-| 接口契约 | 走通推荐、复核、评价、举报和权限失败分支 | 待接口负责人签字 |
-| 规约与追溯 | 逐项检查需求、用例、接口和验收场景，记录未解决问题 | 待规约评审签字 |
+| #42 · 22ays | [ADR-04](../adr/ADR-04-search-authorization.md) 明确关键词涉及的列，单列关注流的查询与索引评估 | 设置仅正文或标签命中的记录，检查草稿不泄露、关注多路命中只出现一次。NFR-01 两项分别统计 |
+| [#46 · 1608472939](https://github.com/laiduo12345/SECourseDesign/pull/46#pullrequestreview-6405259891) | [恢复契约](../../api/reference/05-governance.md#op-restore) 补上当前生效决定检查 | 隐藏、恢复、再次隐藏后，用新键引用第一次决定，预期 409。重放原恢复请求不改变当前状态 |
+| [#48 · 1608472939](https://github.com/laiduo12345/SECourseDesign/pull/48#pullrequestreview-6405260499) | [采纳契约](../../api/reference/02-community.md#op-adopt) 明确回执与当前状态的区别 | 改选 B 后重放 A 的请求，重查答案后仍只有 B 被采纳 |
+| #48 · 22ays | [检索契约](../../api/reference/02-community.md#op-posts) 补默认排序和知识库并列规则 | 构造收录与更新顺序相反的帖子，比较默认与 updated 各自的第二页，核对无重复、无遗漏 |
+
+本轮修改需重新评审。表中列出的是预期结果，实际运行记录待应用实现后补充。架构决策人、接口负责人及规约评审人签字均待本人填写，需附日期、版本和结论。
 
 ## 复核步骤
 

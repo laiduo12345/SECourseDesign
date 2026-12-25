@@ -31,20 +31,20 @@
 
 `GET /api/v1/posts`　·　允许匿名访问，登录后按会话权限处理
 
-UC-07、15。只返回可读内容，先筛选再排序分页。关注入口要求登录。同一帖子只出现一次。 知识库入口额外返回过时标记和来源，打开知识详情取得版本和勘误。
+UC-07、15。只返回可读内容，先筛选再排序分页。关注入口要求登录，多路命中只出现一次。常规入口默认按发布时间、帖子编号倒序。知识库额外返回过时标记和来源，latest 按收录时间，updated 按原帖更新时间，均以帖子编号倒序打破并列。精选首页使用已发布榜单顺序。切换条件后丢弃旧游标。
 
 ### 请求参数
 
 | 参数 | 位置 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- | --- |
 | `entry` | 查询 | string | 否 | 阅读入口，可选值 `latest`、`board`、`questions`、`featured`、`following`、`library` |
-| `q` | 查询 | string | 否 | 搜索关键词，最短长度 1 |
+| `q` | 查询 | string | 否 | 对可读原帖标题、正文或可展示摘要、标签名做字面子串匹配，通配符按普通字符处理，最短长度 1 |
 | `boardId` | 查询 | string | 否 | 板块编号，正整数的十进制字符串 |
 | `kind` | 查询 | string | 否 | 类型，可选值 `article`、`discussion`、`question`、`external` |
 | `tag` | 查询 | string | 否 | 标签名称，最短长度 1 |
 | `quality` | 查询 | string | 否 | 推荐状态，可选值 `normal`、`candidate`、`featured`、`downranked` |
 | `source` | 查询 | string | 否 | 来源名称，最短长度 1 |
-| `sort` | 查询 | string | 否 | 结果排序方式，可选值 `latest`、`updated`、`rank` |
+| `sort` | 查询 | string | 否 | 常规与知识库列表默认 latest，精选首页按榜单位置展示，可选值 `latest`、`updated`、`rank`，默认值 latest |
 | `cursor` | 查询 | string | 否 | 上一页返回的游标，最短长度 1 |
 | `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
 | `authorId` | 查询 | string | 否 | 作者编号，正整数的十进制字符串 |
@@ -635,7 +635,7 @@ Content-Type: application/json
 
 `PUT /api/v1/questions/{questionId}/adoption`　·　需要登录
 
-UC-06。仅提问者。重放返回首次回执，已是当前答案则不再触发通知。
+UC-06。仅提问者。重放返回首次回执，已是当前答案则不再触发通知。先采纳 A 再改选 B，重放 A 的请求仍返回 A 的首次回执。客户端重查 answers，以最新 adopted 标记显示 B。
 
 ### 请求参数
 

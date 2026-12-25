@@ -1,0 +1,54 @@
+name: I1 application
+on:
+  push:
+  pull_request:
+    branches: [dev]
+permissions:
+  contents: read
+jobs:
+  application:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: devforum_test
+          POSTGRES_PASSWORD: ci-only
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://postgres:ci-only@localhost/devforum_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Validate deployment
+        run: |
+          POSTGRES_PASSWORD=test DATABASE_URL=test MIGRATION_DATABASE_URL=test docker compose config -q
+          if POSTGRES_PASSWORD='' docker compose config -q; then exit 1; fi
+      - name: Backend and contract tests
+        run: |
+          if test -f backend/requirements.txt; then pip install -r backend/requirements.txt; fi
+          if test -d backend/tests; then
+            pip install pytest httpx fastapi sqlalchemy 'psycopg[binary]' pyyaml jsonschema
+            python -m pytest backend/tests
+          else
+            echo "::notice::Pending backend test entry point"
+          fi
+      - name: Web tests and production build
+        run: |
+          if test -f frontend/package-lock.json; then
+            cd frontend
+            npm ci
+            npm test
+            npm run build
+          else
+            echo "::notice::Awaiting #63 frontend lockfile"
+          fi
+      - name: Build deployment images when team entry points exist
+        if: hashFiles('backend/app/main.py') != '' && hashFiles('frontend/package-lock.json') != '' && hashFiles('backend/alembic.ini') != ''
+        run: POSTGRES_PASSWORD=test DATABASE_URL=test MIGRATION_DATABASE_URL=test docker compose build

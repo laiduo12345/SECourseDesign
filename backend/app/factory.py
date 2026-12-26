@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import create_engine
 
+from .community.adoption import router as adoption_router
 from .community.discussion import router as discussion_router
 from .community.publication import router as publication_router
 from .config import Settings
@@ -36,4 +37,5 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(drafts_router)
     app.include_router(publication_router)
     app.include_router(discussion_router)
+    app.include_router(adoption_router)
     return app

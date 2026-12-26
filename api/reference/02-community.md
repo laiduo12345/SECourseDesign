@@ -548,7 +548,7 @@ Idempotency-Key: demo-request-67
 
 `POST /api/v1/recommendations`　·　需要登录
 
-UC-05。检查外链资格和草稿归属。规范地址或已确认别名命中时关联原文（linked）。不同地址的相似度达到 0.80 时转人工审核（pending），管理员可通过候选裁定将回执从待审更新为已关联。全新且合规的内容直接发布（published）。三种结果都返回 200，可按回执编号查询进度。
+UC-05。检查外链资格和草稿归属。规范地址或已确认别名命中时关联原文（linked）。不同地址的相似度达到 0.80 时转人工审核（pending），管理员可通过候选裁定将回执从待审更新为已关联。全新且合规的内容直接发布（published）。三种结果都返回 200，可按回执编号查询进度。使用草稿时先保存并传回版本，五个必填字段必须与草稿一致。版本或内容不一致返回 409。原键重试返回同一回执的最新进度。查重不可用时新推荐返回 503，不发布或写入回执。
 
 ### 请求参数
 
@@ -557,6 +557,7 @@ UC-05。检查外链资格和草稿归属。规范地址或已确认别名命中
 | `df_session` | Cookie | string | 是 | 登录时签发的会话令牌 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Draft-Version` | 请求头 | integer | 否 | 携带 draftId 时必填，使用最近保存的草稿版本。直接填表时省略，最小值 1 |
 
 **JSON 请求体 · `Recommendation`**　必填
 
@@ -640,6 +641,7 @@ Content-Type: application/json
 | 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
 | 429 | 超额，返回最早可重试时刻 | `{"code": "RATE_LIMITED", "message": "请求超出额度，请稍后再试。", "retryAt": "2026-12-17T10:10:00Z"}` |
+| 503 | 查重服务或数据库暂不可用 | `{"code": "DEDUP_UNAVAILABLE", "message": "外链查重暂不可用，请稍后重试。"}` |
 
 <a id="op-adopt"></a>
 

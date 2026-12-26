@@ -8,7 +8,7 @@
 
 已有库先应用 [#74 升级脚本](../db/upgrades/074_post_version.sql)。#68 读取公开帖时应将 `posts.post_version` 映射为详情的 `version`。最新、板块、搜索和原链接均需检查 `publication_state = 'public'`。当前自动化测试覆盖数据库公开行、讨论区读写和发布回执，列表及详情 HTTP 接口待 #68 联调。
 
-#78 可在完成资格、归并和审核检查后，调用 `community.publish(connection, member_id, draft_id, key, external=(resource_id, revision))`。模块位于 `backend/app/community`，同级业务包使用 `from .. import community`。外链稿使用 #67 的原稿编号。该方法不提交事务。内部调用方负责输入的授权，HTTP 路由不接受客户端传入成员编号。
+[#78 外链推荐与回执](INTAKE.md) 在完成资格与归并检查后，调用 `community.publish(connection, member_id, draft_id, key, external=(resource_id, revision))`。外链稿沿用 #67 的原稿编号。种子新帖通过内部方法 `community.publish_seed` 发布，不绑定管理员为作者。两者均由调用方控制事务，HTTP 路由不接受客户端传入成员编号。
 
 采纳事件键为 `adoption/{adoptionId}`。I2 可按采纳记录的题号与题内序号定位当时的答主。同键重放只返回历史回执。评论回执保留提及 ID，父评论保留回复关系。
 

@@ -1,0 +1,29 @@
+%% DD-02 推荐、种子、订阅共用入口
+classDiagram
+direction TB
+class IntakeService {
+  +accept_input(source, key, item) Receipt
+  +completeCandidate(id, patch) Candidate
+  +decideIntake(id, verdict) Receipt
+}
+class URLPolicy {
+  +normalize(raw) Address
+}
+class Similarity {
+  +bigrams(text) Set
+  +compare(left, right) Ratio
+}
+class IntakeStore {
+  +lockAddress(url) Address
+  +findPending(id) Candidate
+  +attach(input, target)
+  +resolve(id, outcome)
+}
+class CommunityPort {
+  +publish(actor, content) Post
+  +releaseDraft(id)
+}
+IntakeService ..> URLPolicy : 规范地址
+IntakeService ..> Similarity : 复核依据
+IntakeService ..> IntakeStore : 回执与候选
+IntakeService ..> CommunityPort : 共享事务

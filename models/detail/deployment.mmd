@@ -1,0 +1,24 @@
+%% DEP-01 单机部署，虚线表示宿主机之外的依赖
+flowchart TB
+  client["客户端 · 桌面或移动浏览器<br/>Vue 3 / TypeScript"]
+  subgraph host["服务器 · Compose"]
+    direction TB
+    nginx["web · Nginx<br/>HTTPS 443 · 静态文件"]
+    api["api · FastAPI<br/>HTTP 8000 · /api/v1"]
+    worker["worker · 采集进程<br/>I2 启动 · 与 API 同镜像"]
+    db[("db · PostgreSQL 18<br/>TCP 5432 · 内部网络")]
+    volume[("pgdata · 持久卷<br/>/var/lib/postgresql")]
+    nginx --> api
+    api --> db
+    worker --> db
+    db --- volume
+  end
+  client --> nginx
+  worker -.-> feeds["获准的外部订阅源<br/>RSS / Atom"]
+  classDef external fill:#e9f2ff,stroke:#6092c6,color:#103d68
+  classDef service fill:#115b5b,stroke:#0a4343,color:#ffffff
+  classDef data fill:#fff4db,stroke:#d3a146,color:#5e4108
+  class client,feeds external
+  class nginx,api,worker service
+  class db,volume data
+  style host fill:#f5f9f9,stroke:#82afab

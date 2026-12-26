@@ -6,4 +6,4 @@ COPY backend/ backend/
 COPY db/ db/
 WORKDIR /srv/backend
 USER 65532
-CMD ["sh", "-ec", "python -m alembic upgrade head && unset MIGRATION_DATABASE_URL && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-ec", "python -m alembic upgrade head && unset MIGRATION_DATABASE_URL && exec python -m uvicorn app.main:app --proxy-headers --host 0.0.0.0 --port 8000"]

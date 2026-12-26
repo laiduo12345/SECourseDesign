@@ -1,35 +1,72 @@
 import os
+import secrets
 from pathlib import Path
-from uuid import uuid4
 
+import psycopg
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+from backend.app.config import Settings
+from backend.app.factory import create_app
+from backend.tests.identity.helpers import ORIGIN, client_for
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
-def engine():
-    db = create_engine(os.environ["TEST_DATABASE_URL"])
-    assert db.url.database.endswith("_test")
-    schema = "case_" + uuid4().hex
-    ddl = (Path(__file__).parents[2] / "db/schema.sql").read_text(encoding="utf8")
-    assert "SET LOCAL search_path = public;" in ddl
-    with db.begin() as conn:
-        conn.exec_driver_sql(f"CREATE SCHEMA {schema}")
-    try:
-        with db.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-            conn.exec_driver_sql(ddl.replace("search_path = public", f"search_path = {schema}"))
-        isolated = create_engine(db.url, connect_args={"options": f"-csearch_path={schema}"})
-        with isolated.begin() as conn:
-            conn.execute(text("""INSERT INTO members(login,password_hash)
-                VALUES ('owner','unused'),('reader','unused'),('other','unused');
-                INSERT INTO boards(name) VALUES ('sample');
-                INSERT INTO posts(author_id,board_id,kind,title,body_markdown)
-                VALUES (1,1,'question','Q','body'),(1,1,'article','T','body'),
-                (1,1,'question','R','body')"""))
-        yield isolated
-    finally:
-        if "isolated" in locals():
-            isolated.dispose()
-        with db.begin() as conn:
-            conn.exec_driver_sql(f"DROP SCHEMA {schema} CASCADE")
-        db.dispose()
+def database_url():
+    raw = os.getenv("TEST_DATABASE_URL")
+    if not raw:
+        pytest.fail("Set TEST_DATABASE_URL to a dedicated PostgreSQL 18 database ending in _test")
+    url = make_url(raw)
+    if url.drivername != "postgresql+psycopg" or not (url.database or "").endswith("_test"):
+        pytest.fail("Expected postgresql+psycopg and a database name ending in _test")
+    if {"dbname", "service", "options"} & url.query.keys():
+        pytest.fail("The test connection may not override the database or search path")
+
+    schema = "devforum_" + secrets.token_hex(12)
+    ddl = (ROOT / "db/schema.sql").read_text(encoding="utf-8")
+    directive = "SET LOCAL search_path = public;"
+    assert ddl.count(directive) == 1
+    dsn = url.set(drivername="postgresql").render_as_string(hide_password=False)
+    with psycopg.connect(dsn, autocommit=True) as admin:
+        assert admin.execute("SELECT current_database()").fetchone()[0] == url.database
+        admin.execute(f"CREATE SCHEMA {schema}")
+        try:
+            admin.execute(ddl.replace(directive, f"SET LOCAL search_path = {schema};"))
+            admin.execute(f"INSERT INTO {schema}.roles VALUES ('member','普通成员')")
+            test_url = url.update_query_dict({"options": f"-csearch_path={schema}"})
+            yield test_url.render_as_string(hide_password=False)
+        finally:
+            if admin.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+                admin.rollback()
+            admin.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+@pytest.fixture
+def app(database_url):
+    settings = Settings(
+        database_url=database_url,
+        public_origin=ORIGIN,
+        csrf_secret=secrets.token_hex(32),
+        session_hours=8,
+        rate_window_seconds=600,
+        registration_limit=10,
+        login_limit=5,
+        login_ip_limit=50,
+    )
+    application = create_app(settings)
+    yield application
+    application.state.engine.dispose()
+
+
+@pytest.fixture
+def client(app):
+    with client_for(app) as browser:
+        yield browser
+
+
+@pytest.fixture
+def db(app):
+    with app.state.engine.connect() as conn:
+        yield conn

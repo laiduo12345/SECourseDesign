@@ -1,0 +1,64 @@
+erDiagram
+    direction TB
+    sources ||--o{ harvest_runs : "逐源批次"
+    harvest_runs |o--o{ intake_records : "采集输入"
+    resources |o--|{ resource_addresses : "主地址与别名"
+    resources ||--|{ resource_versions : "版本历史"
+    resources |o--o| posts : "沿用同帖"
+    resource_addresses |o--o{ candidates : "最多一条待审"
+    resource_addresses |o--o{ intake_records : "规范化"
+    candidates |o--o{ intake_records : "多输入共用"
+    candidates ||--o| intake_decisions : "首次有效裁定"
+    sources {
+        bigint id PK
+        text feed_url UK
+        boolean enabled
+        text policy
+    }
+    harvest_runs {
+        bigint id PK
+        bigint source_id FK
+        text batch_key
+        text status
+    }
+    intake_records {
+        bigint id PK
+        bigint run_id FK
+        text input_key
+        bigint address_id FK
+        bigint candidate_id FK
+        text outcome
+    }
+    resources {
+        bigint id PK
+        bigint source_id FK
+    }
+    resource_addresses {
+        bigint id PK
+        text normalized_url UK
+        bigint resource_id FK
+        text address_role
+    }
+    resource_versions {
+        bigint resource_id PK, FK
+        int revision PK
+        text title
+        text summary
+    }
+    posts {
+        bigint id PK
+        bigint resource_id UK, FK
+        int public_revision FK
+    }
+    candidates {
+        bigint id PK
+        bigint address_id FK
+        bigint origin_source_id FK
+        text status
+    }
+    intake_decisions {
+        bigint candidate_id PK, FK
+        bigint reviewer_id FK
+        text outcome
+        text reason
+    }

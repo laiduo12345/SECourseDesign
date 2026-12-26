@@ -142,6 +142,7 @@ Host: community.example.org
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `version` | integer | 是 | 已发布帖子版本，供作者修订和删除时校验，最小值 1 |
 | `summary` | PostSummary | 是 | 原帖的公开摘要与状态 |
 | `summary.id` | string | 是 | 原帖编号，正整数的十进制字符串 |
 | `summary.title` | string | 是 | 标题，最短长度 1 |
@@ -195,6 +196,7 @@ Host: community.example.org
     ],
     "authorId": "12"
   },
+  "version": 1,
   "bodyMarkdown": "先对照执行计划，再检查索引选择。",
   "bookmarked": false
 }
@@ -214,7 +216,7 @@ Host: community.example.org
 
 `PUT /api/v1/posts/{postId}`　·　需要登录
 
-UC-04。仅本人，外链不得替换原文身份，变更板块须复核权限。
+UC-04。仅作者可修订公开帖子，外链不得替换原文身份。省略板块时保留原板块。转移要求作者为管理员或同时管辖两个板块的版主。版本过期返回 409 POST_VERSION_CONFLICT。
 
 ### 请求参数
 
@@ -224,6 +226,7 @@ UC-04。仅本人，外链不得替换原文身份，变更板块须复核权限
 | `postId` | 路径 | string | 是 | 帖子编号，正整数的十进制字符串 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Post-Version` | 请求头 | integer | 是 | 详情中的 version 或上次修订成功返回的版本。重试沿用原请求版本，最小值 1 |
 
 **JSON 请求体 · `EditPost`**　必填
 
@@ -242,6 +245,7 @@ Host: community.example.org
 Cookie: df_session=demo-session
 X-CSRF-Token: demo-csrf-value
 Idempotency-Key: demo-request-67
+X-Post-Version: 1
 Content-Type: application/json
 
 {
@@ -254,6 +258,8 @@ Content-Type: application/json
 ```
 
 ### 成功响应 · 200 · `PublishResult`
+
+响应头 `X-Post-Version: 2`。本次修订产生的新版本。同键重试返回原回执中的版本。
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
@@ -283,7 +289,7 @@ Content-Type: application/json
 
 `DELETE /api/v1/posts/{postId}`　·　需要登录
 
-UC-04。撤下全部公开入口并保留审计依据。
+UC-04。仅作者可删除自己的公开帖子。版本过期返回 409 POST_VERSION_CONFLICT。删除后撤下全部公开入口并保留审计依据，原请求重放仍返回 204。
 
 ### 请求参数
 
@@ -293,6 +299,7 @@ UC-04。撤下全部公开入口并保留审计依据。
 | `postId` | 路径 | string | 是 | 帖子编号，正整数的十进制字符串 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Post-Version` | 请求头 | integer | 是 | 详情中的 version 或上次修订成功返回的版本。重试沿用原请求版本，最小值 1 |
 
 无请求体。
 
@@ -304,6 +311,7 @@ Host: community.example.org
 Cookie: df_session=demo-session
 X-CSRF-Token: demo-csrf-value
 Idempotency-Key: demo-request-67
+X-Post-Version: 1
 ```
 
 ### 成功响应 · 204

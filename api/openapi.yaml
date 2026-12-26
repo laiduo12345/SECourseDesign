@@ -285,7 +285,7 @@ paths:
     put:
       operationId: editPost
       summary: 编辑已发布内容
-      description: UC-04。仅本人，外链不得替换原文身份，变更板块须复核权限。
+      description: UC-04。仅作者可修订公开帖子，外链不得替换原文身份。省略板块时保留原板块。转移要求作者为管理员或同时管辖两个板块的版主。版本过期返回 409 POST_VERSION_CONFLICT。
       parameters:
       - name: postId
         in: path
@@ -297,6 +297,7 @@ paths:
         example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
+      - $ref: '#/components/parameters/PostVersion'
       requestBody:
         required: true
         content:
@@ -306,6 +307,14 @@ paths:
       responses:
         '200':
           description: 请求成功
+          headers:
+            X-Post-Version:
+              description: 本次修订产生的新版本。同键重试返回原回执中的版本。
+              required: true
+              schema:
+                type: integer
+                minimum: 1
+              example: 2
           content:
             application/json:
               schema:
@@ -325,7 +334,7 @@ paths:
     delete:
       operationId: deletePost
       summary: 删除本人帖子
-      description: UC-04。撤下全部公开入口并保留审计依据。
+      description: UC-04。仅作者可删除自己的公开帖子。版本过期返回 409 POST_VERSION_CONFLICT。删除后撤下全部公开入口并保留审计依据，原请求重放仍返回 204。
       parameters:
       - name: postId
         in: path
@@ -337,6 +346,7 @@ paths:
         example: '51'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
+      - $ref: '#/components/parameters/PostVersion'
       responses:
         '204':
           description: 请求成功
@@ -3114,6 +3124,15 @@ components:
         type: integer
         minimum: 1
       example: 1
+    PostVersion:
+      name: X-Post-Version
+      in: header
+      required: true
+      description: 详情中的 version 或上次修订成功返回的版本。重试沿用原请求版本。
+      schema:
+        type: integer
+        minimum: 1
+      example: 1
   responses:
     E401:
       description: 会话无效或已退出
@@ -3412,6 +3431,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        version:
+          type: integer
+          minimum: 1
+          description: 已发布帖子版本，供作者修订和删除时校验
         summary:
           $ref: '#/components/schemas/PostSummary'
           description: 原帖的公开摘要与状态
@@ -3466,6 +3489,7 @@ components:
           description: 操作或处理原因
       required:
       - summary
+      - version
       examples:
       - summary:
           id: '51'
@@ -3476,6 +3500,7 @@ components:
           tags:
           - PostgreSQL
           authorId: '12'
+        version: 1
         bodyMarkdown: 先对照执行计划，再检查索引选择。
         bookmarked: false
     Draft:

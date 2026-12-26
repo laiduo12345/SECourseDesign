@@ -96,7 +96,7 @@ def check(cid):
             SELECT count(DISTINCT table_name), count(*) FROM information_schema.columns
             WHERE table_schema = 'public';
         """)
-        if totals != "53|280":
+        if totals != "53|281":
             raise RuntimeError("unexpected table and column counts: " + totals)
         run(*client(cid, db), sql=(ROOT / "checks.sql").read_text(encoding="utf-8"))
         print(db, totals, "schema and constraint checks PASS")

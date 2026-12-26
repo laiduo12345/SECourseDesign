@@ -119,6 +119,7 @@
 | `published_at` | `timestamptz` | 首次公开时刻 |
 | `updated_at` | `timestamptz NOT NULL DEFAULT clock_timestamp()` | 最近内容更新时间 |
 | `draft_version` | `integer NOT NULL DEFAULT 1 CHECK (draft_version > 0)` | 本人草稿的乐观锁版本，替换时递增，独立于公开原文版本 |
+| `post_version` | `integer NOT NULL DEFAULT 1 CHECK (post_version > 0)` | 已发布帖子的乐观锁版本，作者修订和删除时递增，独立于草稿及外链原文版本 |
 
 - `CHECK (author_id IS NOT NULL OR (kind = 'external' AND resource_id IS NOT NULL))`
 - `CHECK (publication_state NOT IN ('draft','pending') OR author_id IS NOT NULL)`

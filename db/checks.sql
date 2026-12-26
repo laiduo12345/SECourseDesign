@@ -17,6 +17,7 @@ INSERT INTO posts(author_id,board_id,kind,title,publication_state,published_at)
     SELECT 1,1,'question','Q'||n,'public',clock_timestamp() FROM generate_series(1,4) n;
 INSERT INTO answers(question_id,answer_no,author_id,body) VALUES (1,1,2,'A'),(1,2,3,'B'),(2,3,2,'C');
 SELECT pg_temp.reject_sql('UPDATE posts SET draft_version = 0 WHERE id = 1','23514');
+SELECT pg_temp.reject_sql('UPDATE posts SET post_version = 0 WHERE id = 1','23514');
 INSERT INTO adoptions(question_id,answer_no) VALUES (1,1);
 SELECT pg_temp.reject_sql('INSERT INTO adoptions(question_id,answer_no) VALUES(1,2)','23505');
 UPDATE adoptions SET ended_at=clock_timestamp() WHERE question_id=1;

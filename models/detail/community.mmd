@@ -1,0 +1,30 @@
+%% DD-01 投稿构件，依赖沿应用调用方向
+classDiagram
+direction TB
+class PostingService {
+  +saveDraft(actor, input, key) Draft
+  +replaceDraft(actor, id, input, key) Draft
+  +publish(actor, id, key) Post
+}
+class AccessPolicy {
+  +requireSession(actor)
+  +requireOwner(actor, draft)
+  +canPost(actor, board) bool
+}
+class QuotaPolicy {
+  +check(actor, body, now) Limit
+  +record(action)
+}
+class PostStore {
+  +lockDraft(id) Draft
+  +save(draft)
+  +makePublic(id, now)
+}
+class ReceiptStore {
+  +find(scope, digest) Receipt
+  +remember(scope, result)
+}
+PostingService ..> AccessPolicy : 身份与归属
+PostingService ..> QuotaPolicy : 滚动额度
+PostingService ..> PostStore : 稿件状态
+PostingService ..> ReceiptStore : 请求重放

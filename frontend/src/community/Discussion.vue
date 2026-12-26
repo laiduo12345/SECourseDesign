@@ -20,6 +20,8 @@ const busy = ref(false)
 const error = ref('')
 let generation = 0
 const keys = new Map<string,string>()
+// A retry can only belong to the latest unconfirmed adoption intent.
+let pendingAdoption: { answerNo: number, key: string } | undefined
 
 const tree = computed(() => {
   const groups = new Map<string, Comment[]>()
@@ -40,11 +42,19 @@ const tree = computed(() => {
   return result
 })
 
-async function readAll<T>(path: string) {
+async function readAll<T>(path: string, restartOnChange = false): Promise<T[]> {
   const rows: T[] = []
   let cursor = ''
   do {
-    const page: Page<T> = await props.request(path + cursor)
+    let page: Page<T>
+    try {
+      page = await props.request<Page<T>>(path + cursor)
+    } catch (cause) {
+      // Answer cursors expire if another window changes the accepted answer.
+      // Some clients only throw a generic error. Restart at most once, on a continuation.
+      if (cursor && restartOnChange) return readAll<T>(path)
+      throw cause
+    }
     rows.push(...page.items)
     cursor = page.nextCursor ? '?cursor=' + encodeURIComponent(page.nextCursor) : ''
   } while (cursor)
@@ -56,11 +66,15 @@ async function refresh(version: number) {
   try {
     const [discussion, solutions] = await Promise.all([
       readAll<Comment>(path + '/comments'),
-      props.question ? readAll<Answer>(path + '/answers') : []
+      props.question ? readAll<Answer>(path + '/answers', true) : []
     ])
     if (version !== generation) return
     comments.value = discussion
     answers.value = solutions
+    if (pendingAdoption && solutions.some(a => a.adopted && a.answerNo === pendingAdoption?.answerNo)) {
+      pendingAdoption = undefined
+      error.value = ''
+    }
   } catch {
     if (version !== generation) return
     comments.value = []
@@ -75,6 +89,7 @@ watch(() => [props.postId, props.question], () => {
   parent.value = undefined
   comment.value = answer.value = error.value = ''
   keys.clear()
+  pendingAdoption = undefined
   busy.value = false
   void refresh(++generation)
 }, {immediate: true})
@@ -87,17 +102,28 @@ async function submit(kind: 'comments' | 'answers' | 'adoption', answerNo?: numb
   const body = JSON.stringify(adopt ? {answerNo} : kind === 'answers'
     ? {body: answer.value} : {body: comment.value, parentId: parent.value})
   const action = path + body
-  if (!keys.has(action)) keys.set(action, crypto.randomUUID())
+  let key: string
+  if (adopt) {
+    if (answerNo === undefined) return
+    if (pendingAdoption?.answerNo !== answerNo) {
+      pendingAdoption = { answerNo, key: crypto.randomUUID() }
+    }
+    key = pendingAdoption.key
+  } else {
+    key = keys.get(action) ?? crypto.randomUUID()
+    keys.set(action, key)
+  }
   busy.value = true
   error.value = ''
   try {
     await props.request(path, {
       method: adopt ? 'PUT' : 'POST',
-      headers: {'Content-Type': 'application/json', 'Idempotency-Key': keys.get(action)!},
+      headers: {'Content-Type': 'application/json', 'Idempotency-Key': key},
       body
     })
     if (version !== generation) return
-    keys.delete(action)
+    if (adopt) pendingAdoption = undefined
+    else keys.delete(action)
     if (kind === 'answers') answer.value = ''
     if (kind === 'comments') {
       parent.value = undefined

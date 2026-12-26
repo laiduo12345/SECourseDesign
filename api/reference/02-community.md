@@ -233,7 +233,7 @@ UC-04。仅作者可修订公开帖子，外链不得替换原文身份。省略
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `title` | string | 是 | 标题，最短长度 1 |
-| `bodyMarkdown` | string | 是 | Markdown 正文，最短长度 1 |
+| `bodyMarkdown` | string | 否 | 站内文章、讨论和问答必填。外链帖可省略或传空字符串，保留原正文。若提供新正文，须包含非空白字符 |
 | `tags` | string[] | 是 | 关联标签 |
 | `boardId` | string | 否 | 板块编号，正整数的十进制字符串 |
 
@@ -251,6 +251,17 @@ Content-Type: application/json
 {
   "title": "PostgreSQL 慢查询排查实践",
   "bodyMarkdown": "先对照执行计划，再检查索引选择。",
+  "tags": [
+    "PostgreSQL"
+  ]
+}
+```
+
+**另一种请求体**
+
+```json
+{
+  "title": "外链推荐标题修订",
   "tags": [
     "PostgreSQL"
   ]

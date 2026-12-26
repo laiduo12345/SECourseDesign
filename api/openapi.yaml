@@ -4425,8 +4425,7 @@ components:
           description: 标题
         bodyMarkdown:
           type: string
-          minLength: 1
-          description: Markdown 正文
+          description: 站内文章、讨论和问答必填。外链帖可省略或传空字符串，保留原正文。若提供新正文，须包含非空白字符。
         tags:
           type: array
           items:
@@ -4439,11 +4438,13 @@ components:
           description: 板块编号
       required:
       - title
-      - bodyMarkdown
       - tags
       examples:
       - title: PostgreSQL 慢查询排查实践
         bodyMarkdown: 先对照执行计划，再检查索引选择。
+        tags:
+        - PostgreSQL
+      - title: 外链推荐标题修订
         tags:
         - PostgreSQL
     CommentInput:

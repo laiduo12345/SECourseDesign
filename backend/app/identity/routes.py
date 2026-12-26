@@ -1,25 +1,11 @@
 from fastapi import APIRouter, Depends, Request, Response
-from fastapi.security import APIKeyCookie
 
-from ..errors import Error
+from ..http import csrf_header, errors, session_cookie
 from . import service
-from .guards import SESSION
 from .models import Credentials, Register, Session
 
-# Let the guard distinguish missing credentials (401) from missing CSRF (403).
-session_cookie = APIKeyCookie(name=SESSION, scheme_name="sessionCookie", auto_error=False)
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(session_cookie)])
-csrf_header = {
-    "name": "X-CSRF-Token",
-    "in": "header",
-    "required": True,
-    "schema": {"type": "string", "minLength": 1},
-}
 public_write = {"security": [{}], "parameters": [csrf_header]}
-
-
-def errors(*statuses: int) -> dict:
-    return {status: {"model": Error} for status in (*statuses, 422)}
 
 
 @router.get(

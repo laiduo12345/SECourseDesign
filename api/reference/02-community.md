@@ -330,7 +330,7 @@ HTTP/1.1 204 No Content
 
 `POST /api/v1/drafts`　·　需要登录
 
-UC-04。草稿允许缺少发布必填项，仅本人可以读写。
+UC-04。仅本人可以读写。允许暂缺发布必填项。标签按集合保存，外链补充字段仅适用于 external 类型。
 
 ### 请求参数
 
@@ -379,6 +379,7 @@ Content-Type: application/json
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `draftId` | string | 是 | 草稿编号，正整数的十进制字符串 |
+| `version` | integer | 是 | 草稿版本，创建时为 1，最小值 1 |
 | `updatedAt` | string (date-time) | 是 | 最后修改时间 |
 
 **响应示例**
@@ -386,6 +387,7 @@ Content-Type: application/json
 ```json
 {
   "draftId": "11",
+  "version": 1,
   "updatedAt": "2026-12-17T10:00:00Z"
 }
 ```
@@ -406,7 +408,7 @@ Content-Type: application/json
 
 `GET /api/v1/drafts`　·　需要登录
 
-UC-04。含已送审的本人草稿。
+UC-04。含已送审的本人草稿，按更新时间、稿号降序排列。续页时原样传回 nextCursor。
 
 ### 请求参数
 
@@ -432,6 +434,7 @@ Cookie: df_session=demo-session
 | --- | --- | --- | --- |
 | `items` | DraftView[] | 是 | 条目列表 |
 | `items[].draftId` | string | 是 | 草稿编号，正整数的十进制字符串 |
+| `items[].version` | integer | 是 | 本次读取的草稿版本，最小值 1 |
 | `items[].state` | string | 是 | 当前状态，可选值 `draft`、`pending` |
 | `items[].content` | Draft | 是 | 稿件内容 |
 | `items[].content.kind` | string | 是 | 稿件类型，可选值 `article`、`discussion`、`question`、`external` |
@@ -452,6 +455,7 @@ Cookie: df_session=demo-session
   "items": [
     {
       "draftId": "11",
+      "version": 1,
       "state": "draft",
       "content": {
         "kind": "article",
@@ -792,6 +796,7 @@ Cookie: df_session=demo-session
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `draftId` | string | 是 | 草稿编号，正整数的十进制字符串 |
+| `version` | integer | 是 | 本次读取的草稿版本，最小值 1 |
 | `state` | string | 是 | 当前状态，可选值 `draft`、`pending` |
 | `content` | Draft | 是 | 稿件内容 |
 | `content.kind` | string | 是 | 稿件类型，可选值 `article`、`discussion`、`question`、`external` |
@@ -809,6 +814,7 @@ Cookie: df_session=demo-session
 ```json
 {
   "draftId": "11",
+  "version": 1,
   "state": "draft",
   "content": {
     "kind": "article",
@@ -838,7 +844,7 @@ Cookie: df_session=demo-session
 
 `PUT /api/v1/drafts/{draftId}`　·　需要登录
 
-UC-04。仅作者可替换未送审草稿。
+UC-04。仅作者可整稿替换未送审草稿。传入当前版本，保存成功后版本加一。超时重试沿用原版本、原内容和原请求键。
 
 ### 请求参数
 
@@ -848,6 +854,7 @@ UC-04。仅作者可替换未送审草稿。
 | `draftId` | 路径 | string | 是 | 草稿编号，正整数的十进制字符串 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Draft-Version` | 请求头 | integer | 是 | 上次读取或保存得到的草稿版本，最小值 1 |
 
 **JSON 请求体 · `Draft`**　必填
 
@@ -870,6 +877,7 @@ Host: community.example.org
 Cookie: df_session=demo-session
 X-CSRF-Token: demo-csrf-value
 Idempotency-Key: demo-request-67
+X-Draft-Version: 1
 Content-Type: application/json
 
 {
@@ -888,6 +896,7 @@ Content-Type: application/json
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `draftId` | string | 是 | 草稿编号，正整数的十进制字符串 |
+| `version` | integer | 是 | 草稿版本，创建时为 1，最小值 1 |
 | `updatedAt` | string (date-time) | 是 | 最后修改时间 |
 
 **响应示例**
@@ -895,7 +904,8 @@ Content-Type: application/json
 ```json
 {
   "draftId": "11",
-  "updatedAt": "2026-12-17T10:00:00Z"
+  "version": 2,
+  "updatedAt": "2026-12-17T10:05:00Z"
 }
 ```
 
@@ -906,7 +916,7 @@ Content-Type: application/json
 | 401 | 会话无效或已退出 | `{"code": "SESSION_EXPIRED", "message": "会话无效或已退出。"}` |
 | 403 | 权限、来源或防伪校验失败 | `{"code": "FORBIDDEN", "message": "权限、来源或防伪校验失败。"}` |
 | 404 | 资源不存在或不可见 | `{"code": "NOT_FOUND", "message": "资源不存在或不可见。"}` |
-| 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
+| 409 | 版本过期（DRAFT_VERSION_CONFLICT）、状态不可写（DRAFT_STATE_CONFLICT）或请求键冲突（IDEMPOTENCY_CONFLICT） | `{"code": "DRAFT_VERSION_CONFLICT", "message": "草稿已更新，请重新读取。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
 
 <a id="op-removedraft"></a>
@@ -915,7 +925,7 @@ Content-Type: application/json
 
 `DELETE /api/v1/drafts/{draftId}`　·　需要登录
 
-UC-04。本人未送审草稿。
+UC-04。仅作者可删除当前版本的未送审草稿。重试原请求仍返回 204。
 
 ### 请求参数
 
@@ -925,6 +935,7 @@ UC-04。本人未送审草稿。
 | `draftId` | 路径 | string | 是 | 草稿编号，正整数的十进制字符串 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Draft-Version` | 请求头 | integer | 是 | 上次读取或保存得到的草稿版本，最小值 1 |
 
 无请求体。
 
@@ -936,6 +947,7 @@ Host: community.example.org
 Cookie: df_session=demo-session
 X-CSRF-Token: demo-csrf-value
 Idempotency-Key: demo-request-67
+X-Draft-Version: 1
 ```
 
 ### 成功响应 · 204
@@ -953,7 +965,7 @@ HTTP/1.1 204 No Content
 | 401 | 会话无效或已退出 | `{"code": "SESSION_EXPIRED", "message": "会话无效或已退出。"}` |
 | 403 | 权限、来源或防伪校验失败 | `{"code": "FORBIDDEN", "message": "权限、来源或防伪校验失败。"}` |
 | 404 | 资源不存在或不可见 | `{"code": "NOT_FOUND", "message": "资源不存在或不可见。"}` |
-| 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
+| 409 | 版本过期（DRAFT_VERSION_CONFLICT）、状态不可写（DRAFT_STATE_CONFLICT）或请求键冲突（IDEMPOTENCY_CONFLICT） | `{"code": "DRAFT_VERSION_CONFLICT", "message": "草稿已更新，请重新读取。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
 
 <a id="op-comments"></a>

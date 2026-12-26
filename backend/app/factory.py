@@ -4,9 +4,10 @@ from fastapi import FastAPI
 from sqlalchemy import create_engine
 
 from .config import Settings
+from .drafts.routes import router as drafts_router
 from .errors import install_handlers
 from .identity.rate_limit import RateLimiter
-from .identity.routes import router
+from .identity.routes import router as identity_router
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -29,5 +30,6 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.settings = settings
     app.state.limiter = RateLimiter(settings)
     install_handlers(app)
-    app.include_router(router)
+    app.include_router(identity_router)
+    app.include_router(drafts_router)
     return app

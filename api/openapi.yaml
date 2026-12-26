@@ -356,7 +356,7 @@ paths:
     post:
       operationId: saveDraft
       summary: 新建私有草稿
-      description: UC-04。草稿允许缺少发布必填项，仅本人可以读写。
+      description: UC-04。仅本人可以读写。允许暂缺发布必填项。标签按集合保存，外链补充字段仅适用于 external 类型。
       parameters:
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
@@ -388,7 +388,7 @@ paths:
     get:
       operationId: drafts
       summary: 本人草稿
-      description: UC-04。含已送审的本人草稿。
+      description: UC-04。含已送审的本人草稿，按更新时间、稿号降序排列。续页时原样传回 nextCursor。
       parameters:
       - name: cursor
         in: query
@@ -1398,7 +1398,7 @@ paths:
     put:
       operationId: replaceDraft
       summary: 保存稿件
-      description: UC-04。仅作者可替换未送审草稿。
+      description: UC-04。仅作者可整稿替换未送审草稿。传入当前版本，保存成功后版本加一。超时重试沿用原版本、原内容和原请求键。
       parameters:
       - name: draftId
         in: path
@@ -1410,6 +1410,7 @@ paths:
         example: '11'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
+      - $ref: '#/components/parameters/DraftVersion'
       requestBody:
         required: true
         content:
@@ -1423,6 +1424,10 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DraftResult'
+              example:
+                draftId: '11'
+                version: 2
+                updatedAt: '2026-12-17T10:05:00Z'
         '401':
           $ref: '#/components/responses/E401'
         '403':
@@ -1430,7 +1435,7 @@ paths:
         '404':
           $ref: '#/components/responses/E404'
         '409':
-          $ref: '#/components/responses/E409'
+          $ref: '#/components/responses/DraftConflict'
         '422':
           $ref: '#/components/responses/E422'
       tags:
@@ -1438,7 +1443,7 @@ paths:
     delete:
       operationId: removeDraft
       summary: 删除草稿
-      description: UC-04。本人未送审草稿。
+      description: UC-04。仅作者可删除当前版本的未送审草稿。重试原请求仍返回 204。
       parameters:
       - name: draftId
         in: path
@@ -1450,6 +1455,7 @@ paths:
         example: '11'
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
+      - $ref: '#/components/parameters/DraftVersion'
       responses:
         '204':
           description: 请求成功
@@ -1460,7 +1466,7 @@ paths:
         '404':
           $ref: '#/components/responses/E404'
         '409':
-          $ref: '#/components/responses/E409'
+          $ref: '#/components/responses/DraftConflict'
         '422':
           $ref: '#/components/responses/E422'
       tags:
@@ -3099,6 +3105,15 @@ components:
         minLength: 1
         maxLength: 128
       example: demo-request-67
+    DraftVersion:
+      name: X-Draft-Version
+      in: header
+      required: true
+      description: 上次读取或保存得到的草稿版本。
+      schema:
+        type: integer
+        minimum: 1
+      example: 1
   responses:
     E401:
       description: 会话无效或已退出
@@ -3136,6 +3151,15 @@ components:
           example:
             code: IDEMPOTENCY_CONFLICT
             message: 同一请求键已绑定其他内容。
+    DraftConflict:
+      description: 版本过期（DRAFT_VERSION_CONFLICT）、状态不可写（DRAFT_STATE_CONFLICT）或请求键冲突（IDEMPOTENCY_CONFLICT）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: DRAFT_VERSION_CONFLICT
+            message: 草稿已更新，请重新读取。
     E422:
       description: 请求字段不满足约束
       content:
@@ -3514,15 +3538,21 @@ components:
           type: string
           pattern: ^[1-9][0-9]*$
           description: 草稿编号
+        version:
+          type: integer
+          minimum: 1
+          description: 草稿版本，创建时为 1
         updatedAt:
           type: string
           format: date-time
           description: 最后修改时间
       required:
       - draftId
+      - version
       - updatedAt
       examples:
       - draftId: '11'
+        version: 1
         updatedAt: '2026-12-17T10:00:00Z'
     PublishResult:
       type: object
@@ -4297,6 +4327,10 @@ components:
           type: string
           pattern: ^[1-9][0-9]*$
           description: 草稿编号
+        version:
+          type: integer
+          minimum: 1
+          description: 本次读取的草稿版本
         state:
           type: string
           enum:
@@ -4312,11 +4346,13 @@ components:
           description: 最后修改时间
       required:
       - draftId
+      - version
       - state
       - content
       - updatedAt
       examples:
       - draftId: '11'
+        version: 1
         state: draft
         content:
           kind: article
@@ -4344,6 +4380,7 @@ components:
       examples:
       - items:
         - draftId: '11'
+          version: 1
           state: draft
           content:
             kind: article

@@ -1,38 +1,13 @@
 """Compare the implemented identity subset, not all future community endpoints."""
 
-from pathlib import Path
-
 import pytest
-import yaml
 from jsonschema import Draft202012Validator, FormatChecker
+
+from backend.tests.contract import PREFIX, SPEC, resolve, shape
 
 from .helpers import CREDS, MEMBERS, SESSION, headers, login
 
-SPEC = yaml.safe_load((Path(__file__).resolve().parents[3] / "api/openapi.yaml").read_text("utf-8"))
-PREFIX = SPEC["servers"][0]["url"]
 CASES = [("/session", "get"), ("/session", "post"), ("/session", "delete"), ("/members", "post")]
-
-
-def resolve(value):
-    if "$ref" not in value:
-        return value
-    target = SPEC
-    for key in value["$ref"].removeprefix("#/").split("/"):
-        target = target[key]
-    return target
-
-
-def shape(schema):
-    if isinstance(schema, list):
-        return [shape(value) for value in schema]
-    if isinstance(schema, dict):
-        return {
-            key: shape(value)
-            for key, value in schema.items()
-            if key not in {"description", "examples", "example", "title", "default"}
-            and (key, value) != ("format", "password")
-        }
-    return schema
 
 
 @pytest.mark.parametrize("path,method", CASES)

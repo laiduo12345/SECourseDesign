@@ -39,6 +39,11 @@ jobs:
             npm ci
             npm test
             npm run build
+          elif test -f frontend/vitest.community.ts; then
+            cd frontend
+            npm install --no-save --ignore-scripts vue@3 vite@6 @vitejs/plugin-vue@5 typescript vitest@3 @vue/test-utils jsdom@26
+            npx vitest run --config vitest.community.ts
+            echo "::notice::Full app build awaits #63"
           else
             echo "::notice::Awaiting #63 frontend lockfile"
           fi

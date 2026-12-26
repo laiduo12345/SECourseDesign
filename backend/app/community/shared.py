@@ -39,6 +39,13 @@ def writer(db: Connection, request: Request, key: str) -> int:
     return require_write_member(db, request)
 
 
+def recheck_writer(db: Connection, member: int, request: Request | None) -> None:
+    if request is not None and require_write_member(db, request) != member:
+        raise forbidden()
+    if restricted(db, member):
+        raise forbidden()
+
+
 def lock_post(
     db: Connection,
     member: int,
@@ -59,10 +66,7 @@ def lock_post(
         .mappings()
         .one_or_none()
     )
-    if request is not None and require_write_member(db, request) != member:
-        raise forbidden()
-    if restricted(db, member):
-        raise forbidden()
+    recheck_writer(db, member, request)
     if post is None:
         raise Rejected(404, "NOT_FOUND", "稿件不存在或不可见。")
     return post

@@ -24,6 +24,8 @@ def test_real_community_api(app, author, db):
     }
     assert {
         "publish",
+        "editPost",
+        "deletePost",
         "comments",
         "addComment",
         "answers",

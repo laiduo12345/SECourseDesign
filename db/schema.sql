@@ -87,6 +87,7 @@ CREATE TABLE posts (
     published_at timestamptz,
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     draft_version integer NOT NULL DEFAULT 1 CHECK (draft_version > 0),
+    post_version integer NOT NULL DEFAULT 1 CHECK (post_version > 0),
     CHECK (author_id IS NOT NULL OR (kind = 'external' AND resource_id IS NOT NULL)),
     CHECK (publication_state NOT IN ('draft','pending') OR author_id IS NOT NULL),
     CHECK (publication_state NOT IN ('public','hidden','withdrawn') OR (board_id IS NOT NULL AND NULLIF(btrim(title),'') IS NOT NULL AND published_at IS NOT NULL AND (kind <> 'external' OR resource_id IS NOT NULL))),

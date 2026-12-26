@@ -23,14 +23,15 @@ def question(author, *, publish=True):
     return post
 
 
-def assert_contract(app, paths, models):
+def assert_contract(app, paths, models, *, methods=None):
     def params(op):
         items = [resolve(v) for v in op["parameters"]]
         return {p["name"]: shape({"required": False, **p}) for p in items}
 
     schema = app.openapi()
     for path in paths:
-        for method, expected in SPEC["paths"][path].items():
+        for method in methods or SPEC["paths"][path]:
+            expected = SPEC["paths"][path][method]
             actual = schema["paths"][PREFIX + path][method]
             assert actual["operationId"] == expected["operationId"]
             assert sorted(actual["security"], key=len) == sorted(
@@ -60,11 +61,22 @@ def check_response(response, path, status):
     return response.json()
 
 
-def assert_logout_while_waiting(app, author, db, method, path, body=None):
+def assert_logout_while_waiting(
+    app,
+    author,
+    db,
+    method,
+    path,
+    body=None,
+    *,
+    extra_headers=None,
+    lock_sql="SELECT id FROM posts FOR UPDATE",
+):
     def snapshot():
         return db.execute(
             text("""
-            SELECT publication_state, (SELECT count(*) FROM comments),
+            SELECT publication_state, post_version, (SELECT count(*) FROM audit_logs),
+                (SELECT count(*) FROM comments),
                 (SELECT count(*) FROM answers), (SELECT count(*) FROM adoptions),
                 (SELECT count(*) FROM request_receipts), (SELECT count(*) FROM publication_actions),
                 (SELECT count(*) FROM adoption_requests), (SELECT count(*) FROM notification_events)
@@ -73,10 +85,11 @@ def assert_logout_while_waiting(app, author, db, method, path, body=None):
         ).one()
 
     h = write_headers(author, "queued")
+    h.update(extra_headers or {})
     h["Cookie"] = "df_session=" + author.cookies["df_session"]
     with client_for(app) as writer, ThreadPoolExecutor(1) as pool:
         with db.begin():
-            db.execute(text("SELECT id FROM posts FOR UPDATE"))
+            db.execute(text(lock_sql))
             before = snapshot()
             job = pool.submit(writer.request, method, path, headers=h, json=body)
             deadline = monotonic() + 5

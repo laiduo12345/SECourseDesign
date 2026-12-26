@@ -44,6 +44,8 @@
 
 草稿的[整稿替换](reference/02-community.md#op-replacedraft)和[删除](reference/02-community.md#op-removedraft)还需通过 `X-Draft-Version` 传回读取时的整数版本。超时重试沿用原版本和请求键。收到 `409 DRAFT_VERSION_CONFLICT` 时，保留本地编辑内容并重读草稿，用户确认后用新键提交。
 
+已发布帖子的[修订](reference/02-community.md#op-editpost)和[删除](reference/02-community.md#op-deletepost)通过 `X-Post-Version` 传回[详情](reference/02-community.md#op-readpost)中的 `version`。修订成功后，响应头 `X-Post-Version` 给出本次产生的版本。超时重试沿用原请求键、版本和内容。收到 `409 POST_VERSION_CONFLICT` 时保留输入并重读，重新确认修订或删除后再用新键提交。
+
 例如，帖子先被决定 H1 隐藏，经 R1 恢复，又被 H2 隐藏。此时重放 R1 的请求键只能得到历史回执。用新键引用 H1 返回 409，帖子仍隐藏。仅引用 H2 并通过授权检查后才能再次恢复。采纳和恢复的页面都应重查当前状态，不用历史回执覆盖后续决定。
 
 ### 状态码和错误对象

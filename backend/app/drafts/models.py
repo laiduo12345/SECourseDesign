@@ -5,6 +5,7 @@ from pydantic import AnyHttpUrl, BaseModel, Field, field_validator, model_valida
 from pydantic.json_schema import SkipJsonSchema
 
 from ..identity.models import Identifier, NonEmpty
+from ..tags import normalize_tags
 
 Version = Annotated[int, Field(ge=1)]
 OriginalUrl = Annotated[str, Field(pattern=r"^https?://", json_schema_extra={"format": "uri"})]
@@ -38,9 +39,7 @@ class Draft(BaseModel, extra="forbid"):
         if self.kind != "external" and (self.originalUrl or self.source or self.reason):
             raise ValueError("external fields require an external draft")
         if self.tags is not None:
-            if any("\x00" in name or not name.strip() for name in self.tags):
-                raise ValueError("invalid tag")
-            self.tags = sorted(set(self.tags))
+            self.tags = normalize_tags(self.tags)
         return self
 
 

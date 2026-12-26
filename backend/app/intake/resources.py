@@ -1,0 +1,163 @@
+"""Address and candidate changes share the caller's READ COMMITTED transaction."""
+
+import json
+from decimal import Decimal
+from hashlib import sha256
+
+from sqlalchemy import Connection, text
+
+from .. import community
+from ..drafts import repository
+from ..drafts.models import Draft
+from ..errors import Rejected
+from .policy import DedupPolicy, Match
+from .records import Submission
+
+
+def lock_address(
+    db: Connection, policy: DedupPolicy, raw: str
+) -> tuple[int, int | None]:
+    url = policy.normalize(raw)
+    address = policy.lookup(db, url)
+    if address is None:
+        db.execute(
+            text("""
+                INSERT INTO resource_addresses (normalized_url) VALUES (:url)
+                ON CONFLICT (normalized_url) DO NOTHING
+            """),
+            {"url": url},
+        )
+    # A concurrent INSERT may have won. Only the next statement sees its commit.
+    row = db.execute(
+        text("""
+            SELECT id, resource_id FROM resource_addresses
+            WHERE normalized_url = :url FOR UPDATE
+        """),
+        {"url": url},
+    ).one_or_none()
+    if row is None or (address is not None and address != row.id):
+        raise Rejected(503, "DEDUP_UNAVAILABLE", "地址归属已变化，请重试。")
+    return row.id, row.resource_id
+
+
+def pending_candidate(
+    db: Connection, policy: DedupPolicy, address: int, submission: Submission
+) -> int | None:
+    candidate = db.scalar(
+        text("""
+            SELECT id FROM candidates WHERE address_id = :address AND status = 'pending'
+            FOR UPDATE
+        """),
+        {"address": address},
+    )
+    if candidate is None:
+        # Different URLs do not share an address lock. Serialize only the final
+        # comparison + registration so the next scan sees any new resource.
+        db.execute(text("SELECT pg_advisory_xact_lock(78, 1)"))
+        matches = policy.matches(
+            db, submission.data["title"], submission.data.get("summary")
+        )
+        if matches is None or any(not 0 < m.intersection <= m.union for m in matches):
+            raise Rejected(503, "DEDUP_UNAVAILABLE", "查重结果无效，请稍后重试。")
+        if not matches:
+            return None
+        candidate = _create_candidate(db, address, submission, matches)
+    if submission.draft_id is not None:
+        params = {"candidate": candidate, "draft": submission.draft_id}
+        db.execute(
+            text("""
+                INSERT INTO candidate_drafts (candidate_id, draft_id) VALUES (:candidate, :draft)
+            """),
+            params,
+        )
+        db.execute(
+            text("""
+                UPDATE posts SET publication_state = 'pending', draft_version = draft_version + 1,
+                    updated_at = clock_timestamp() WHERE id = :draft
+            """),
+            params,
+        )
+    return candidate
+
+
+def _create_candidate(
+    db: Connection, address: int, submission: Submission, matches: list[Match]
+) -> int:
+    evidence = "，".join(
+        f"原文 {m.resource_id} 命中 {m.intersection}/{m.union}" for m in matches
+    )
+    candidate = db.execute(
+        text("""
+            INSERT INTO candidates (address_id, origin_draft_id, title, summary, review_reason)
+            VALUES (:address, :draft, :title, :summary, :reason) RETURNING id
+        """),
+        {
+            "address": address,
+            "draft": submission.draft_id,
+            "title": submission.data["title"],
+            "summary": submission.data.get("summary"),
+            "reason": evidence,
+        },
+    ).scalar_one()
+    db.execute(
+        text("""
+            INSERT INTO candidate_matches (candidate_id, resource_id, similarity)
+            VALUES (:candidate, :resource, :similarity)
+        """),
+        [
+            {
+                "candidate": candidate,
+                "resource": m.resource_id,
+                "similarity": Decimal(m.intersection) / m.union,
+            }
+            for m in matches
+        ],
+    )
+    return candidate
+
+
+def publish_new(db: Connection, submission: Submission, address: int) -> int:
+    data = submission.data
+    title, summary = data["title"], data.get("summary")
+    fingerprint = sha256(json.dumps([title, summary]).encode()).hexdigest()
+    resource = db.execute(
+        text("INSERT INTO resources DEFAULT VALUES RETURNING id")
+    ).scalar_one()
+    db.execute(
+        text("""
+            UPDATE resource_addresses SET resource_id = :resource, address_role = 'primary'
+            WHERE id = :address
+        """),
+        {"resource": resource, "address": address},
+    )
+    db.execute(
+        text("""
+            INSERT INTO resource_versions (resource_id, revision, fingerprint, title, summary)
+            VALUES (:resource, 1, :fingerprint, :title, :summary)
+        """),
+        {
+            "resource": resource,
+            "fingerprint": fingerprint,
+            "title": title,
+            "summary": summary,
+        },
+    )
+    if submission.seed_id is not None:
+        community.publish_seed(db, int(data["boardId"]), title, resource)
+    else:
+        draft = submission.draft_id
+        if draft is None:
+            # A direct submission needs a post only for the published outcome.
+            content = Draft(
+                kind="external",
+                title=title,
+                boardId=data["boardId"],
+                originalUrl=data["originalUrl"],
+                source=data["source"],
+                reason=data["reason"],
+            )
+            draft = int(repository.save(db, submission.operator, None, content).draftId)
+        community.publish(
+            db, submission.operator, draft, submission.key, external=(resource, 1)
+        )
+    return resource

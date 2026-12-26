@@ -56,6 +56,19 @@ def publish(
     return result
 
 
+def publish_seed(db: Connection, board: int, title: str, resource: int) -> int:
+    """Trusted intake already owns the seed row and resource in this transaction."""
+    return db.execute(
+        text("""
+            INSERT INTO posts (kind, board_id, title, resource_id, public_revision,
+                               publication_state, published_at)
+            VALUES ('external', :board, :title, :resource, 1, 'public', statement_timestamp())
+            RETURNING id
+        """),
+        {"board": board, "title": title, "resource": resource},
+    ).scalar_one()
+
+
 @router.post(
     "/drafts/{draftId}/publication",
     operation_id="publish",

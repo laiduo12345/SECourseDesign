@@ -472,10 +472,17 @@ paths:
       operationId: recommend
       summary: 推荐外部资源
       description: UC-05。检查外链资格和草稿归属。规范地址或已确认别名命中时关联原文（linked）。不同地址的相似度达到 0.80 时转人工审核（pending），管理员可通过候选裁定将回执从待审更新为已关联。全新且合规的内容直接发布（published）。三种结果都返回
-        200，可按回执编号查询进度。
+        200，可按回执编号查询进度。使用草稿时先保存并传回版本，五个必填字段必须与草稿一致。版本或内容不一致返回 409。原键重试返回同一回执的最新进度。查重不可用时新推荐返回 503，不发布或写入回执。
       parameters:
       - $ref: '#/components/parameters/CSRF'
       - $ref: '#/components/parameters/Key'
+      - name: X-Draft-Version
+        in: header
+        required: false
+        description: 携带 draftId 时必填，使用最近保存的草稿版本。直接填表时省略。
+        schema:
+          type: integer
+          minimum: 1
       requestBody:
         required: true
         content:
@@ -520,6 +527,15 @@ paths:
           $ref: '#/components/responses/E422'
         '429':
           $ref: '#/components/responses/E429'
+        '503':
+          description: 查重服务或数据库暂不可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: DEDUP_UNAVAILABLE
+                message: 外链查重暂不可用，请稍后重试。
       tags:
       - 内容与讨论
   /candidates/{candidateId}/decision:

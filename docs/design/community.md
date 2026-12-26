@@ -118,6 +118,7 @@
 | `created_at` | `timestamptz NOT NULL DEFAULT clock_timestamp()` | 初次保存 |
 | `published_at` | `timestamptz` | 首次公开时刻 |
 | `updated_at` | `timestamptz NOT NULL DEFAULT clock_timestamp()` | 最近内容更新时间 |
+| `draft_version` | `integer NOT NULL DEFAULT 1 CHECK (draft_version > 0)` | 本人草稿的乐观锁版本，替换时递增，独立于公开原文版本 |
 
 - `CHECK (author_id IS NOT NULL OR (kind = 'external' AND resource_id IS NOT NULL))`
 - `CHECK (publication_state NOT IN ('draft','pending') OR author_id IS NOT NULL)`
@@ -127,6 +128,7 @@
 - `CHECK (publication_state = 'public' OR (NOT pinned AND feature_state = 'normal'))`
 - `CREATE INDEX ix_latest ON posts (published_at DESC, id DESC) WHERE publication_state = 'public'`
 - `CREATE INDEX ix_board_latest ON posts (board_id, published_at DESC, id DESC) WHERE publication_state = 'public'`
+- `CREATE INDEX ix_author_drafts ON posts (author_id, updated_at DESC, id DESC) WHERE publication_state IN ('draft','pending')`
 
 ### external_drafts · 外链投稿编辑信息
 

@@ -86,6 +86,7 @@ CREATE TABLE posts (
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     published_at timestamptz,
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    draft_version integer NOT NULL DEFAULT 1 CHECK (draft_version > 0),
     CHECK (author_id IS NOT NULL OR (kind = 'external' AND resource_id IS NOT NULL)),
     CHECK (publication_state NOT IN ('draft','pending') OR author_id IS NOT NULL),
     CHECK (publication_state NOT IN ('public','hidden','withdrawn') OR (board_id IS NOT NULL AND NULLIF(btrim(title),'') IS NOT NULL AND published_at IS NOT NULL AND (kind <> 'external' OR resource_id IS NOT NULL))),
@@ -95,6 +96,7 @@ CREATE TABLE posts (
 );
 CREATE INDEX ix_latest ON posts (published_at DESC, id DESC) WHERE publication_state = 'public';
 CREATE INDEX ix_board_latest ON posts (board_id, published_at DESC, id DESC) WHERE publication_state = 'public';
+CREATE INDEX ix_author_drafts ON posts (author_id, updated_at DESC, id DESC) WHERE publication_state IN ('draft','pending');
 
 -- ER-01 · 外链投稿编辑信息
 CREATE TABLE external_drafts (

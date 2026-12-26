@@ -18,6 +18,8 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
       MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?set MIGRATION_DATABASE_URL}
+      CSRF_SECRET: ${CSRF_SECRET:?set CSRF_SECRET}
+      FORWARDED_ALLOW_IPS: ${WEB_EDGE_IP:-172.31.250.2}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://localhost}
     depends_on:
       db:
@@ -37,9 +39,14 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    networks: [edge]
+    networks:
+      edge:
+        ipv4_address: ${WEB_EDGE_IP:-172.31.250.2}
 networks:
-  edge: {}
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-172.31.250.0/28}
   data:
     internal: true
 volumes:

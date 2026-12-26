@@ -37,9 +37,11 @@ def main():
     assert api["CSRF_SECRET"] == env["CSRF_SECRET"]
     proxy = services["web"]["networks"]["edge"]["ipv4_address"]
     assert api["FORWARDED_ALLOW_IPS"] == proxy
-    assert ipaddress.ip_address(proxy) in ipaddress.ip_network(
-        config["networks"]["edge"]["ipam"]["config"][0]["subnet"]
-    )
+    api_ip = services["api"]["networks"]["edge"]["ipv4_address"]
+    subnet = ipaddress.ip_network(config["networks"]["edge"]["ipam"]["config"][0]["subnet"])
+    assert api_ip != proxy
+    for address in (api_ip, proxy):
+        assert ipaddress.ip_address(address) in subnet
     assert not services["db"].get("ports") and not services["api"].get("ports")
     assert [str(p["published"]) for p in services["web"]["ports"]] == ["443"]
 

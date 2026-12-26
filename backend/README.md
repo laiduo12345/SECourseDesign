@@ -4,6 +4,8 @@
 
 [I1-01 · #62](https://github.com/laiduo12345/SECourseDesign/issues/62) 提供注册、登录、查询会话、退出和可复用的身份校验。HTTP 约定见[身份接口](../api/reference/01-identity.md)和 [OpenAPI](../api/openapi.yaml)。下列 PowerShell 命令从仓库根目录执行，使用 Python 3.13 和 PostgreSQL 18。
 
+数据库的 Alembic 基线、迁移连接/应用连接的环境变量和可重放 I1 样本见[数据库设计与复测](../db/README.md)。首次空库只需在仓库根目录执行 `python -m alembic -c backend/alembic.ini upgrade head`，再执行 `python -m backend.samples.i1`；不要用 `db/schema.sql` 绕过 Alembic 初始化新库。开发连接使用受限应用角色，迁移连接只在迁移命令中使用。
+
 ## 安装与单元测试
 
 ```powershell

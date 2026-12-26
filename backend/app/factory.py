@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy import create_engine
 
+from .community.publication import router as publication_router
 from .config import Settings
 from .drafts.routes import router as drafts_router
 from .errors import install_handlers
@@ -32,4 +33,5 @@ def create_app(settings: Settings) -> FastAPI:
     install_handlers(app)
     app.include_router(identity_router)
     app.include_router(drafts_router)
+    app.include_router(publication_router)
     return app

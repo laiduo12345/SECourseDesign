@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: devforum
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "devforum"]
+      interval: 3s
+      retries: 30
+  api:
+    build:
+      context: .
+      dockerfile: deploy/api.Dockerfile
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:?set MIGRATION_DATABASE_URL}
+      CSRF_SECRET: ${CSRF_SECRET:?set CSRF_SECRET}
+      FORWARDED_ALLOW_IPS: ${WEB_EDGE_IP:-10.239.83.2}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://localhost}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      edge:
+        ipv4_address: ${API_EDGE_IP:-10.239.83.3}
+      data: {}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,json; json.load(urllib.request.urlopen('http://localhost:8000/api/v1/session', timeout=3))"]
+      interval: 5s
+      retries: 20
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+    ports: ["443:443"]
+    volumes:
+      - ./deploy/tls:/etc/nginx/tls:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      edge:
+        ipv4_address: ${WEB_EDGE_IP:-10.239.83.2}
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-10.239.83.0/28}
+  data:
+    internal: true
+volumes:
+  pgdata: {}

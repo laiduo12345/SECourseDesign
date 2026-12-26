@@ -1,0 +1,12 @@
+**
+!backend/**
+!frontend/**
+!db/**
+!deploy/default.conf
+**/.env*
+**/*.pem
+**/*.key
+**/node_modules
+**/.venv
+**/__pycache__
+**/dist

@@ -6,6 +6,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.engine import RowMapping
 
 from ..errors import Rejected
+from ..tags import replace_tags
 from .models import Draft, DraftResult, DraftView
 
 _VIEW = """
@@ -121,28 +122,10 @@ def save(conn: Connection, member: int, draft_id: int | None, draft: Draft) -> D
             WHERE id = :id AND author_id = :member AND publication_state = 'draft'
         """
     row = conn.execute(text(query + " RETURNING id, draft_version, updated_at"), params).one()
+    if draft_id is not None or draft.tags:
+        replace_tags(conn, row.id, draft.tags or [])
     if draft_id is not None:
-        conn.execute(text("DELETE FROM post_tags WHERE post_id = :id"), params)
         conn.execute(text("DELETE FROM external_drafts WHERE post_id = :id"), params)
-    if draft.tags:
-        # Use the same order across authors. A new statement sees rows committed
-        # by a concurrent creator while INSERT ... ON CONFLICT was waiting.
-        tags = {"id": row.id, "names": draft.tags}
-        conn.execute(
-            text("""
-                INSERT INTO tags (name)
-                SELECT name FROM unnest(CAST(:names AS text[])) AS names(name)
-                ORDER BY name ON CONFLICT (name) DO NOTHING
-            """),
-            tags,
-        )
-        conn.execute(
-            text("""
-                INSERT INTO post_tags (post_id, tag_id)
-                SELECT :id, id FROM tags WHERE name = ANY(:names)
-            """),
-            tags,
-        )
     if draft.kind == "external":
         conn.execute(
             text("""

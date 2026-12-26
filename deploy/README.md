@@ -6,7 +6,7 @@ API 入口已接入。完整启动还需要 #63 的前端和 #64 的迁移入口
 
 用 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 生成独立的 CSRF_SECRET，至少 32 字符，同一环境重建时保持一致。不要把输出写入仓库或流水线日志。
 
-Nginx 覆盖 X-Forwarded-For。Uvicorn 只信任该代理在 edge 上的固定地址 WEB_EDGE_IP。若默认网段冲突，同时调整 EDGE_SUBNET 和 WEB_EDGE_IP，确保地址属于该网段且未占用。用两个不同源地址通过代理验证注册限流独立计数。
+Nginx 覆盖 X-Forwarded-For。Uvicorn 只信任该代理在 edge 上的固定地址 WEB_EDGE_IP。若默认网段冲突，同时调整 EDGE_SUBNET、WEB_EDGE_IP 和 API_EDGE_IP，确保两个服务地址不同、属于该网段且未占用。用两个不同源地址通过代理验证注册限流独立计数。
 
 安装 `backend/requirements-dev.txt` 后，可从根目录运行 `python -m deploy.check_compose`。它使用临时配置验证配置传递、真实 API 入口、匿名会话和代理识别，无需启动三服务。
 

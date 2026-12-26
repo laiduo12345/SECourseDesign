@@ -6,6 +6,8 @@
 
 数据库的 Alembic 基线、迁移连接/应用连接的环境变量和可重放 I1 样本见[数据库设计与复测](../db/README.md)。首次空库只需在仓库根目录执行 `python -m alembic -c backend/alembic.ini upgrade head`，再执行 `python -m backend.samples.i1`；不要用 `db/schema.sql` 绕过 Alembic 初始化新库。开发连接使用受限应用角色，迁移连接只在迁移命令中使用。
 
+外链查重（URL 规范化、主地址/别名查找、标题/摘要相似度及 #78 的 `DedupPolicy` 适配器）见 [DEDUP.md](DEDUP.md)。
+
 ## 安装与单元测试
 
 ```powershell

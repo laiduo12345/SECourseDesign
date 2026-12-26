@@ -201,8 +201,8 @@ def test_delete_with_discussion_and_old_receipts(author, db):
         }
 
 
-def test_external_identity_is_immutable(author, db):
-    post = create(author, dict(EXTERNAL, boardId="1")).split("/")[-1]
+def publish_external(author, db, content):
+    post = create(author, dict(content, boardId="1")).split("/")[-1]
     with db.begin():
         db.execute(text("INSERT INTO resources DEFAULT VALUES"))
         db.execute(
@@ -212,9 +212,73 @@ def test_external_identity_is_immutable(author, db):
         """)
         )
         publish(db, 1, int(post), "external", external=(1, 7))
+    return post
+
+
+@pytest.mark.parametrize("has_body", [False, True])
+@pytest.mark.parametrize("body", [{}, {"bodyMarkdown": ""}])
+def test_external_title_and_tags_only(author, db, has_body, body):
+    content = EXTERNAL.copy()
+    if not has_body:
+        del content["bodyMarkdown"]
+    post = publish_external(author, db, content)
+    url = f"/api/v1/posts/{post}"
+    before = snapshot(db)
+    headers = post_headers(author)
+    fields = {"title": "更正后的标题", "tags": ["new"]}
+    response = author.put(url, headers=headers, json={**fields, **body})
+    assert check_response(response, PATH, 200) == {"postId": post}
+    assert response.headers["X-Post-Version"] == "2"
+    after = snapshot(db)
+    assert after.title == fields["title"] and after.tags == fields["tags"]
+    assert after.body_markdown == before.body_markdown == content.get("bodyMarkdown")
+    assert (after.resource_id, after.public_revision) == (1, 7)
+    assert after.actions == before.actions and after.receipts == before.receipts + 1
+
+    # Both representations mean keep the current body, including on retry.
+    retry = author.put(url, headers=headers, json=fields)
+    assert retry.status_code == 200 and retry.headers["X-Post-Version"] == "2"
+    error(author.put(url, headers=headers, json=EDIT), 409, "IDEMPOTENCY_CONFLICT")
+    error(
+        author.put(url, headers=post_headers(author, "stale"), json=fields),
+        409,
+        "POST_VERSION_CONFLICT",
+    )
+    assert snapshot(db) == after
+
+
+@pytest.mark.parametrize("kind", ["article", "discussion", "question"])
+def test_internal_post_still_requires_body(author, db, kind):
+    path = create(author, dict(EDIT, kind=kind, boardId="1"))
+    published = author.post(path + "/publication", headers=write_headers(author, "pub"))
+    url = "/api/v1/posts/" + published.json()["postId"]
+    before = snapshot(db)
+    for body in (
+        {},
+        {"bodyMarkdown": ""},
+        {"bodyMarkdown": None},
+        {"bodyMarkdown": "  "},
+    ):
+        response = author.put(
+            url,
+            headers=post_headers(author),
+            json={"title": "修改", "tags": [], **body},
+        )
+        error(response, 422, "INVALID_INPUT")
+    assert snapshot(db) == before
+
+
+def test_external_identity_is_immutable(author, db):
+    post = publish_external(author, db, EXTERNAL)
     url = f"/api/v1/posts/{post}"
     h = post_headers(author)
     before = snapshot(db)
+    for invalid in (None, " \t", "bad\x00"):
+        error(
+            author.put(url, headers=h, json=dict(EDIT, bodyMarkdown=invalid)),
+            422,
+            "INVALID_INPUT",
+        )
     for field in (
         "originalUrl",
         "source",
@@ -229,6 +293,7 @@ def test_external_identity_is_immutable(author, db):
     assert snapshot(db) == before
     assert author.put(url, headers=h, json=dict(EDIT, tags=["one"])).status_code == 200
     after = snapshot(db)
+    assert after.body_markdown == EDIT["bodyMarkdown"]
     assert after.kind == "external" and (after.resource_id, after.public_revision) == (
         1,
         7,

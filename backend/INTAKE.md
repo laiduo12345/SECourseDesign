@@ -20,7 +20,9 @@
 
 ## #73 查重模块接入
 
-在应用工厂中传入实现 [DedupPolicy](app/intake/policy.py) 的适配器 `create_app(settings, intake_policy=policy)`。正式应用尚未注入时，对有效的新推荐返回 `503 DEDUP_UNAVAILABLE`，不创建地址、候选、原文或回执。已成功的推荐仍可重试和查询。固定样本只存在于 [tests/intake](tests/intake/conftest.py)。
+[正式入口](app/main.py) 通过 `create_app(settings, intake_policy=UrlDedupPolicy())` 启用[原文查重](DEDUP.md)。单独调用应用工厂而未传入 [DedupPolicy](app/intake/policy.py) 时，需要查重的新推荐返回 `503 DEDUP_UNAVAILABLE`，不创建地址、候选、原文或回执。已成功的推荐仍可重试和查询。
+
+成员推荐与种子行都要求带主机名的绝对 HTTP(S) 地址。去掉锚点与 `utm_*` 后，规范地址最多 2600 个 UTF-8 字节，为 PostgreSQL 默认 8 KiB 页的唯一索引预留开销。地址格式错误或超长时返回 `422 INVALID_INPUT`，不截断业务参数。成功输入保留原始地址。
 
 | 方法 | 约定 |
 | --- | --- |
@@ -56,4 +58,4 @@ with engine.begin() as db:
 
 按[后端测试说明](README.md)配置独立 PostgreSQL 18 测试库，执行 `python -m pytest -q backend/tests/intake`。并发用例让两名成员先同时查不到地址再竞争写入，断言一条地址、一份原文、一个公开帖、两份输入及回执、一条发帖流水。另测同键竞争、跨地址相似、等待期间退出、种子与成员竞争和审计失败回滚。
 
-现阶段固定 #73 的判断结果，审核变更由数据库样本模拟。待接入 #73 后复测真实规范化、别名及相似度阈值，结合 #79 验证实际批次与审核接口，结合 #68 检查最新、板块与详情页可见性。
+测试使用 #73 的实际规范化、查找和相似度判定。正式入口测试覆盖等价地址、重放和 4/5、4/6 两侧的结果。审核变更仍由数据库样本模拟，待结合 #79 验证实际批次与审核接口，结合 #68 检查最新、板块与详情页可见性。

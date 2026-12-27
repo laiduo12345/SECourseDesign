@@ -13,11 +13,23 @@ from ..errors import Rejected
 from .policy import DedupPolicy, Match
 from .records import Submission
 
+# Leave room for tuple overhead in the unique B-tree on 8 KiB PostgreSQL pages.
+MAX_NORMALIZED_URL_BYTES = 2600
+
 
 def lock_address(
     db: Connection, policy: DedupPolicy, raw: str
 ) -> tuple[int, int | None]:
-    url = policy.normalize(raw)
+    try:
+        url = policy.normalize(raw)
+    except ValueError as exc:
+        raise Rejected(422, "INVALID_INPUT", "请提供有效的 HTTP(S) 原文地址。") from exc
+    if len(url.encode("utf-8")) > MAX_NORMALIZED_URL_BYTES:
+        raise Rejected(
+            422,
+            "INVALID_INPUT",
+            f"规范化后的原文地址不能超过 {MAX_NORMALIZED_URL_BYTES} 个 UTF-8 字节。",
+        )
     address = policy.lookup(db, url)
     if address is None:
         db.execute(

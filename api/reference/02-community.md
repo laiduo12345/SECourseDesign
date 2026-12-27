@@ -575,7 +575,7 @@ UC-05。检查外链资格和草稿归属。规范地址或已确认别名命中
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `title` | string | 是 | 标题，最短长度 1 |
-| `originalUrl` | string (uri) | 是 | 原始文章链接，仅 HTTP(S) |
+| `originalUrl` | string (uri) | 是 | 绝对 HTTP(S) 原文地址，去掉锚点和 utm_* 参数后最多 2600 个 UTF-8 字节，格式错误或超长返回 422，仅 HTTP(S) |
 | `source` | string | 是 | 来源名称，最短长度 1 |
 | `boardId` | string | 是 | 板块编号，正整数的十进制字符串 |
 | `reason` | string | 是 | 须填写具体理由，最短长度 1 |

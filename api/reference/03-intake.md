@@ -764,7 +764,7 @@ Cookie: df_session=demo-session
 
 `POST /api/v1/seed-imports`　·　需要登录
 
-UC-10。限管理员，每行按批次和行号去重并保留遴选理由。
+UC-10。限管理员，每行按批次和行号去重并保留遴选理由。每行原文链接须为绝对 HTTP(S) 地址，规范化后最多 2600 个 UTF-8 字节。
 
 ### 请求参数
 
@@ -781,7 +781,7 @@ UC-10。限管理员，每行按批次和行号去重并保留遴选理由。
 | `reason` | string | 是 | 须填写具体理由，最短长度 1 |
 | `items` | object[] | 是 | 条目列表，最少元素 1 |
 | `items[].rowKey` | string | 是 | 批次内行标识，最短长度 1 |
-| `items[].originalUrl` | string (uri) | 是 | 原始文章链接，仅 HTTP(S) |
+| `items[].originalUrl` | string (uri) | 是 | 绝对 HTTP(S) 原文地址，去掉锚点和 utm_* 参数后最多 2600 个 UTF-8 字节，仅 HTTP(S) |
 | `items[].title` | string | 是 | 标题，最短长度 1 |
 | `items[].source` | string | 是 | 来源名称，最短长度 1 |
 | `items[].boardId` | string | 是 | 板块编号，正整数的十进制字符串 |

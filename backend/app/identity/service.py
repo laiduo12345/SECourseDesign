@@ -3,9 +3,12 @@ import secrets
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import Request, Response
-from sqlalchemy.engine import RowMapping
+from sqlalchemy.engine import Connection, RowMapping
 
+from ..community.shared import identifier, writer
+from ..drafts.repository import lock_member
 from ..errors import Rejected
+from ..receipts import Receipt
 from . import repository
 from .guards import (
     COOKIE,
@@ -14,11 +17,12 @@ from .guards import (
     cookie,
     csrf,
     expired,
+    forbidden,
     guest_csrf,
     require_public_write,
     require_write_member,
 )
-from .models import Credentials, Register, Session
+from .models import Credentials, Profile, ProfileInput, Register, Session
 
 _passwords = PasswordHasher(memory_cost=19456, time_cost=2, parallelism=1)
 _dummy_hash = _passwords.hash(secrets.token_urlsafe(32))
@@ -96,3 +100,41 @@ def logout(request: Request, response: Response) -> None:
         if not repository.revoke(conn, request.cookies[SESSION]):
             raise expired()
     response.delete_cookie(SESSION, **COOKIE)
+
+
+def _profile(conn: Connection, member: int) -> Profile:
+    row = repository.profile(conn, member)
+    if row is None:
+        raise Rejected(404, "NOT_FOUND", "成员不存在。")
+    fields = {
+        "nickname": (row["nickname"] or "").strip() or f"成员 {member}",
+        "avatarUrl": row["avatar_url"],
+        "bio": row["bio"],
+        "techStack": row["tech_stack"],
+    }
+    return Profile(
+        memberId=str(member), publicCount=row["public_count"],
+        profile=ProfileInput.model_construct(**fields),
+    )
+
+
+def public_profile(request: Request, member_id: str) -> Profile:
+    with request.app.state.engine.connect() as conn:
+        return _profile(conn, identifier(member_id))
+
+
+def edit_profile(request: Request, form: ProfileInput, key: str) -> Profile:
+    with request.app.state.engine.begin() as conn:
+        member = writer(conn, request, key)
+        lock_member(conn, member)
+        if require_write_member(conn, request) != member:
+            raise forbidden()
+        receipt = Receipt(member, "editProfile", str(member), key)
+        payload = form.model_dump(mode="json", exclude_none=True)
+        previous = receipt.replay(conn, payload)
+        if previous is not None:
+            return Profile.model_validate(previous)
+        repository.save_profile(conn, member, form)
+        result = _profile(conn, member)
+        receipt.record(conn, payload, result.model_dump(mode="json", exclude_none=True))
+        return result

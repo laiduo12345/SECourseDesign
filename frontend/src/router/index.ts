@@ -16,6 +16,7 @@ export const router = createRouter({
     { path: '/register', name: 'register', component: AuthView, props: { register: true } },
     { path: '/inbox', name: 'inbox', component: () => import('../views/InboxView.vue'), meta: { memberOnly: true } },
     { path: '/submit', name: 'submit', component: DraftView, meta: { memberOnly: true } },
+    { path: '/members/:memberId([1-9][0-9]*)', name: 'member', component: () => import('../views/MemberView.vue'), props: true },
     { path: '/:unknown(.*)*', redirect: '/' },
   ],
 })

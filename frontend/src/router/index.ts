@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import AuthView from '../views/AuthView.vue'
 import PostsView from '../views/PostsView.vue'
 import DraftView from '../views/DraftView.vue'
+import DraftsView from '../views/DraftsView.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -16,6 +17,8 @@ export const router = createRouter({
     { path: '/register', name: 'register', component: AuthView, props: { register: true } },
     { path: '/inbox', name: 'inbox', component: () => import('../views/InboxView.vue'), meta: { memberOnly: true } },
     { path: '/submit', name: 'submit', component: DraftView, meta: { memberOnly: true } },
+    { path: '/drafts', name: 'drafts', component: DraftsView, meta: { memberOnly: true } },
+    { path: '/drafts/:draftId([1-9][0-9]*)', name: 'draft', component: DraftView, props: true, meta: { memberOnly: true } },
     { path: '/:unknown(.*)*', redirect: '/' },
   ],
 })

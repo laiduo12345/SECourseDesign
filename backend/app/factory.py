@@ -12,6 +12,7 @@ from .drafts.routes import router as drafts_router
 from .errors import install_handlers
 from .identity.rate_limit import RateLimiter
 from .identity.routes import router as identity_router
+from .reading.routes import router as reading_router
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -40,4 +41,5 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(management_router)
     app.include_router(discussion_router)
     app.include_router(adoption_router)
+    app.include_router(reading_router)
     return app

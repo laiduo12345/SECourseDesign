@@ -21,3 +21,11 @@ npm run dev
 - 在 `src/router/index.ts` 挂载页面。首页允许游客访问，`/submit` 为登录后的投稿入口。当前入口支持新建文章草稿和基于版本的连续保存，完整编辑器可复用这一挂载点。
 - `useSession().memberId` 是字符串或 undefined。需要登录的页面设置 `meta.memberOnly`。公开帖子详情按 `/posts/:postId` 接入。
 - 通过 `apiRequest<Schema['Post']>('/posts/1')` 读取数据。传入 Discussion 的 request 使用同一个函数。仅要求幂等键的业务调用 `writeOptions`，同一意图重试保留键，变更内容或确认成功后换键。
+
+## 阅读页面与组件
+
+`/` 的查询参数与列表接口一致。最新、板块和问答共用 PostsView。筛选提交时更新地址，翻页只使用已提交的条件。进入详情时仅在内存记录返回位置、焦点和已加载页数，返回时重新读取对应页。变更可见性后，重新访问详情会先清空旧内容，再校验目标帖子。
+
+详情路由名为 `post`，参数为字符串 `postId`。在 PostDetailView 中，作者编辑插槽 `editor` 接收当前 `post` 和 `refresh`。讨论组件挂载在正文下方，问答帖包含独立答案与采纳区。编辑器预览和阅读页均可使用 `src/components/MarkdownBody.vue` 的 `source` 参数。原始 HTML 和图片不会执行或加载，链接限制为 HTTP(S)。
+
+在 Chromium 上通过 HTTPS 验证 1280 和 360 像素宽度。按板块、标签和关键词命中 25 条同刻发布的样本，连续加载两页无重复。键盘进入最后一条后返回，两档滚动位置分别恢复为 4047 和 5178 像素。将独立公开样本改为隐藏后刷新，页面显示不可用且旧正文已清空。截图见 [I1 验收目录](../docs/testing/i1/)。

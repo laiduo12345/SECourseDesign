@@ -1,0 +1,88 @@
+// @vitest-environment jsdom
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { afterEach, expect, it, vi } from 'vitest'
+import PostsView from './views/PostsView.vue'
+import PostDetailView from './views/PostDetailView.vue'
+import MarkdownBody from './components/MarkdownBody.vue'
+import { position } from './posts'
+
+const item = (id:string) => ({id,kind:'article',title:'标题'+id,tags:[],boardId:'1',publishedAt:'2026-01-01T00:00:00Z'})
+const response = (body:unknown, status = 200) => ({ok:status===200,status,json:async()=>body})
+const page = (id:string, nextCursor?:string) => response({items:[item(id)],nextCursor})
+function deferred() {
+  let resolve!: (data: unknown) => void
+  const promise = new Promise(r => { resolve = r })
+  return {promise,resolve}
+}
+
+async function setup(request: ReturnType<typeof vi.fn>, path='/') {
+  vi.stubGlobal('fetch',(url:string) => url.endsWith('/catalog') ? Promise.resolve(response({boards:[],tags:[],sources:[]})) : request(url))
+  const router = createRouter({ history:createMemoryHistory(),routes:[
+    {path:'/',name:'home',component:PostsView},
+    {path:'/posts/:postId',name:'post',component:PostDetailView},
+  ]})
+  await router.push(path)
+  const wrapper = mount(RouterView,{global:{plugins:[createPinia(),router],stubs:{Discussion:true}}})
+  await flushPromises()
+  return {wrapper,router}
+}
+afterEach(() => {vi.unstubAllGlobals();position.url=''})
+
+it('submits a cursor once and discards its result after a search', async () => {
+  const slow = deferred()
+  const request = vi.fn().mockResolvedValueOnce(page('1','A')).mockReturnValueOnce(slow.promise).mockResolvedValueOnce(page('3'))
+  const {wrapper} = await setup(request)
+  const more = wrapper.get('.message button')
+  await Promise.all([more.trigger('click'),more.trigger('click')])
+  expect(request.mock.calls.filter(([path])=>path.includes('cursor=A'))).toHaveLength(1)
+  await wrapper.get('input[type=search]').setValue('new')
+  await wrapper.get('form.search').trigger('submit')
+  await flushPromises()
+  expect(request.mock.lastCall?.[0]).toContain('q=new')
+  expect(request.mock.lastCall?.[0]).not.toContain('cursor')
+  slow.resolve(page('2'))
+  await flushPromises()
+  expect(wrapper.findAll('li h2').map(x=>x.text())).toEqual(['标题3'])
+  wrapper.unmount()
+})
+
+it('uses a changed filter from the first page, retries an error and shows empty results',async()=>{
+  const request=vi.fn().mockResolvedValueOnce(page('1','A')).mockRejectedValueOnce(new Error()).mockResolvedValueOnce(response({items:[]}))
+  const {wrapper}=await setup(request)
+  await wrapper.get('input[type=search]').setValue('postgres')
+  expect(wrapper.get('.message').text()).not.toContain('下一页')
+  await wrapper.get('.message button').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('重试')
+  await wrapper.get('[role=alert] button').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('.message').text()).toContain('没有找到')
+  expect(request.mock.calls.every(([url])=>!url.includes('cursor='))).toBe(true)
+  wrapper.unmount()
+})
+
+it('rechecks the new post on a reused route and clears the old content before a 404',async()=>{
+  const slow=deferred()
+  const request=vi.fn().mockResolvedValueOnce(response({summary:item('1'),version:1,bodyMarkdown:'正文'})).mockReturnValueOnce(slow.promise)
+  const {wrapper,router}=await setup(request,'/posts/1')
+  expect(wrapper.text()).toContain('标题1')
+  await router.push('/posts/2')
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('正文')
+  expect(request).toHaveBeenLastCalledWith('/api/v1/posts/2')
+  slow.resolve(response({message:'gone'},404))
+  await flushPromises()
+  expect(wrapper.get('[role=alert]').text()).toContain('不可用')
+  expect(wrapper.text()).not.toContain('标题1')
+  wrapper.unmount()
+})
+
+it('renders code but excludes raw HTML, images and unsafe link protocols',()=>{
+  const wrapper=mount(MarkdownBody,{props:{source:'<script>alert(1)</script>\n\n<img src=x> [bad](javascript:alert(1)) [good](https://example.org)\n\n```js\nx < y\n```'}})
+  expect(wrapper.find('script,img').exists()).toBe(false)
+  expect(wrapper.findAll('a')).toHaveLength(1)
+  expect(wrapper.get('a').attributes('href')).toBe('https://example.org')
+  expect(wrapper.get('pre code').text()).toContain('x < y')
+})

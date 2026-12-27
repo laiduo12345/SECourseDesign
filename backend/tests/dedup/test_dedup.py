@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from sqlalchemy import create_engine, text
 
 from backend.app.dedup import (
@@ -51,6 +52,31 @@ def test_normalization_examples_idempotence_and_distinctions():
     )
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "ftp://EXAMPLE.org/A",
+        "https:///example.org/Article",
+        "https://:443/A",
+        "https://example.org:abc/A",
+        "https://example.org:/A",
+        "https://example.org:0/A",
+        "https://[::1]:65536/A",
+        "https://example.org/a b",
+        "https://example.org/a\nb",
+        "https://example.org\\A",
+    ],
+)
+def test_reject_invalid_http_address(raw):
+    with pytest.raises(ValueError):
+        normalize_url(raw)
+
+
+def test_ipv6_address_preserves_port_and_encoded_query():
+    raw = "HTTPS://[2001:DB8::1]:65535/A?x=Ab%2FC&utm_source=r#f"
+    assert normalize_url(raw) == "https://[2001:db8::1]:65535/A?x=Ab%2FC"
+
+
 def test_similarity_acceptance_examples_and_short_text_rules():
     threshold = compare_articles("ABCDE", None, "ABCDEF", None)
     assert threshold == Similarity(4, 5)
@@ -92,13 +118,17 @@ def test_lookup_main_and_alias_returns_the_address_row(database_url):
             alias = lookup_address(db, EXTERNAL_ALIAS_URL)
             assert primary is not None
             assert alias is not None and alias != primary
-            resource_ids = db.execute(
-                text(
-                    "SELECT DISTINCT resource_id FROM resource_addresses "
-                    "WHERE id IN (:primary, :alias)"
-                ),
-                {"primary": primary, "alias": alias},
-            ).scalars().all()
+            resource_ids = (
+                db.execute(
+                    text(
+                        "SELECT DISTINCT resource_id FROM resource_addresses "
+                        "WHERE id IN (:primary, :alias)"
+                    ),
+                    {"primary": primary, "alias": alias},
+                )
+                .scalars()
+                .all()
+            )
             assert resource_ids == [manifest["resource_id"]]
             assert lookup_address(db, "https://example.org/seed/unknown") is None
 

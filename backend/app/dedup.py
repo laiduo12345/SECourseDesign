@@ -49,9 +49,17 @@ def normalize_url(raw_url: str) -> str:
     """Return the offline canonical URL; the input is never modified."""
     if not isinstance(raw_url, str):
         raise TypeError("raw_url must be a string")
-    parts = urlsplit(raw_url.strip())
-    if not parts.scheme or not parts.netloc:
-        raise ValueError("raw_url must be an absolute URL with a scheme and host")
+    # urlsplit silently strips some controls. Validate the original spelling first.
+    if "\\" in raw_url or any(
+        c.isspace() or ord(c) < 32 or ord(c) == 127 for c in raw_url
+    ):
+        raise ValueError("invalid character in URL")
+    parts = urlsplit(raw_url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("expected an absolute HTTP(S) URL with a host")
+    # Reading .port also checks for non-numeric and out-of-range values.
+    if parts.port == 0 or parts.netloc.endswith(":"):
+        raise ValueError("expected a port between 1 and 65535")
 
     kept_query = []
     for segment in parts.query.split("&") if parts.query else []:
@@ -214,8 +222,8 @@ class UrlDedupPolicy:
 DedupPolicy = UrlDedupPolicy
 
 __all__ = [
-    "DedupPolicy",
     "MATCH_THRESHOLD",
+    "DedupPolicy",
     "Match",
     "Similarity",
     "UrlDedupPolicy",

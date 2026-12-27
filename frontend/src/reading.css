@@ -1,0 +1,63 @@
+.feed, .detail { padding: 38px 0 68px }
+.heading, .filter-title, .search, .meta, .tags { display: flex; align-items: center; gap: 12px }
+.heading, .filter-title { justify-content: space-between }
+.heading { margin-bottom: 24px }
+.heading h1 { font-size: 32px; letter-spacing: -.04em }
+.search { width: min(53%, 510px); background: white; border: 1px solid #cfd6e3; border-radius: 11px; padding: 4px 4px 4px 16px; color: var(--muted) }
+.search input { flex: 1; border: none; padding: 4px 0; color: var(--ink) }
+.feed-grid { display: grid; grid-template-columns: minmax(0,1fr) 268px; gap: 24px; align-items: start }
+.stream, .filters { min-width: 0 }
+.tabs { padding: 0 28px; gap: 30px; border-bottom: 1px solid var(--line) }
+.tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 17px 3px 14px; font-size: 16px; color: var(--muted); font-weight: 600 }
+.tabs button[aria-pressed=true] { color: var(--blue); border-color: var(--blue) }
+.results { list-style: none; margin: 0; padding: 0 }
+.results li { padding: 24px 28px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.results h2 { margin: 9px 0 4px; font-size: 20px; line-height: 1.5 }
+.results h2 a { color: var(--ink) }
+.results h2 a:hover { color: var(--blue) }
+.meta { flex-wrap: wrap; color: var(--muted); font-size: 13px; gap: 5px 13px }
+.meta time { margin-left: auto }
+.kind { color: #2157cc; background: #edf3ff; padding: 2px 9px; border-radius: 6px; font-weight: 600 }
+.kind.question { background: #e1f6ef; color: #0a715f }
+.kind.external { background: #f2edff; color: #6e46bf }
+.kind.discussion { background: #fff3dd; color: #995400 }
+.excerpt { color: #586681; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px }
+.tags { flex-wrap: wrap; gap: 7px; margin-top: 12px }
+.tags button, .tags span { background: #f1f4f9; color: #50617e; border: 0; border-radius: 6px; padding: 3px 9px; font-size: 13px; max-width: 100%; overflow-wrap: anywhere }
+.tags button:hover { color: var(--blue); background: #e9efff }
+.filters { padding: 20px 22px }
+.filter-title { margin-bottom: 18px }
+.filter-title h2 { font-size: 17px }
+.filters form, .filters label { display: grid; gap: 14px; min-width: 0 }
+.filters label { gap: 5px; font-size: 14px; color: #4b5971 }
+.filters select, .filters input { width: 100%; color: var(--ink) }
+.expand { text-align: left; font-size: 14px }
+.message { text-align: center; color: var(--muted); padding: 28px 16px }
+.detail { max-width: 860px; margin: auto; overflow-wrap: anywhere }
+.back { margin-bottom: 14px; color: var(--blue) }
+.panel.article, .panel.discussion { padding: clamp(20px,4vw,40px) }
+.article h1 { font-size: clamp(23px,4vw,32px); line-height: 1.4; margin: 18px 0 }
+.source { margin: 22px 0; background: #f2f6fc; padding: 18px; border-radius: 12px; display: grid; gap: 6px }
+.panel.discussion { display: block; margin-top: 22px }
+.discussion h3 { margin: 12px 0 }
+.discussion textarea { min-height: 100px }
+.discussion form { margin-bottom: 20px }
+@media(max-width: 800px) {
+  .feed-grid { display: flex; flex-direction: column; gap: 16px }
+  .filters, .stream { width: 100% }
+  .filters { order: -1; padding: 16px }
+  .filters form { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px }
+  .filters .primary { grid-column: 2; grid-row: 3 }
+  .filter-title { margin-bottom: 8px }
+  .feed, .detail { padding-top: 22px }
+  .heading { flex-direction: column; align-items: start; margin-bottom: 15px }
+  .heading h1 { font-size: 26px }
+  .search { width: 100% }
+  .tabs { padding: 0 18px }
+  .results li { padding: 18px }
+  .results h2 { font-size: 18px }
+  .meta { font-size: 12px; gap: 4px 9px }
+  .meta time { margin: 0; font-size: 11px }
+  .filters label { font-size: 13px }
+  .filters select { padding: 7px 9px }
+}

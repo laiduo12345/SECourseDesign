@@ -1,18 +1,38 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { apiRequest, explain, writeOptions, type Schema } from '../api/client'
-const title = ref('')
-const body = ref('')
+import DraftEditor from '../components/DraftEditor.vue'
+
+const boards = ref<Schema['Catalog']['boards']>([])
+const catalogError = ref('')
 const busy = ref(false)
 const error = ref('')
 const saved = ref<Schema['DraftResult']>()
+const checked = ref(false)
 let pending = { payload: '', key: '' }
-async function save() {
+
+async function loadBoards() {
+  catalogError.value = ''
+  try {
+    boards.value = (await apiRequest<Schema['Catalog']>('/catalog')).boards
+  } catch (e) {
+    catalogError.value = explain(e)
+  }
+}
+
+onMounted(loadBoards)
+
+function checkSubmission() {
+  error.value = ''
+  checked.value = true
+}
+
+async function save(data: Schema['Draft']) {
   if (busy.value) return
+  checked.value = false
   error.value = ''
   busy.value = true
   try {
-    const data: Schema['Draft'] = { kind: 'article', title: title.value.trim(), bodyMarkdown: body.value || undefined }
     const payload = JSON.stringify(data)
     if (pending.payload !== payload) pending = {payload, key: crypto.randomUUID()}
     const current = saved.value
@@ -30,13 +50,15 @@ async function save() {
 <template>
   <main class="panel composer">
     <RouterLink to="/">← 返回讨论</RouterLink>
-    <h1>撰写文章</h1>
-    <form @submit.prevent="save">
-      <label>标题<input v-model="title" required :disabled="busy" /></label>
-      <label>正文<textarea v-model="body" rows="10" :disabled="busy" placeholder="用 Markdown 记录思路和代码"></textarea></label>
-      <p class="error" role="alert" v-if="error">{{ error }}</p>
-      <p role="status" class="muted" v-else-if="saved">已保存到私有草稿 #{{ saved.draftId }} · 版本 {{ saved.version }}</p>
-      <button class="primary" :disabled="busy || !title.trim()">保存草稿</button>
-    </form>
+    <h1>投稿</h1>
+    <p v-if="catalogError" role="alert" class="error">
+      板块加载失败。{{ catalogError }}
+      <button type="button" @click="loadBoards">重试</button>
+    </p>
+    <DraftEditor :boards="boards" :busy="busy" @input="checked = false" @change="checked = false"
+      @save="save" @submit="checkSubmission" />
+    <p v-if="error" role="alert" class="error">{{ error }}</p>
+    <p v-else-if="checked" role="status">发布条件检查通过。可将当前内容保存为私有草稿。</p>
+    <p v-else-if="saved" role="status" class="muted">已保存到私有草稿 #{{ saved.draftId }} · 版本 {{ saved.version }}</p>
   </main>
 </template>

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import Connection, text
 
+from ..delivery import deliver
 from ..errors import Rejected
 from ..http import csrf_header, errors, session_cookie
 from ..identity.models import Identifier, NonEmpty
@@ -184,6 +185,11 @@ def contribute(db, member, post_id, key, data, *, request=None):
 
     result = {"seq": seq}
     if comment:
+        recipient = post.author_id if not parent else db.scalar(
+            text("SELECT author_id FROM comments WHERE id=:id"), {"id": parent}
+        )
+        if recipient != member:
+            deliver(db, "reply", seq, f"post/{post_id}", [recipient])
         result["mentionIds"] = list(dict.fromkeys(data.mentionIds))
     record_action(
         db, receipt, payload, result, "comment" if comment else "answer", data.body

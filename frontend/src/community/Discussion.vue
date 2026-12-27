@@ -7,10 +7,12 @@ type Page<T> = {items: T[], nextCursor?: string}
 const props = defineProps<{
   postId: string
   question: boolean
+  canReport?: boolean
   canWrite: boolean
   isAuthor: boolean
   request: <T>(path: string, options?: RequestInit) => Promise<T>
 }>()
+const emit = defineEmits<{ report: [commentId: string] }>()
 const comments = ref<Comment[]>([])
 const answers = ref<Answer[]>([])
 const parent = ref<string>()
@@ -147,6 +149,7 @@ async function submit(kind: 'comments' | 'answers' | 'adoption', answerNo?: numb
       <strong>成员 {{ item.authorId }} · #{{ item.commentId }}</strong>
       <p>{{ item.body }}</p>
       <button v-if="canWrite" :disabled="busy" @click="parent = item.commentId">回复</button>
+      <button v-if="canReport" class="plain" @click="emit('report',item.commentId)">举报回复</button>
     </article>
     <form v-if="canWrite" @submit.prevent="submit('comments')">
       <button v-if="parent" type="button" :disabled="busy" @click="parent = undefined">取消回复 #{{ parent }}</button>

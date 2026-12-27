@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from sqlalchemy import Connection, text
 
+from ..delivery import deliver
 from ..errors import Rejected
 from ..http import csrf_header, errors, session_cookie
 from ..identity.models import Identifier
@@ -78,12 +79,7 @@ def adopt(
             VALUES (:q,:n) RETURNING id"""),
             {"q": question, "n": number},
         )
-        # I2 can resolve the immutable answer author via (question_id, answer_no).
-        db.execute(
-            text("""INSERT INTO notification_events(event_key,kind,object_key)
-            VALUES (:event,'adoption',:ref)"""),
-            {"event": f"adoption/{selected}", "ref": str(selected)},
-        )
+        deliver(db, "adoption", selected, selected, [answer.author_id])
     else:
         selected = current.id
     db.execute(

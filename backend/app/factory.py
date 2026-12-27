@@ -10,6 +10,8 @@ from .community.publication import router as publication_router
 from .config import Settings
 from .drafts.routes import router as drafts_router
 from .errors import install_handlers
+from .governance import router as governance_router
+from .inbox import router as inbox_router
 from .identity.rate_limit import RateLimiter
 from .identity.routes import router as identity_router
 from .reading.routes import router as reading_router
@@ -39,6 +41,8 @@ def create_app(settings: Settings, *, intake_policy: DedupPolicy | None = None) 
     app.state.intake_policy = intake_policy
     install_handlers(app)
     app.include_router(identity_router)
+    app.include_router(governance_router)
+    app.include_router(inbox_router)
     app.include_router(drafts_router)
     app.include_router(publication_router)
     app.include_router(management_router)

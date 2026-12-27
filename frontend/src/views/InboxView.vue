@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { apiRequest, explain, type Schema } from '../api/client'
 import { useSession } from '../session'
@@ -21,12 +21,16 @@ const busy = ref(false)
 const states = {accepted:'已受理',verifying:'核实中',escalated:'已上报',closed:'已结案'}
 let timer: ReturnType<typeof setInterval>
 let generation = 0
+let refreshing = false
+let lookupGeneration = 0
+let queueGeneration = 0
 const page = ref('')
 let last = '', key = ''
 
 async function refresh(cursor = page.value) {
   page.value = cursor
   const current = ++generation
+  refreshing = true
   try {
     const value = await apiRequest<Schema['Inbox']>('/inbox?archived=' + archived.value +
       (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''))
@@ -35,20 +39,35 @@ async function refresh(cursor = page.value) {
       offline.value = false
     }
   } catch { if (generation === current) offline.value = true }
+  finally { if (generation === current) refreshing = false }
+}
+function toggleArchive() {
+  archived.value = !archived.value
+  inbox.value = undefined
+  void refresh('')
 }
 async function loadQueue(cursor = '') {
+  const current = ++queueGeneration
   queue.value = undefined
   try {
-    queue.value = await apiRequest<Schema['ReportsPage']>('/reports' +
+    const value = await apiRequest<Schema['ReportsPage']>('/reports' +
       (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''))
-  } catch (e) { error.value = explain(e) }
+    if (current === queueGeneration) queue.value = value
+  } catch (e) { if (current === queueGeneration) error.value = explain(e) }
 }
+watch(number, () => {
+  ++lookupGeneration
+  result.value = undefined
+}, {flush:'sync'})
 async function lookup() {
+  const current = ++lookupGeneration
   result.value = undefined
   error.value = ''
   if (!/^[1-9]\d*$/.test(number.value)) return
-  try { result.value = await apiRequest<Schema['ReportResult']>('/reports/' + number.value) }
-  catch (e) { error.value = explain(e) }
+  try {
+    const value = await apiRequest<Schema['ReportResult']>('/reports/' + number.value)
+    if (current === lookupGeneration) result.value = value
+  } catch (e) { if (current === lookupGeneration) error.value = explain(e) }
 }
 async function write(path: string, data: object) {
   if (busy.value) return
@@ -81,7 +100,11 @@ onMounted(() => {
   void refresh()
   if (session.staff) void loadQueue()
   if (number.value) void lookup()
-  timer = setInterval(() => { if (!document.hidden) void refresh() }, 4000)
+  // A slow poll must be allowed to finish. Explicit navigation and writes
+  // still supersede older requests via the generation check in refresh().
+  timer = setInterval(() => {
+    if (!document.hidden && !refreshing) void refresh()
+  }, 4000)
 })
 onUnmounted(() => clearInterval(timer))
 </script>
@@ -92,7 +115,7 @@ onUnmounted(() => clearInterval(timer))
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <section class="panel">
       <h2>收件箱 · {{ inbox?.unread ?? '…' }} 未读</h2>
-      <button @click="archived = !archived; refresh('')">{{ archived ? '返回收件箱' : '查看归档' }}</button>
+      <button @click="toggleArchive">{{ archived ? '返回收件箱' : '查看归档' }}</button>
       <button :disabled="busy" @click="write('/inbox/actions',{action:'read_all'})">全部已读</button>
       <p v-if="offline" role="alert">同步失败，正在重试。</p>
       <p v-else-if="inbox && !inbox.items.length">暂无消息</p>

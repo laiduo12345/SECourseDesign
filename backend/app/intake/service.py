@@ -50,8 +50,8 @@ def _check_draft(
 def _seed_submission(
     db: Connection, seed_id: int, key: str, item: SeedItem
 ) -> Submission:
-    # Reserve the operator FK before taking address locks. A concurrent member
-    # submission by this same admin locks members FOR UPDATE before the address.
+    # Reserve the operator FK before taking address locks, in the same order
+    # as member submissions by this admin.
     batch = db.execute(
         text("""
             SELECT s.operator_id, s.reason FROM seed_imports s

@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from time import monotonic
 from uuid import uuid4
 
@@ -234,3 +235,110 @@ def test_replayed_event_does_not_reset_read_state(actors, db):
     final = get(owner, "/inbox")
     assert final["unread"] == 0
     assert final["items"] == [dict(first["items"][0], read=True)]
+
+
+def test_external_post_uses_only_the_reported_public_revision(actors, db):
+    owner, reader, mod, _ = actors
+    with db.begin():
+        db.execute(text("""
+            INSERT INTO sources(feed_url,name,protocol,domain,interval_minutes)
+            VALUES ('internal','周刊','atom','example.org',5);
+            INSERT INTO resources(source_id) VALUES (1);
+            INSERT INTO resource_versions(resource_id,revision,fingerprint,title,summary)
+            VALUES (1,1,'a','原文','公开摘要'), (1,2,'b','原文','待审摘要');
+            INSERT INTO resource_addresses(normalized_url,resource_id,address_role)
+            VALUES ('https://example.org/a',1,'primary');
+            INSERT INTO posts(board_id,kind,title,body_markdown,publication_state,
+                              published_at,resource_id,public_revision)
+            VALUES (1,'external','外链','草稿笔记','public',now(),1,1);
+        """))
+    assert get(reader, "/posts/1")["bodyMarkdown"] == "公开摘要"
+    url = "/posts/1/comments"
+    body = dict(body="站内评论")
+    comment = send(reader, url, body, "comment", 201)
+    assert send(reader, url, body, "comment", 201) == comment
+    assert get(reader, url)["items"] == [comment]
+    with db.begin():
+        assert db.scalar(text("SELECT count(*) FROM notification_events")) == 0
+    send(owner, url, dict(body="追问", parentId=comment["commentId"]), code=201)
+    assert get(reader, "/inbox")["items"][0]["kind"] == "reply"
+    send(reader, "/reports", dict(postId="1", category="其他", description="内容"), code=201)
+    with db.begin():
+        db.execute(text("UPDATE posts SET public_revision=2 WHERE id=1"))
+    assert get(mod, "/reports")["items"][0]["evidence"] == "外链\n公开摘要"
+
+
+def test_reciprocal_comments_commit_with_notifications(actors, monkeypatch):
+    from backend.app.community import discussion
+
+    owner, reader, _, _ = actors
+    first, second = question(owner), question(reader)
+    ready = Barrier(2, timeout=10)
+    lock = discussion.lock_post
+
+    def synchronized_lock(*args, **kwargs):
+        row = lock(*args, **kwargs)
+        ready.wait()  # Both writers hold their own member and a different post.
+        return row
+
+    monkeypatch.setattr(discussion, "lock_post", synchronized_lock)
+    with ThreadPoolExecutor(2) as pool:
+        jobs = [
+            pool.submit(send, client, f"/posts/{pid}/comments", dict(body="回复"), code=201)
+            for client, pid in ((owner, second), (reader, first))
+        ]
+        replies = [job.result(timeout=15) for job in jobs]
+    for recipient, reply in zip((reader, owner), replies):
+        inbox = get(recipient, "/inbox")
+        assert inbox["unread"] == 1
+        assert inbox["items"][0]["eventKey"] == "reply/" + reply["commentId"]
+
+
+@pytest.mark.parametrize("comment", [True, False])
+def test_independent_reports_share_one_hide_until_restored(actors, db, comment):
+    owner, reader, mod, other = actors
+    pid = question(owner)
+    url = f"/posts/{pid}/comments"
+    if comment:
+        cid = send(owner, url, dict(body="广告"), code=201)["commentId"]
+        target, action = dict(commentId=cid), "hide_comment"
+    else:
+        target, action = dict(postId=pid), "hide_post"
+    decisions = []
+    reporters = (reader, other)
+    data = dict(target, category="广告", description="推广")
+    cases = []
+    for reporter in reporters:
+        case = send(reporter, "/reports", data, "file", 201)
+        assert send(reporter, "/reports", data, "file", 201) == case
+        cases.append("/reports/" + case["reportId"])
+        inbox = get(reporter, "/inbox")
+        assert inbox["unread"] == len(inbox["items"]) == 1
+        assert inbox["items"][0]["eventKey"] == "accepted/" + case["reportId"]
+        assert "已受理" in inbox["items"][0]["message"]
+    body = dict(action=action, reason="确认推广")
+    for case, reporter in zip(cases, reporters):
+        path = case + "/closure"
+        decision = send(mod, path, body, "close")
+        assert send(mod, path, body, "close") == decision
+        decisions.append(decision["decisionId"])
+        assert get(reporter, case)["status"] == "closed"
+        assert [i["kind"] for i in get(reporter, "/inbox")["items"]] == [
+            "closed", "accepted"
+        ]
+    assert get(owner, "/inbox")["unread"] == 2
+    with db.begin():
+        assert db.scalar(text("SELECT post_version FROM posts")) == (1 if comment else 2)
+        audit = db.scalar(text("SELECT after_data FROM audit_logs ORDER BY id DESC LIMIT 1"))
+        assert audit["effectiveDecisionId"] == decisions[0]
+    direct = "/moderation-decisions"
+    send(mod, direct, dict(target, **body), code=409)
+    # Either decision in this hide period is valid, but neither survives a restore.
+    paths = [f"{direct}/{d}/restoration" for d in decisions]
+    send(mod, paths[0 if comment else 1], dict(reason="复核"))
+    assert get(reader, f"/posts/{pid}")["summary"]["id"] == pid
+    if comment:
+        assert get(reader, url)["items"][0]["commentId"] == cid
+    send(mod, direct, dict(target, **body))
+    for path in paths:
+        send(mod, path, dict(reason="旧决定"), code=409)

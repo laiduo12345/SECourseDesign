@@ -62,7 +62,12 @@ def page(
 
 
 def lock_member(conn: Connection, member: int) -> None:
-    conn.execute(text("SELECT id FROM members WHERE id = :member FOR UPDATE"), {"member": member})
+    # Serialize writes by this member without blocking the KEY SHARE lock that
+    # a concurrent delivery needs for its inbox_items.member_id foreign key.
+    conn.execute(
+        text("SELECT id FROM members WHERE id = :member FOR NO KEY UPDATE"),
+        {"member": member},
+    )
 
 
 def lock_owned(conn: Connection, member: int, draft_id: int) -> RowMapping | None:

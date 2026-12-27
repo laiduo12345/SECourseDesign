@@ -64,7 +64,9 @@ def inbox(
         items = []
         for row in rows[:limit]:
             msg = MESSAGES.get(row.kind, "你有新的社区消息。")
-            if row.kind == "closed":
+            if row.kind == "accepted":
+                msg = f"案件 #{row.objectKey.split('/')[-1]} 已受理。"
+            elif row.kind == "closed":
                 msg = f"案件 #{row.objectKey.split('/')[-1]} 已结案：" + {
                     "dismiss": "举报不成立",
                     "hide_comment": "回复已隐藏",

@@ -188,7 +188,8 @@ def contribute(db, member, post_id, key, data, *, request=None):
         recipient = post.author_id if not parent else db.scalar(
             text("SELECT author_id FROM comments WHERE id=:id"), {"id": parent}
         )
-        if recipient != member:
+        # Automatically imported external posts may have no local author.
+        if recipient is not None and recipient != member:
             deliver(db, "reply", seq, f"post/{post_id}", [recipient])
         result["mentionIds"] = list(dict.fromkeys(data.mentionIds))
     record_action(

@@ -146,6 +146,22 @@ def locked(db, p, c):
     return post, comment
 
 
+def evidence_snapshot(db, post, comment):
+    if comment:
+        return comment.body[:500]
+    # The post lock pins the published revision. The external draft may still
+    # contain the submitter's private notes, even after the link is public.
+    if post.kind == "external":
+        body = db.scalar(
+            text("""SELECT summary FROM resource_versions
+                    WHERE resource_id=:resource AND revision=:revision"""),
+            dict(resource=post.resource_id, revision=post.public_revision),
+        )
+    else:
+        body = post.body_markdown
+    return (post.title + "\n" + (body or ""))[:500]
+
+
 @router.post("/reports", operation_id="report", status_code=201, **WRITE)
 def report(request: Request, key: Key, data: PostReport | CommentReport):
     payload = data.model_dump()
@@ -159,7 +175,7 @@ def report(request: Request, key: Key, data: PostReport | CommentReport):
         recheck_writer(db, m, request)
         if post.publication_state != "public" or (comment and comment.hidden):
             raise missing()
-        evidence = comment.body if c else post.title + "\n" + (post.body_markdown or "")
+        evidence = evidence_snapshot(db, post, comment)
         rid = db.scalar(
             text("""INSERT INTO reports(reporter_id,post_id,comment_id,category,description,evidence)
             VALUES (:m,:p,:c,:cat,:note,:e) RETURNING id"""),
@@ -169,9 +185,10 @@ def report(request: Request, key: Key, data: PostReport | CommentReport):
                 c=c,
                 cat=data.category,
                 note=data.description,
-                e=evidence[:500],
+                e=evidence,
             ),
         )
+        deliver(db, "accepted", rid, f"report/{rid}", [m])
         result = dict(reportId=str(rid), status="accepted")
         receipt.record(db, payload, result)
         return result
@@ -281,6 +298,19 @@ def reports(
         return result
 
 
+def active_hide(db, p, c):
+    # Multiple reports may have been upheld during one continuous hide.
+    # The first hide after the last restoration is the effective decision.
+    return db.scalar(
+        text("""SELECT min(id) FROM moderation_decisions
+                WHERE (post_id=:p OR comment_id=:c)
+                  AND action IN ('hide_post','hide_comment')
+                  AND id > (SELECT coalesce(max(id),0) FROM moderation_decisions
+                            WHERE (post_id=:p OR comment_id=:c) AND action='restore')"""),
+        dict(p=p, c=c),
+    )
+
+
 def decide(request, key, data, op, ref=None):
     payload = data.model_dump()
     with request.app.state.engine.begin() as db:
@@ -319,20 +349,23 @@ def decide(request, key, data, op, ref=None):
         before = (
             ("hidden" if comment.hidden else "public") if c else post.publication_state
         )
+        effective = None
         if prior:
-            latest = db.scalar(
-                text("""SELECT max(id) FROM moderation_decisions
-                WHERE (post_id=:p OR comment_id=:c) AND action IN ('hide_post','hide_comment','restore')"""),
-                dict(p=p, c=c),
-            )
-            if latest != ref or before != "hidden":
+            effective = active_hide(db, p, c)
+            if before != "hidden" or effective is None or ref < effective:
+                raise conflict()
+        elif report and action != "dismiss" and before == "hidden":
+            # Close this separate case without applying a second visibility
+            # change or invalidating the decision that actually hid the target.
+            effective = active_hide(db, p, c)
+            if effective is None:
                 raise conflict()
         elif action != "dismiss" and (
             before != "public" or post.publication_state != "public"
         ):
             raise conflict()
         after = before
-        if action != "dismiss":
+        if prior or (action != "dismiss" and effective is None):
             after = "public" if prior else "hidden"
             if c:
                 db.execute(
@@ -364,7 +397,8 @@ def decide(request, key, data, op, ref=None):
             text("""INSERT INTO audit_logs
             (operator_id,target_kind,target_key,action,before_data,after_data,reason)
             VALUES (:m,:kind,:target,:a,jsonb_build_object('state',CAST(:before AS text)),
-              jsonb_build_object('state',CAST(:after AS text),'decisionId',CAST(:id AS text)),:reason)"""),
+              jsonb_strip_nulls(jsonb_build_object('state',CAST(:after AS text),
+                'decisionId',CAST(:id AS text),'effectiveDecisionId',CAST(:effective AS text))),:reason)"""),
             dict(
                 m=m,
                 kind="comment" if c else "post",
@@ -373,6 +407,7 @@ def decide(request, key, data, op, ref=None):
                 before=before,
                 after=after,
                 id=str(row.id),
+                effective=str(effective) if effective is not None else None,
                 reason=data.reason,
             ),
         )

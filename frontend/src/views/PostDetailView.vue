@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, apiRequest, explain, type Schema } from '../api/client'
 import { useSession } from '../session'
+import ReportForm from '../community/ReportForm.vue'
 import Discussion from '../community/Discussion.vue'
 import MarkdownBody from '../components/MarkdownBody.vue'
 import { dateText, kindName } from '../posts'
@@ -10,6 +11,7 @@ import { dateText, kindName } from '../posts'
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
+const report = ref<InstanceType<typeof ReportForm>>()
 const post = ref<Schema['Post']>()
 const error = ref('')
 const missing = ref(false)
@@ -63,9 +65,11 @@ function http(url: string) {
           <a v-if="post.originalUrl && http(post.originalUrl)" :href="post.originalUrl" target="_blank" rel="noopener noreferrer nofollow">阅读原文 ↗</a>
         </aside>
         <MarkdownBody v-if="post.bodyMarkdown" :source="post.bodyMarkdown" />
+        <button v-if="session.memberId" class="plain" @click="report?.open()">举报帖子</button>
         <slot v-if="session.memberId && session.memberId === post.summary.authorId" name="editor" :post="post" :refresh="load" />
       </article>
-      <Discussion class="panel discussion" :post-id="post.summary.id" :request="apiRequest"
+      <ReportForm v-if="session.memberId" ref="report" :key="session.memberId + ':' + post.summary.id" :post-id="post.summary.id" />
+      <Discussion :can-report="!!session.memberId" @report="id => report?.open(id)" class="panel discussion" :post-id="post.summary.id" :request="apiRequest"
         :question="post.summary.kind === 'question'" :can-write="!!session.memberId && !post.summary.locked"
         :is-author="!!session.memberId && session.memberId === post.summary.authorId && !post.summary.locked" />
     </template>

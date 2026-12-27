@@ -4,6 +4,7 @@ import { apiRequest, explain, onSessionInvalid, setCsrfToken, type Schema } from
 
 export const useSession = defineStore('session', () => {
   const memberId = ref<string>()
+  const staff = ref(false)
   const ready = ref(false)
   const notice = ref('')
   const failure = ref('')
@@ -15,6 +16,7 @@ export const useSession = defineStore('session', () => {
     clearTimeout(timer)
     setCsrfToken(value?.csrfToken || null)
     memberId.value = value?.memberId
+    staff.value = !!value?.roles?.some(role => ['moderator', 'admin'].includes(role))
     ready.value = !!value?.csrfToken
     if (value?.expiresAt) {
       const delay = Math.max(1000, Date.parse(value.expiresAt) - Date.now())
@@ -72,5 +74,5 @@ export const useSession = defineStore('session', () => {
     await restore()
   }
 
-  return { memberId, ready, notice, failure, restore, authenticate, logout }
+  return { staff, memberId, ready, notice, failure, restore, authenticate, logout }
 })

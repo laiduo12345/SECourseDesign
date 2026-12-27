@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { apiRequest, explain, writeOptions, type Schema } from '../api/client'
+import PostFields from '../components/PostFields.vue'
 const title = ref('')
 const body = ref('')
 const busy = ref(false)
@@ -32,8 +33,7 @@ async function save() {
     <RouterLink to="/">← 返回讨论</RouterLink>
     <h1>撰写文章</h1>
     <form @submit.prevent="save">
-      <label>标题<input v-model="title" required :disabled="busy" /></label>
-      <label>正文<textarea v-model="body" rows="10" :disabled="busy" placeholder="用 Markdown 记录思路和代码"></textarea></label>
+      <PostFields v-model:title="title" v-model:body="body" :busy="busy" />
       <p class="error" role="alert" v-if="error">{{ error }}</p>
       <p role="status" class="muted" v-else-if="saved">已保存到私有草稿 #{{ saved.draftId }} · 版本 {{ saved.version }}</p>
       <button class="primary" :disabled="busy || !title.trim()">保存草稿</button>

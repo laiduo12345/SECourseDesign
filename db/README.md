@@ -110,6 +110,6 @@ Windows，PostgreSQL 18.6（官方 Windows x64 二进制，`msvc-19.44.35228`）
 | 重复升级/装载 | 已初始化开发库再次 `upgrade head` 无重建、无清空；种子重放后账号/帖子 ID 与总数不变 |
 | 应用角色 | `app` 可读样本、可写业务表；`UPDATE audit_logs` 与 `CREATE TABLE` 均因权限不足被拒绝；`alembic_version` 仅 `SELECT` |
 | 重启持久化 | 以 `app` 写入草稿 `id=9`（`RESTART-CHECK-DRAFT`，`draft_version=1`），快速停止并启动同一数据目录后，`id`、标题、正文和版本均一致；总帖数 9（8 样本 + 1 重启检查稿）且未重复 |
-| 自动化测试 | `python -m pytest -q -ra backend/tests`：**99 passed**（含新增 4 个数据库迁移/种子测试）；`python docs/design/check_design.py` 与 `python api/verify.py` 通过 |
+| 自动化测试 | `python -m pytest -q -ra backend/tests`：**104 passed**（含 #64 的 4 个数据库迁移/种子测试和 #73 的 5 个查重测试）；`python docs/design/check_design.py` 与 `python api/verify.py` 通过 |
 
 测试证明基础数据库约束与冲突行为。实际服务的回执复用、资格计算、鉴权、NFR-01 端到端性能和 NFR-06 通知时限仍需应用联调。

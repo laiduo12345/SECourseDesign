@@ -16,7 +16,10 @@ from pathlib import Path
 from threading import Barrier
 from urllib.parse import urlencode
 
-from backend.perf.seed import SAMPLE
+if __package__:
+    from .seed import SAMPLE
+else:
+    from seed import SAMPLE
 
 CASES = {
     "latest": {"entry": "latest"},
@@ -169,9 +172,11 @@ def report(folder):
         with gzip.open(
             folder / f"{name}.csv.gz", "rt", encoding="utf-8", newline=""
         ) as stream:
+            reader = csv.reader(stream)
+            if next(reader, None) != list(Sample.__annotations__):
+                raise ValueError("Invalid QT-01 CSV header")
             rows = [
-                Sample(int(a), int(b), int(c), int(d), e)
-                for a, b, c, d, e in list(csv.reader(stream))[1:]
+                Sample(int(a), int(b), int(c), int(d), e) for a, b, c, d, e in reader
             ]
         results[name] = summary(rows, formal)
     print(json.dumps(results, indent=2))

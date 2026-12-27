@@ -12,9 +12,11 @@ from .drafts.routes import router as drafts_router
 from .errors import install_handlers
 from .identity.rate_limit import RateLimiter
 from .identity.routes import router as identity_router
+from .intake import DedupPolicy
+from .intake.routes import router as intake_router
 
 
-def create_app(settings: Settings) -> FastAPI:
+def create_app(settings: Settings, *, intake_policy: DedupPolicy | None = None) -> FastAPI:
     engine = create_engine(
         settings.database_url.get_secret_value(),
         pool_pre_ping=True,
@@ -33,6 +35,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.engine = engine
     app.state.settings = settings
     app.state.limiter = RateLimiter(settings)
+    app.state.intake_policy = intake_policy
     install_handlers(app)
     app.include_router(identity_router)
     app.include_router(drafts_router)
@@ -40,4 +43,5 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(management_router)
     app.include_router(discussion_router)
     app.include_router(adoption_router)
+    app.include_router(intake_router)
     return app

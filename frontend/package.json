@@ -8,7 +8,8 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:community": "vitest run --config vitest.community.ts"
+    "test:community": "vitest run --config vitest.community.ts",
+    "types": "openapi-typescript ../api/openapi.yaml -o src/api/schema.d.ts"
   },
   "dependencies": {
     "pinia": "^2.3.0",
@@ -16,10 +17,14 @@
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/test-utils": "^2.6.0",
+    "jsdom": "^26.1.0",
+    "openapi-typescript": "^7.13.0",
     "typescript": "~5.6.3",
     "vite": "^6.0.5",
-    "vitest": "^2.1.8",
+    "vitest": "^3.2.7",
     "vue-tsc": "^2.1.10"
   }
 }

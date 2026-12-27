@@ -1,0 +1,76 @@
+import { defineStore } from 'pinia'
+import { ref } from 'vue'
+import { apiRequest, explain, onSessionInvalid, setCsrfToken, type Schema } from './api/client'
+
+export const useSession = defineStore('session', () => {
+  const memberId = ref<string>()
+  const ready = ref(false)
+  const notice = ref('')
+  const failure = ref('')
+  let generation = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let pending: Promise<void> | undefined
+
+  function accept(value?: Schema['Session']) {
+    clearTimeout(timer)
+    setCsrfToken(value?.csrfToken || null)
+    memberId.value = value?.memberId
+    ready.value = !!value?.csrfToken
+    if (value?.expiresAt) {
+      const delay = Math.max(1000, Date.parse(value.expiresAt) - Date.now())
+      timer = setTimeout(() => void restore(), Math.min(delay, 2147483647))
+    }
+  }
+
+  function restore() {
+    if (pending) return pending
+    const current = ++generation
+    failure.value = ''
+    pending = apiRequest<Schema['Session']>('/session').then(value => {
+      if (generation !== current) return
+      if (!value.csrfToken) throw new Error()
+      if (memberId.value && !value.memberId) notice.value = '会话已过期，请重新登录。'
+      accept(value)
+    }).catch(e => {
+      if (generation !== current) return
+      accept()
+      failure.value = explain(e)
+    }).finally(() => { pending = undefined })
+    return pending
+  }
+
+  onSessionInvalid(expired => {
+    if (expired) {
+      accept()
+      notice.value = '会话已过期，请重新登录。'
+    }
+    void restore()
+  })
+
+  async function authenticate(register: boolean, credentials: Schema['Credentials']) {
+    if (!ready.value || pending) await restore()
+    if (!ready.value) throw new Error()
+    const options = { method: 'POST', body: JSON.stringify(credentials) }
+    if (register) {
+      await apiRequest('/members', options)
+      notice.value = '注册成功，请使用新账号登录。'
+    } else {
+      const value = await apiRequest<Schema['Session']>('/session', options)
+      if (!value.memberId || !value.csrfToken) throw new Error()
+      ++generation
+      accept(value)
+      notice.value = ''
+    }
+  }
+
+  async function logout() {
+    await apiRequest('/session', {method: 'DELETE'})
+    ++generation
+    accept()
+    notice.value = '已退出登录，当前为游客。'
+    await pending
+    await restore()
+  }
+
+  return { memberId, ready, notice, failure, restore, authenticate, logout }
+})

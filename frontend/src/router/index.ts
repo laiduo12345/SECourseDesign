@@ -1,13 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import LoginView from '../views/LoginView.vue'
-import RegisterView from '../views/RegisterView.vue'
+import AuthView from '../views/AuthView.vue'
+import HomeView from '../views/HomeView.vue'
+import DraftView from '../views/DraftView.vue'
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/login', component: LoginView },
-    { path: '/register', component: RegisterView },
-    { path: '/', redirect: '/login' },
-    // TODO(I1-10): 挂载最新/板块/问答列表页与帖子详情页。
+    { path: '/', name: 'home', component: HomeView },
+    { path: '/login', name: 'login', component: AuthView, props: { register: false } },
+    { path: '/register', name: 'register', component: AuthView, props: { register: true } },
+    { path: '/submit', name: 'submit', component: DraftView, meta: { memberOnly: true } },
+    { path: '/:unknown(.*)*', redirect: '/' },
   ],
 })

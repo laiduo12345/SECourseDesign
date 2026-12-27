@@ -37,6 +37,8 @@ jobs:
           if test -f frontend/package-lock.json; then
             cd frontend
             npm ci
+            npm run types
+            git diff --exit-code -- src/api/schema.d.ts
             npm test
             npm run build
           elif test -f frontend/vitest.community.ts; then

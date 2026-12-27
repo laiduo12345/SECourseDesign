@@ -1,10 +1,16 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { apiRequest, explain, onSessionInvalid, setCsrfToken, type Schema } from './api/client'
 
 export const useSession = defineStore('session', () => {
   const memberId = ref<string>()
-  const staff = ref(false)
+  const roles = ref<string[]>([])
+  const grantedBoards = ref<string[]>([])
+  const staff = computed(() => roles.value.includes('admin') || roles.value.includes('moderator'))
+  function canModerate(boardId: string) {
+    return roles.value.includes('admin') ||
+      (roles.value.includes('moderator') && grantedBoards.value.includes(boardId))
+  }
   const ready = ref(false)
   const notice = ref('')
   const failure = ref('')
@@ -16,7 +22,8 @@ export const useSession = defineStore('session', () => {
     clearTimeout(timer)
     setCsrfToken(value?.csrfToken || null)
     memberId.value = value?.memberId
-    staff.value = !!value?.roles?.some(role => ['moderator', 'admin'].includes(role))
+    roles.value = value?.roles ?? []
+    grantedBoards.value = value?.grantedBoards ?? []
     ready.value = !!value?.csrfToken
     if (value?.expiresAt) {
       const delay = Math.max(1000, Date.parse(value.expiresAt) - Date.now())
@@ -74,5 +81,5 @@ export const useSession = defineStore('session', () => {
     await restore()
   }
 
-  return { staff, memberId, ready, notice, failure, restore, authenticate, logout }
+  return { staff, roles, grantedBoards, canModerate, memberId, ready, notice, failure, restore, authenticate, logout }
 })

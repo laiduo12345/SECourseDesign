@@ -1,8 +1,14 @@
 # DevForum 后端
 
+[I1-17 · #78 外链推荐与回执](INTAKE.md) 提供成员推荐、进度查询和种子行接收入口。正式入口使用 [#73 的查重策略](DEDUP.md)，在同一事务中完成地址归并、相似度判定和结果记录。
+
 [I1-06 · #67](https://github.com/laiduo12345/SECourseDesign/issues/67) 提供本人草稿的创建、分页查询、读取、替换和删除。已有库先按[升级说明](../db/README.md)接入草稿版本。下方的本地环境和测试命令适用于身份与草稿两个模块。
 
 [I1-01 · #62](https://github.com/laiduo12345/SECourseDesign/issues/62) 提供注册、登录、查询会话、退出和可复用的身份校验。HTTP 约定见[身份接口](../api/reference/01-identity.md)和 [OpenAPI](../api/openapi.yaml)。下列 PowerShell 命令从仓库根目录执行，使用 Python 3.13 和 PostgreSQL 18。
+
+数据库的 Alembic 基线、迁移连接/应用连接的环境变量和可重放 I1 样本见[数据库设计与复测](../db/README.md)。首次空库只需在仓库根目录执行 `python -m alembic -c backend/alembic.ini upgrade head`，再执行 `python -m backend.samples.i1`；不要用 `db/schema.sql` 绕过 Alembic 初始化新库。开发连接使用受限应用角色，迁移连接只在迁移命令中使用。
+
+外链查重（URL 规范化、主地址/别名查找、标题/摘要相似度及 #78 的 `DedupPolicy` 适配器）见 [DEDUP.md](DEDUP.md)。
 
 ## 安装与单元测试
 

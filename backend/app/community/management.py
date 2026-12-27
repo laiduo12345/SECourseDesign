@@ -4,7 +4,7 @@ import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Request, Response
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ValidationInfo, field_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import Connection, text
 from sqlalchemy.engine import RowMapping
@@ -29,13 +29,16 @@ version_header = {
 
 class EditPost(BaseModel, extra="forbid"):
     title: NonEmpty
-    bodyMarkdown: NonEmpty
+    bodyMarkdown: str | SkipJsonSchema[None] = None
     tags: list[NonEmpty]
     boardId: Identifier | SkipJsonSchema[None] = None
 
     @field_validator("title", "bodyMarkdown", "boardId")
     @classmethod
-    def check_text(cls, value: str | None) -> str:
+    def check_text(cls, value: str | None, info: ValidationInfo) -> str | None:
+        # Editors may serialize an absent external body as "". Normalize before hashing.
+        if info.field_name == "bodyMarkdown" and value == "":
+            return None
         if not value or not value.strip() or "\x00" in value:
             raise ValueError("invalid post field")
         return value
@@ -80,12 +83,15 @@ def require_transfer(db: Connection, member: int, source: int, target: int) -> N
 
 
 def revise(db: Connection, post: RowMapping, data: EditPost) -> dict:
+    if data.bodyMarkdown is None and post.kind != "external":
+        raise Rejected(422, "INVALID_INPUT", "站内帖子必须提供正文。")
     board = identifier(data.boardId) if data.boardId else post.board_id
     if board != post.board_id:
         require_transfer(db, post.author_id, post.board_id, board)
     version = db.execute(
         text("""
-            UPDATE posts SET title = :title, body_markdown = :body, board_id = :board,
+            UPDATE posts SET title = :title, body_markdown = COALESCE(:body, body_markdown),
+                board_id = :board,
                 updated_at = clock_timestamp(), post_version = post_version + 1
             WHERE id = :id RETURNING post_version
         """),

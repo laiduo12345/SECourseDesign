@@ -23,11 +23,11 @@ async function member(browser) {
   return page
 }
 
-async function write(page, path, body, key = randomUUID()) {
+async function write(page, path, body, key = randomUUID(), headers = {}) {
   const api = origin + '/api/v1'
   const session = await (await page.request.get(api + '/session')).json()
   const response = await page.request.post(api + path, {
-    headers: { Origin: origin, 'X-CSRF-Token': session.csrfToken, 'Idempotency-Key': key },
+    headers: { Origin: origin, 'X-CSRF-Token': session.csrfToken, 'Idempotency-Key': key, ...headers },
     data: body
   })
   assert(response.ok(), path + ' ' + response.status())
@@ -42,11 +42,13 @@ async function verify(browser) {
   const owner = await member(browser)
   const a = await member(browser)
   const b = await member(browser)
-  const { draftId } = await write(owner, '/drafts', {
+  const { draftId, version } = await write(owner, '/drafts', {
     kind: 'question', boardId: '1', title: '如何避免重复发布？',
     bodyMarkdown: '网络超时时，客户端会再次发送请求。怎样避免生成两条记录？'
   })
-  const { postId } = await write(owner, '/drafts/' + draftId + '/publication')
+  const { postId } = await write(owner, '/drafts/' + draftId + '/publication', undefined, randomUUID(), {
+    'X-Draft-Version': String(version)
+  })
   const path = '/posts/' + postId
   async function twice(page, endpoint, data) {
     const key = randomUUID()

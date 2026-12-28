@@ -4,7 +4,7 @@ direction TB
 class PostingService {
   +saveDraft(actor, input, key) Draft
   +replaceDraft(actor, id, input, key) Draft
-  +publish(actor, id, key) Post
+  +publish(actor, id, version, key) Post
 }
 class AccessPolicy {
   +requireSession(actor)

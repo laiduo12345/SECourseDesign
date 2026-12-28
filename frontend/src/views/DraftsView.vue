@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { apiRequest, explain, writeOptions, type Schema } from '../api/client'
+import { apiRequest, explain, isWriteRejected, writeOptions, type Schema } from '../api/client'
 import { dateText, kindName } from '../posts'
 
 type Draft = Schema['DraftView']
@@ -37,8 +37,9 @@ async function load(append = false) {
 async function remove(draft: Draft) {
   if (loading.value || deleting.value || draft.state !== 'draft') return
   const prior = removalKeys.get(draft.draftId)
-  if (!prior && !window.confirm('删除这份草稿？删除后无法继续编辑。')) return
-  const key = prior?.version === draft.version ? prior.key : crypto.randomUUID()
+  const retry = prior?.version === draft.version
+  if (!retry && !window.confirm('删除这份草稿？删除后无法继续编辑。')) return
+  const key = retry ? prior.key : crypto.randomUUID()
   removalKeys.set(draft.draftId, { version: draft.version, key })
   deleting.value = draft.draftId
   error.value = ''
@@ -51,6 +52,7 @@ async function remove(draft: Draft) {
     removalKeys.delete(draft.draftId)
     notice.value = '草稿已删除。'
   } catch (e) {
+    if (isWriteRejected(e)) removalKeys.delete(draft.draftId)
     error.value = explain(e)
     failedAppend = false
   } finally {

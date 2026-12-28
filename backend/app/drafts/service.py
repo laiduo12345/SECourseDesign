@@ -86,10 +86,6 @@ def write(
     """Serialize a member's writes. Check authorization even on a receipt replay."""
     if not key.strip() or "\x00" in key or len(request.headers.getlist("Idempotency-Key")) != 1:
         raise _invalid()
-    if draft_id is not None:
-        versions = request.headers.getlist("X-Draft-Version")
-        if len(versions) != 1 or not versions[0].isascii() or not versions[0].isdecimal():
-            raise _invalid()
     target = _identifier(draft_id) if draft_id is not None else None
     if draft and draft.boardId:
         _identifier(draft.boardId)

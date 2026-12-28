@@ -114,7 +114,7 @@ def test_public_rows_follow_edits_and_deletion(author, db):
         },
     )
     published = author.post(
-        draft + "/publication", headers=write_headers(author, "pub")
+        draft + "/publication", headers=write_headers(author, "pub", version=1)
     )
     post = published.json()["postId"]
     url = f"/api/v1/posts/{post}"
@@ -170,7 +170,7 @@ def test_delete_with_discussion_and_old_receipts(author, db):
     )
     error(
         author.post(
-            f"/api/v1/drafts/{post}/publication", headers=write_headers(author, "pub")
+            f"/api/v1/drafts/{post}/publication", headers=write_headers(author, "pub", version=1)
         ),
         409,
         "DRAFT_STATE_CONFLICT",
@@ -250,7 +250,7 @@ def test_external_title_and_tags_only(author, db, has_body, body):
 @pytest.mark.parametrize("kind", ["article", "discussion", "question"])
 def test_internal_post_still_requires_body(author, db, kind):
     path = create(author, dict(EDIT, kind=kind, boardId="1"))
-    published = author.post(path + "/publication", headers=write_headers(author, "pub"))
+    published = author.post(path + "/publication", headers=write_headers(author, "pub", version=1))
     url = "/api/v1/posts/" + published.json()["postId"]
     before = snapshot(db)
     for body in (

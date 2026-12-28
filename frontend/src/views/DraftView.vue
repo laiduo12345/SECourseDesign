@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ApiError, apiRequest, explain, writeOptions, type Schema } from '../api/client'
+import { ApiError, apiRequest, explain, isWriteRejected, writeOptions, type Schema } from '../api/client'
 import DraftEditor from '../components/DraftEditor.vue'
 
 const props = defineProps<{ draftId?: string }>()
@@ -15,9 +15,11 @@ const error = ref('')
 const loaded = ref<Schema['DraftView']>()
 const saved = ref<Schema['DraftResult']>()
 const notice = ref('')
-const publication = ref<{ draftId: string; key: string }>()
+const publication = ref<{ draftId: string; version: number; key: string }>()
+const conflict = ref(false)
 let savedPayload: string | undefined
-let pendingSave: { payload: string; key: string } | undefined
+type SaveAttempt = { data: Schema['Draft']; key: string }
+let pendingSave: SaveAttempt | undefined
 let active = true
 
 onUnmounted(() => { active = false })
@@ -50,18 +52,37 @@ onMounted(() => {
   void loadDraft()
 })
 
-async function persist(data: Schema['Draft']) {
-  const payload = JSON.stringify(data)
+async function writeDraft(attempt: SaveAttempt) {
   const current = saved.value
-  if (current && savedPayload === payload) return current
-  if (pendingSave?.payload !== payload) pendingSave = { payload, key: crypto.randomUUID() }
-  const request = writeOptions(current ? 'PUT' : 'POST', data, pendingSave.key)
+  const request = writeOptions(current ? 'PUT' : 'POST', attempt.data, attempt.key)
   if (current) request.headers = { ...request.headers, 'X-Draft-Version': String(current.version) }
-  const result = await apiRequest<Schema['DraftResult']>('/drafts' + (current ? '/' + current.draftId : ''), request)
-  saved.value = result
-  savedPayload = payload
-  pendingSave = undefined
-  return result
+  try {
+    const path = current ? '/drafts/' + current.draftId : '/drafts'
+    const result = await apiRequest<Schema['DraftResult']>(path, request)
+    saved.value = result
+    savedPayload = JSON.stringify(attempt.data)
+    pendingSave = undefined
+    return result
+  } catch (e) {
+    if (isWriteRejected(e)) pendingSave = undefined
+    throw e
+  }
+}
+
+async function persist(data: Schema['Draft']) {
+  // Resolve an unconfirmed create or replace before using its id/version for new edits.
+  if (pendingSave) {
+    const same = JSON.stringify(pendingSave.data) === JSON.stringify(data)
+    const result = await writeDraft(pendingSave)
+    if (same || !active) return result
+  }
+  pendingSave = { data, key: crypto.randomUUID() }
+  return writeDraft(pendingSave)
+}
+
+function showError(e: unknown) {
+  conflict.value = e instanceof ApiError && e.body?.code === 'DRAFT_VERSION_CONFLICT'
+  error.value = publication.value ? '暂时未确认发布结果。请重试同一次发布。' : explain(e)
 }
 
 async function save(data: Schema['Draft']) {
@@ -73,7 +94,7 @@ async function save(data: Schema['Draft']) {
     const result = await persist(data)
     notice.value = '已保存到私有草稿 #' + result.draftId + ' · 版本 ' + result.version
   } catch (e) {
-    error.value = explain(e)
+    showError(e)
   } finally {
     busy.value = false
   }
@@ -90,19 +111,21 @@ async function publish(data?: Schema['Draft']) {
   busy.value = true
   try {
     if (data && !publication.value) {
-      const result = await persist(data)
+      // Only publication may reuse a confirmed save, and the server checks that version.
+      const result = !pendingSave && saved.value && savedPayload === JSON.stringify(data)
+        ? saved.value : await persist(data)
       if (!active) return
-      publication.value = { draftId: result.draftId, key: crypto.randomUUID() }
+      publication.value = { draftId: result.draftId, version: result.version, key: crypto.randomUUID() }
     }
     const attempt = publication.value
     if (!attempt) return
-    const result = await apiRequest<Schema['PublishResult']>(
-      '/drafts/' + attempt.draftId + '/publication', writeOptions('POST', undefined, attempt.key),
-    )
+    const request = writeOptions('POST', undefined, attempt.key)
+    request.headers = { ...request.headers, 'X-Draft-Version': String(attempt.version) }
+    const result = await apiRequest<Schema['PublishResult']>('/drafts/' + attempt.draftId + '/publication', request)
     if (active) await router.replace({ name: 'post', params: { postId: result.postId } })
   } catch (e) {
-    if (e instanceof ApiError && [400, 403, 404, 409, 422].includes(e.status)) publication.value = undefined
-    error.value = publication.value ? '暂时未确认发布结果。请重试同一次发布。' : explain(e)
+    if (isWriteRejected(e)) publication.value = undefined
+    showError(e)
   } finally {
     busy.value = false
   }
@@ -126,7 +149,12 @@ async function publish(data?: Schema['Draft']) {
       <DraftEditor :boards="boards" :initial="loaded?.content" :busy="busy || !!publication"
         :read-only="loaded?.state === 'pending'" publish-enabled
         @input="notice = ''" @change="notice = ''" @save="save" @submit="publish" />
-      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <p v-if="error" role="alert" class="error">
+        {{ error }}
+        <RouterLink v-if="conflict && saved" :to="'/drafts/' + saved.draftId" target="_blank" rel="noopener">
+          在新窗口查看最新草稿
+        </RouterLink>
+      </p>
       <button v-if="error && publication" type="button" :disabled="busy" @click="publish()">重试发布</button>
       <p v-if="notice" role="status" class="muted">{{ notice }}</p>
     </template>

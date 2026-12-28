@@ -17,7 +17,7 @@ def question(author, *, publish=True):
     post = path.split("/")[-1]
     if publish:
         response = author.post(
-            path + "/publication", headers=write_headers(author, "pub")
+            path + "/publication", headers=write_headers(author, "pub", version=1)
         )
         assert response.status_code == 200 and response.json() == {"postId": post}
     return post

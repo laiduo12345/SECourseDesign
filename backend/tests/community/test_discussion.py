@@ -23,8 +23,8 @@ from .helpers import (
 
 def test_discussion(engine):
     with engine.begin() as db:
-        publish(db, 1, 1, "q")
-        publish(db, 1, 2, "post")
+        publish(db, 1, 1, "q", version=1)
+        publish(db, 1, 2, "post", version=1)
         data = CommentInput(body="why?")
         root = contribute(db, 2, 1, "c", data)
         assert contribute(db, 2, 1, "c", data) == root

@@ -42,7 +42,7 @@
 
 重放时仍需检查权限。采纳答案还校验题内键与答案的绑定。批量审核逐项提交，单项拒绝不回滚其他项。恢复操作须引用同一对象当前生效的原决定，已删除对象不允许恢复。
 
-草稿的[整稿替换](reference/02-community.md#op-replacedraft)和[删除](reference/02-community.md#op-removedraft)还需通过 `X-Draft-Version` 传回读取时的整数版本。超时重试沿用原版本和请求键。收到 `409 DRAFT_VERSION_CONFLICT` 时，保留本地编辑内容并重读草稿，用户确认后用新键提交。
+草稿的[整稿替换](reference/02-community.md#op-replacedraft)、[删除](reference/02-community.md#op-removedraft)和[站内发布](reference/02-community.md#op-publish)还需通过 `X-Draft-Version` 传回读取时的整数版本。超时重试沿用原版本和请求键。收到 `409 DRAFT_VERSION_CONFLICT` 时，保留本地编辑内容并重读草稿，用户确认后用新键提交。
 
 已发布帖子的[修订](reference/02-community.md#op-editpost)和[删除](reference/02-community.md#op-deletepost)通过 `X-Post-Version` 传回[详情](reference/02-community.md#op-readpost)中的 `version`。修订成功后，响应头 `X-Post-Version` 给出本次产生的版本。超时重试沿用原请求键、版本和内容。收到 `409 POST_VERSION_CONFLICT` 时保留输入并重读，重新确认修订或删除后再用新键提交。
 

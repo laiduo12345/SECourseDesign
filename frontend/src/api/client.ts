@@ -16,6 +16,11 @@ export function setCsrfToken(token: string | null) { csrfToken = token }
 export function getCsrfToken() { return csrfToken }
 export function onSessionInvalid(handler: typeof invalid) { invalid = handler }
 
+// Timeouts and server failures may arrive after a successful commit.
+export function isWriteRejected(e: unknown) {
+  return e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 408
+}
+
 export function explain(e: unknown) {
   return e instanceof ApiError ? e.message : '无法连接服务器，请稍后重试。'
 }

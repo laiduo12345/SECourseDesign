@@ -1,0 +1,676 @@
+"""I1-18: administrator seed batches and single-candidate review (#79).
+
+Seed rows reuse :func:`app.intake.service.accept_input`; review decisions update
+the candidate, address, drafts, receipts, decision and audit row in one
+transaction.  All queries use the caller-owned connection; no function commits.
+"""
+
+from __future__ import annotations
+
+import json
+from hashlib import sha256
+
+from fastapi import Request
+from sqlalchemy import Connection, bindparam, text
+from sqlalchemy.engine import RowMapping
+
+from .. import community
+from ..community.shared import identifier, writer
+from ..drafts import repository
+from ..drafts.models import Draft
+from ..drafts.repository import lock_member
+from ..errors import Rejected
+from ..identity.guards import forbidden, require_member
+from ..receipts import Receipt as RequestReceipt
+from . import records
+from .models import (
+    ApproveReturn,
+    BatchResult,
+    Candidate,
+    CandidateMatch,
+    CandidatesPage,
+    IntakeDecision,
+    LinkDecision,
+    SeedBatch,
+    SeedItem,
+    Receipt as IntakeReceipt,
+)
+from .resources import MAX_NORMALIZED_URL_BYTES
+from .service import accept_input
+
+
+def _require_admin(db: Connection, member: int, *, lock: bool = False) -> None:
+    suffix = " FOR SHARE" if lock else ""
+    if db.scalar(
+        text(
+            "SELECT 1 FROM member_roles WHERE member_id = :member "
+            "AND role_code = 'admin'" + suffix
+        ),
+        {"member": member},
+    ) is None:
+        raise forbidden()
+
+
+def _validate_seed_batch(db: Connection, request: Request, batch: SeedBatch) -> None:
+    policy = request.app.state.intake_policy
+    if policy is None:
+        raise Rejected(503, "DEDUP_UNAVAILABLE", "外链查重暂不可用，请稍后重试。")
+    board_ids: set[int] = set()
+    for row in batch.items:
+        try:
+            canonical = policy.normalize(row.originalUrl)
+        except ValueError as exc:
+            raise Rejected(422, "INVALID_INPUT", "请提供有效的 HTTP(S) 原文地址。") from exc
+        if len(canonical.encode("utf-8")) > MAX_NORMALIZED_URL_BYTES:
+            raise Rejected(
+                422,
+                "INVALID_INPUT",
+                f"规范化后的原文地址不能超过 {MAX_NORMALIZED_URL_BYTES} 个 UTF-8 字节。",
+            )
+        board_ids.add(identifier(row.boardId))
+    for board_id in sorted(board_ids):
+        if db.scalar(text("SELECT id FROM boards WHERE id = :id"), {"id": board_id}) is None:
+            raise Rejected(404, "NOT_FOUND", "板块不存在。")
+
+
+def _ensure_seed_batch(
+    db: Connection, member: int, key: str, batch: SeedBatch
+) -> int:
+    """Create or replay the batch row; the request key is bound to the batch id."""
+    lock_member(db, member)
+    _require_admin(db, member, lock=True)
+    receipt = RequestReceipt(member, "importSeed", "seed-imports", key)
+    payload = batch.model_dump()
+    prior = receipt.replay(db, payload)
+    if prior is not None:
+        seed_id = int(prior["seedId"])
+        owner = db.scalar(
+            text("SELECT operator_id FROM seed_imports WHERE id = :id"),
+            {"id": seed_id},
+        )
+        if owner != member:
+            raise Rejected(409, "STATE_CONFLICT", "种子批次归属已变化。")
+        return seed_id
+
+    seed_id = db.execute(
+        text("""
+            INSERT INTO seed_imports (operator_id, reason)
+            VALUES (:member, :reason) RETURNING id
+        """),
+        {"member": member, "reason": batch.reason},
+    ).scalar_one()
+    receipt.record(db, payload, {"seedId": str(seed_id)})
+    return seed_id
+
+
+def import_seed_batch(request: Request, key: str, batch: SeedBatch) -> BatchResult:
+    """Create/reuse one batch, then let every row commit in its own transaction."""
+    state = request.app.state
+    with state.engine.begin() as db:
+        member = writer(db, request, key)
+        _require_admin(db, member)
+        _validate_seed_batch(db, request, batch)
+        batch_id = _ensure_seed_batch(db, member, key, batch)
+
+    receipts = []
+    for row in batch.items:
+        item = SeedItem(**row.model_dump(exclude={"rowKey"}))
+        with state.engine.begin() as db:
+            receipt = accept_input(
+                db,
+                row.rowKey,
+                item,
+                seed_id=batch_id,
+                policy=state.intake_policy,
+            )
+        receipts.append(receipt)
+    return BatchResult(receipts=receipts)
+
+
+def list_candidates(
+    db: Connection,
+    *,
+    source_id: int | None,
+    status: str | None,
+    q: str | None,
+    cursor: int | None,
+    limit: int,
+) -> CandidatesPage:
+    rows = db.execute(
+        text("""
+            WITH first_input AS (
+                SELECT DISTINCT ON (candidate_id)
+                       candidate_id, original_url, submitted_data
+                FROM intake_records
+                WHERE candidate_id IS NOT NULL
+                ORDER BY candidate_id, id
+            )
+            SELECT c.id, c.status, c.title, c.summary, c.review_reason,
+                   c.merged_into, c.origin_source_id, c.address_id,
+                   COALESCE(fi.original_url, ra.normalized_url) AS original_url,
+                   fi.submitted_data->>'boardId' AS board_id,
+                   fi.submitted_data->>'reason' AS submitted_reason
+            FROM candidates c
+            LEFT JOIN first_input fi ON fi.candidate_id = c.id
+            LEFT JOIN resource_addresses ra ON ra.id = c.address_id
+            WHERE (CAST(:source AS bigint) IS NULL OR c.origin_source_id = CAST(:source AS bigint))
+              AND (CAST(:status AS text) IS NULL OR c.status = CAST(:status AS text))
+              AND (
+                    CAST(:q AS text) IS NULL
+                    OR COALESCE(c.title, '') ILIKE '%' || CAST(:q AS text) || '%'
+                    OR COALESCE(c.summary, '') ILIKE '%' || CAST(:q AS text) || '%'
+                  )
+              AND (CAST(:cursor AS bigint) IS NULL OR c.id < CAST(:cursor AS bigint))
+            ORDER BY c.id DESC
+            LIMIT :size
+        """),
+        {
+            "source": source_id,
+            "status": status,
+            "q": q,
+            "cursor": cursor,
+            "size": limit + 1,
+        },
+    ).mappings().all()
+
+    page_rows = rows[:limit]
+    ids = [row["id"] for row in page_rows]
+    matches: dict[int, list[CandidateMatch]] = {}
+    receipt_ids: dict[int, list[str]] = {}
+    if ids:
+        match_rows = db.execute(
+            text("""
+                SELECT cm.candidate_id, cm.resource_id, cm.similarity,
+                       (SELECT rv.title FROM resource_versions rv
+                        WHERE rv.resource_id = cm.resource_id
+                        ORDER BY rv.revision DESC LIMIT 1) AS title
+                FROM candidate_matches cm
+                WHERE cm.candidate_id IN :ids
+                ORDER BY cm.candidate_id, cm.resource_id
+            """).bindparams(bindparam("ids", expanding=True)),
+            {"ids": ids},
+        ).mappings().all()
+        for row in match_rows:
+            matches.setdefault(row["candidate_id"], []).append(
+                CandidateMatch(
+                    resourceId=str(row["resource_id"]),
+                    title=row["title"] or "无标题原文",
+                    similarity=float(row["similarity"]),
+                )
+            )
+        receipt_rows = db.execute(
+            text("""
+                SELECT candidate_id, id FROM intake_records
+                WHERE candidate_id IN :ids ORDER BY candidate_id, id
+            """).bindparams(bindparam("ids", expanding=True)),
+            {"ids": ids},
+        ).mappings().all()
+        for row in receipt_rows:
+            receipt_ids.setdefault(row["candidate_id"], []).append(str(row["id"]))
+
+    items = [
+        Candidate(
+            candidateId=str(row["id"]),
+            status=row["status"],
+            title=row["title"],
+            summary=row["summary"],
+            originalUrl=row["original_url"],
+            sourceId=str(row["origin_source_id"]) if row["origin_source_id"] is not None else None,
+            boardId=row["board_id"],
+            reason=row["review_reason"] or "待人工复核",
+            submittedReason=row["submitted_reason"],
+            matches=matches.get(row["id"], []),
+            mergedInto=str(row["merged_into"]) if row["merged_into"] is not None else None,
+            receiptIds=receipt_ids.get(row["id"], []),
+        )
+        for row in page_rows
+    ]
+    return CandidatesPage(
+        items=items,
+        nextCursor=str(page_rows[-1]["id"]) if len(rows) > limit else None,
+    )
+
+
+def _primary_receipt(db: Connection, candidate_id: int, viewer: int) -> IntakeReceipt:
+    receipt_id = db.scalar(
+        text("""
+            SELECT id FROM intake_records
+            WHERE candidate_id = :candidate ORDER BY id LIMIT 1
+        """),
+        {"candidate": candidate_id},
+    )
+    if receipt_id is None:
+        raise Rejected(409, "STATE_CONFLICT", "候选缺少输入回执。")
+    return records.read(db, viewer, receipt_id)
+
+
+def _draft_rows(db: Connection, candidate_id: int) -> list[RowMapping]:
+    """Lock every draft attached to a candidate (plus its origin draft if any)."""
+    ids = list(
+        db.scalars(
+            text("""
+                SELECT draft_id FROM candidate_drafts WHERE candidate_id = :candidate
+                UNION
+                SELECT origin_draft_id FROM candidates
+                WHERE id = :candidate AND origin_draft_id IS NOT NULL
+                ORDER BY 1
+            """),
+            {"candidate": candidate_id},
+        )
+    )
+    if not ids:
+        return []
+    return list(
+        db.execute(
+            text("""
+                SELECT id, author_id, board_id, title, kind, publication_state, draft_version
+                FROM posts WHERE id IN :ids ORDER BY id FOR UPDATE
+            """).bindparams(bindparam("ids", expanding=True)),
+            {"ids": ids},
+        ).mappings()
+    )
+
+
+def _save_audit(
+    db: Connection,
+    *,
+    reviewer: int,
+    candidate_id: int,
+    action: str,
+    reason: str,
+    before: dict,
+    after: dict,
+) -> None:
+    db.execute(
+        text("""
+            INSERT INTO audit_logs
+                (operator_id, target_kind, target_key, action, before_data, after_data, reason)
+            VALUES
+                (:reviewer, 'candidate', :target, :action,
+                 CAST(:before AS jsonb), CAST(:after AS jsonb), :reason)
+        """),
+        {
+            "reviewer": reviewer,
+            "target": str(candidate_id),
+            "action": action,
+            "before": json.dumps(before),
+            "after": json.dumps(after),
+            "reason": reason,
+        },
+    )
+
+
+def _decision_parts(decision: IntakeDecision):
+    payload = decision.root
+    if isinstance(payload, LinkDecision):
+        return "link", "linked", identifier(payload.resourceId), payload.reason
+    assert isinstance(payload, ApproveReturn)
+    if payload.action == "approve":
+        return "approve", "published", None, payload.reason
+    return "return", "returned", None, payload.reason
+
+
+def _require_candidate_address(address: RowMapping | None) -> RowMapping:
+    if address is None or address["resource_id"] is not None:
+        raise Rejected(409, "STATE_CONFLICT", "候选地址已变化，请刷新后重试。")
+    return address
+
+
+def _create_resource(db: Connection, candidate: RowMapping) -> int:
+    title = (candidate["title"] or "").strip()
+    summary = candidate["summary"]
+    if not title:
+        raise Rejected(422, "INVALID_INPUT", "候选缺少标题，不能发布。")
+    fingerprint = sha256(json.dumps([candidate["title"], summary]).encode()).hexdigest()
+    resource_id = db.execute(
+        text("INSERT INTO resources DEFAULT VALUES RETURNING id")
+    ).scalar_one()
+    db.execute(
+        text("""
+            INSERT INTO resource_versions
+                (resource_id, revision, fingerprint, title, summary)
+            VALUES (:resource, 1, :fingerprint, :title, :summary)
+        """),
+        {
+            "resource": resource_id,
+            "fingerprint": fingerprint,
+            "title": candidate["title"],
+            "summary": summary,
+        },
+    )
+    return resource_id
+
+
+def _publish_new_post(
+    db: Connection, candidate: RowMapping, inputs: list[RowMapping], resource_id: int, board_id: int, title: str
+) -> int:
+    """Create the one public post for a candidate that has no origin draft."""
+    first = inputs[0] if inputs else None
+    member_id = first["member_id"] if first is not None else None
+    if member_id is None:
+        return community.publish_seed(db, board_id, title, resource_id)
+
+    data = first["submitted_data"] or {}
+    draft_data = {"kind": "external", "title": title, "boardId": str(board_id)}
+    original_url = first["original_url"] or data.get("originalUrl")
+    if original_url:
+        draft_data["originalUrl"] = original_url
+    for field in ("source", "reason"):
+        if data.get(field):
+            draft_data[field] = data[field]
+    draft = Draft(**draft_data)
+    created = repository.save(db, int(member_id), None, draft)
+    published = community.publish(
+        db,
+        int(member_id),
+        int(created.draftId),
+        f"candidate-{candidate['id']}",
+        external=(resource_id, 1),
+    )
+    return int(published["postId"])
+
+
+def _restore_drafts(
+    db: Connection, drafts: list[RowMapping], *, keep_public: int | None = None
+) -> list[str]:
+    restored: list[str] = []
+    for draft in drafts:
+        if keep_public is not None and int(draft["id"]) == keep_public:
+            continue
+        result = db.execute(
+            text("""
+                UPDATE posts
+                SET publication_state = 'draft', draft_version = draft_version + 1,
+                    updated_at = clock_timestamp()
+                WHERE id = :id AND publication_state = 'pending'
+            """),
+            {"id": draft["id"]},
+        )
+        if result.rowcount != 1:
+            raise Rejected(409, "STATE_CONFLICT", "送审稿状态已变化，请刷新后重试。")
+        restored.append(str(draft["id"]))
+    return restored
+
+
+def decide_candidate(
+    db: Connection,
+    *,
+    candidate_id: int,
+    reviewer: int,
+    decision: IntakeDecision,
+) -> IntakeReceipt:
+    action, outcome, target_resource, reason = _decision_parts(decision)
+
+    pre = db.execute(
+        text("""
+            SELECT id, address_id, origin_draft_id, origin_source_id, status
+            FROM candidates WHERE id = :id
+        """),
+        {"id": candidate_id},
+    ).mappings().one_or_none()
+    if pre is None:
+        raise Rejected(404, "NOT_FOUND", "候选不存在。")
+
+    # Lock order mirrors accept_input: members -> drafts -> address -> candidate.
+    pre_drafts = db.execute(
+        text("""
+            SELECT p.id, p.author_id, p.board_id, p.title, p.kind,
+                   p.publication_state, p.draft_version
+            FROM posts p
+            WHERE p.id IN (
+                SELECT draft_id FROM candidate_drafts WHERE candidate_id = :candidate
+                UNION
+                SELECT origin_draft_id FROM candidates
+                WHERE id = :candidate AND origin_draft_id IS NOT NULL
+            )
+            ORDER BY p.id
+        """),
+        {"candidate": candidate_id},
+    ).mappings().all()
+    member_ids = {int(draft["author_id"]) for draft in pre_drafts if draft["author_id"] is not None}
+    first_member = db.scalar(
+        text("""
+            SELECT member_id FROM intake_records
+            WHERE candidate_id = :candidate AND member_id IS NOT NULL
+            ORDER BY id LIMIT 1
+        """),
+        {"candidate": candidate_id},
+    )
+    if first_member is not None:
+        member_ids.add(int(first_member))
+    for member_id in sorted(member_ids):
+        lock_member(db, member_id)
+    if pre_drafts:
+        ids = [draft["id"] for draft in pre_drafts]
+        db.execute(
+            text("SELECT id FROM posts WHERE id IN :ids ORDER BY id FOR UPDATE")
+            .bindparams(bindparam("ids", expanding=True)),
+            {"ids": ids},
+        )
+
+    address = None
+    if pre["address_id"] is not None:
+        address = db.execute(
+            text("""
+                SELECT id, resource_id, address_role, normalized_url
+                FROM resource_addresses WHERE id = :id FOR UPDATE
+            """),
+            {"id": pre["address_id"]},
+        ).mappings().one_or_none()
+        if address is None:
+            raise Rejected(409, "STATE_CONFLICT", "候选地址不存在，请刷新后重试。")
+
+    candidate = db.execute(
+        text("SELECT * FROM candidates WHERE id = :id FOR UPDATE"),
+        {"id": candidate_id},
+    ).mappings().one()
+    if candidate["address_id"] != pre["address_id"]:
+        raise Rejected(409, "STATE_CONFLICT", "候选地址已变化，请重试。")
+
+    existing = db.execute(
+        text("""
+            SELECT reviewer_id, outcome, reason, decided_at
+            FROM intake_decisions WHERE candidate_id = :candidate
+        """),
+        {"candidate": candidate_id},
+    ).mappings().one_or_none()
+
+    if candidate["status"] != "pending":
+        expected_status = {"approve": "published", "return": "returned", "link": "linked"}[action]
+        same = (
+            existing is not None
+            and candidate["status"] == expected_status
+            and existing["outcome"] == action
+            and existing["reason"] == reason
+            and (action != "link" or candidate["resolved_resource_id"] == target_resource)
+        )
+        if same:
+            return _primary_receipt(db, candidate_id, reviewer)
+        raise Rejected(409, "STATE_CONFLICT", "候选已由其他管理员裁定。")
+    if existing is not None:
+        raise Rejected(409, "STATE_CONFLICT", "候选状态不一致，请刷新后重试。")
+
+    drafts = _draft_rows(db, candidate_id)
+    if any(draft["publication_state"] != "pending" for draft in drafts):
+        raise Rejected(409, "STATE_CONFLICT", "送审稿状态已变化，请刷新后重试。")
+    inputs = list(
+        db.execute(
+            text("""
+                SELECT id, member_id, seed_id, run_id, original_url,
+                       submitted_data, outcome, resource_id
+                FROM intake_records WHERE candidate_id = :candidate ORDER BY id
+            """),
+            {"candidate": candidate_id},
+        ).mappings()
+    )
+
+    before = {
+        "status": candidate["status"],
+        "resourceId": str(candidate["resolved_resource_id"])
+        if candidate["resolved_resource_id"] is not None
+        else None,
+        "draftStates": {str(d["id"]): d["publication_state"] for d in drafts},
+    }
+
+    if action == "link":
+        if address is None:
+            raise Rejected(422, "INVALID_INPUT", "候选缺少原文链接，不能关联。")
+        _require_candidate_address(address)
+        if db.scalar(
+            text("SELECT id FROM resources WHERE id = :id FOR KEY SHARE"),
+            {"id": target_resource},
+        ) is None:
+            raise Rejected(404, "NOT_FOUND", "目标原文不存在。")
+        if db.execute(
+            text("""
+                UPDATE resource_addresses
+                SET resource_id = :resource, address_role = 'alias'
+                WHERE id = :address AND resource_id IS NULL
+            """),
+            {"resource": target_resource, "address": address["id"]},
+        ).rowcount != 1:
+            raise Rejected(409, "STATE_CONFLICT", "候选地址已被其他操作占用。")
+        new_status = "linked"
+        new_resource = target_resource
+        post_id = None
+        restored = _restore_drafts(db, drafts)
+    elif action == "return":
+        new_status = "returned"
+        new_resource = None
+        post_id = None
+        restored = _restore_drafts(db, drafts)
+    else:
+        if address is None:
+            raise Rejected(422, "INVALID_INPUT", "候选缺少原文链接，不能发布。")
+        _require_candidate_address(address)
+        origin_draft_id = int(candidate["origin_draft_id"]) if candidate["origin_draft_id"] is not None else None
+        origin = next((d for d in drafts if int(d["id"]) == origin_draft_id), None) if origin_draft_id else None
+        if origin_draft_id is not None and origin is None:
+            raise Rejected(409, "STATE_CONFLICT", "发起稿不存在，请刷新后重试。")
+        if origin is not None:
+            board_id = origin["board_id"]
+            if board_id is None:
+                raise Rejected(422, "INVALID_INPUT", "发起稿缺少板块，不能发布。")
+            post_title = origin["title"]
+        else:
+            first = inputs[0] if inputs else None
+            if first is None:
+                raise Rejected(422, "INVALID_INPUT", "候选缺少送审资料，不能发布。")
+            data = first["submitted_data"] or {}
+            board_value = data.get("boardId")
+            if not board_value:
+                raise Rejected(422, "INVALID_INPUT", "候选缺少板块，不能发布。")
+            board_id = identifier(str(board_value))
+            post_title = candidate["title"] or data.get("title")
+            if not post_title or not post_title.strip():
+                raise Rejected(422, "INVALID_INPUT", "候选缺少标题，不能发布。")
+        if not post_title or not post_title.strip():
+            raise Rejected(422, "INVALID_INPUT", "候选缺少标题，不能发布。")
+        if db.scalar(text("SELECT id FROM boards WHERE id = :id"), {"id": board_id}) is None:
+            raise Rejected(422, "INVALID_INPUT", "候选板块不存在，不能发布。")
+
+        new_resource = _create_resource(db, candidate)
+        if db.execute(
+            text("""
+                UPDATE resource_addresses
+                SET resource_id = :resource, address_role = 'primary'
+                WHERE id = :address AND resource_id IS NULL
+            """),
+            {"resource": new_resource, "address": address["id"]},
+        ).rowcount != 1:
+            raise Rejected(409, "STATE_CONFLICT", "候选地址已被其他操作占用。")
+
+        if origin is not None:
+            published = community.publish(
+                db,
+                int(origin["author_id"]),
+                int(origin["id"]),
+                f"candidate-{candidate_id}",
+                external=(new_resource, 1),
+            )
+            post_id = int(published["postId"])
+            restored = _restore_drafts(db, drafts, keep_public=int(origin["id"]))
+        else:
+            post_id = _publish_new_post(
+                db, candidate, inputs, new_resource, board_id, post_title
+            )
+            restored = _restore_drafts(db, drafts)
+        new_status = "published"
+
+    db.execute(
+        text("""
+            INSERT INTO intake_decisions (candidate_id, reviewer_id, outcome, reason)
+            VALUES (:candidate, :reviewer, :outcome, :reason)
+        """),
+        {
+            "candidate": candidate_id,
+            "reviewer": reviewer,
+            "outcome": action,
+            "reason": reason,
+        },
+    )
+    db.execute(
+        text("""
+            UPDATE candidates
+            SET status = :status, resolved_resource_id = :resource
+            WHERE id = :candidate AND status = 'pending'
+        """),
+        {"status": new_status, "resource": new_resource, "candidate": candidate_id},
+    )
+    db.execute(
+        text("""
+            UPDATE intake_records
+            SET outcome = :outcome, resource_id = :resource
+            WHERE candidate_id = :candidate
+        """),
+        {"outcome": outcome, "resource": new_resource, "candidate": candidate_id},
+    )
+    # A draft is attached to a current review only while the candidate is
+    # pending. After any decision it may be edited and submitted again, so the
+    # old candidate must no longer own it.
+    db.execute(
+        text("DELETE FROM candidate_drafts WHERE candidate_id = :candidate"),
+        {"candidate": candidate_id},
+    )
+    _save_audit(
+        db,
+        reviewer=reviewer,
+        candidate_id=candidate_id,
+        action=action,
+        reason=reason,
+        before=before,
+        after={
+            "status": new_status,
+            "resourceId": str(new_resource) if new_resource is not None else None,
+            "postId": str(post_id) if post_id is not None else None,
+            "restoredDraftIds": restored,
+        },
+    )
+    return _primary_receipt(db, candidate_id, reviewer)
+
+
+def get_candidates(request: Request, *, source_id, status, q, cursor, limit) -> CandidatesPage:
+    with request.app.state.engine.connect() as db:
+        member = require_member(db, request)
+        _require_admin(db, member)
+        return list_candidates(
+            db,
+            source_id=source_id,
+            status=status,
+            q=q,
+            cursor=cursor,
+            limit=limit,
+        )
+
+
+def decide(request: Request, candidate_id: int, decision: IntakeDecision, key: str) -> IntakeReceipt:
+    with request.app.state.engine.begin() as db:
+        member = writer(db, request, key)
+        lock_member(db, member)
+        _require_admin(db, member, lock=True)
+        return decide_candidate(
+            db,
+            candidate_id=candidate_id,
+            reviewer=member,
+            decision=decision,
+        )

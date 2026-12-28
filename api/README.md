@@ -8,12 +8,12 @@
 
 <!-- categories -->
 
-共有 **7 类、76 个 HTTP 操作**，分布在 59 条路径上。选择分类查看详细手册，或从下方操作索引直接跳到一个接口。
+共有 **7 类、77 个 HTTP 操作**，分布在 60 条路径上。选择分类查看详细手册，或从下方操作索引直接跳到一个接口。
 
 | 分类手册 | 操作数 | 常用操作 |
 | --- | --- | --- |
 | [身份与个人空间](reference/01-identity.md) | 14 | 会话与防伪令牌、登录、退出等 |
-| [内容与讨论](reference/02-community.md) | 18 | 组合检索、查看原帖、编辑已发布内容等 |
+| [内容与讨论](reference/02-community.md) | 19 | 组合检索、查看原帖、编辑已发布内容等 |
 | [采集与审核](reference/03-intake.md) | 14 | 裁定待发布候选、恢复原采集批次、建议内容源等 |
 | [评价与精选](reference/04-curation.md) | 7 | 评价、改向或撤回、精选与降权复核、不感兴趣等 |
 | [社区治理](reference/05-governance.md) | 10 | 复核具体票、举报帖子或回复、核实队列等 |
@@ -107,6 +107,7 @@
 | [`addComment`](reference/02-community.md#op-addcomment) | `POST /posts/{postId}/comments` | 提交评论与回复 | UC-06、19、20 |
 | [`answers`](reference/02-community.md#op-answers) | `GET /posts/{postId}/answers` | 查看问答答案 | UC-06 |
 | [`addAnswer`](reference/02-community.md#op-addanswer) | `POST /posts/{postId}/answers` | 提交问答答案 | UC-06、19、20 |
+| [`myReceipts`](reference/02-community.md#op-myreceipts) | `GET /receipts` | 查询本人的推荐回执 | UC-05 |
 | [`receipt`](reference/02-community.md#op-receipt) | `GET /receipts/{receiptId}` | 查看推荐进度 | UC-05、10 |
 
 ### 采集与审核

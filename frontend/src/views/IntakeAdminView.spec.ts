@@ -30,7 +30,7 @@ it('imports a batch and reloads both candidate and receipt after a link decision
   const pending = { receiptId: '21', outcome: 'pending', candidateId: '3' }
   const linked = { receiptId: '21', outcome: 'linked', postId: '8' }
   const candidate = {
-    candidateId: '3', title: '待裁定', reason: '发现相似原文', attribution: '来源作者', receiptIds: ['21'],
+    candidateId: '3', status: 'pending', title: '待裁定', reason: '发现相似原文', attribution: '来源作者', receiptIds: ['21'],
     matches: [{ resourceId: '7', title: '相似原文', similarity: 0.9 }],
   }
   let decided = false
@@ -101,7 +101,7 @@ it.each([
   const requests = vi.fn((path: string, options: RequestInit) => {
     if (path === '/api/v1/catalog') return answer({ boards: [] })
     if (path === '/api/v1/candidates?status=pending') return answer({
-      items: decided ? [] : [{ candidateId: '5', title: '待审核', reason: '需复核', matches: [] }],
+      items: decided ? [] : [{ candidateId: '5', status: 'pending', title: '待审核', reason: '需复核', matches: [] }],
     })
     if (path === '/api/v1/candidates/5/decision') {
       expect(JSON.parse(String(options.body))).toEqual({ action, reason: '人工复核结果' })
@@ -124,6 +124,132 @@ it.each([
     const call = requests.mock.calls.find(([path]) => path === '/api/v1/candidates/5/decision')
     expect(call?.[0]).toBe('/api/v1/candidates/5/decision')
     expect(view.get('[aria-labelledby=decision-results]').text()).toContain(label)
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+const sample = { candidateId: '3', status: 'pending', title: '待审样本', reason: '相似标题', matches: [] }
+const pending = { receiptId: '21', outcome: 'pending', candidateId: '3' }
+const queuePath = '/api/v1/candidates?status=pending'
+const refreshButton = '[aria-labelledby=queue-heading] .actions button'
+const formSelector = 'form[aria-labelledby=decision-heading]'
+const answer = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }))
+
+async function setupQueue(handler: (url: string, options: RequestInit) => Promise<Response>) {
+  vi.stubGlobal('fetch', vi.fn((url: string, options: RequestInit) => {
+    if (url === '/api/v1/catalog') return answer({ boards: [{ id: '1', name: '测试板块' }] })
+    return handler(url, options)
+  }))
+  const view = openAdmin(['admin'])
+  await flushPromises()
+  return view
+}
+
+it('clears snapshots and an open decision on 403 even if an older import returns afterwards', async () => {
+  let revoked = false
+  let complete!: (response: Response) => void
+  const slowImport = new Promise<Response>(resolve => { complete = resolve })
+  const view = await setupQueue(url => {
+    if (url === '/api/v1/session') return answer({ memberId: '1', roles: ['member'], csrfToken: 'new' })
+    if (url === '/api/v1/seed-imports') return slowImport
+    if (url === queuePath) return revoked ? answer({ code: 'FORBIDDEN', message: '已无权限' }, 403)
+      : answer({ items: [sample] })
+    throw new Error(url)
+  })
+  try {
+    await view.get('#intake-decide-3').trigger('click')
+    await view.get('form').trigger('submit')
+    revoked = true
+    await view.get(refreshButton).trigger('click')
+    await flushPromises()
+    complete(await answer({ receipts: [pending] }))
+    await flushPromises()
+    expect(view.get('[role=alert]').text()).toContain('仅管理员')
+    expect(view.text()).not.toContain(sample.title)
+    expect(view.find('form').exists()).toBe(false)
+    expect(view.find('.receipt-summary').exists()).toBe(false)
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('refreshes after import and ignores the pre-import response even when it arrives last', async () => {
+  let complete!: (response: Response) => void
+  const slowQueue = new Promise<Response>(resolve => { complete = resolve })
+  let reads = 0
+  const view = await setupQueue(url => {
+    if (url === '/api/v1/seed-imports') return answer({ receipts: [pending] })
+    if (url !== queuePath) throw new Error(url)
+    reads++
+    if (reads === 2) return slowQueue
+    return answer({ items: reads === 1 ? [] : [sample] })
+  })
+  try {
+    await view.get(refreshButton).trigger('click')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    complete(await answer({ items: [] }))
+    await flushPromises()
+    expect(reads).toBe(3)
+    expect(view.get('[aria-labelledby=batch-results]').text()).toContain('待审核')
+    expect(view.get('.candidate').text()).toContain(sample.title)
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('closes an unsent decision when another reviewer has resolved the candidate', async () => {
+  let removed = false
+  const view = await setupQueue(() => answer({ items: removed ? [] : [sample] }))
+  try {
+    await view.get('#intake-decide-3').trigger('click')
+    expect(view.find(formSelector).exists()).toBe(true)
+    removed = true
+    await view.get(refreshButton).trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('已不在当前待审列表')
+    expect(view.find(formSelector).exists()).toBe(false)
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('retains only the original retry when a lost decision removes a candidate', async () => {
+  const writes: RequestInit[] = []
+  const result = { receiptId: '21', outcome: 'returned', reason: '资料不完整' }
+  const view = await setupQueue(async (url, options) => {
+    if (url === queuePath) return answer({ items: writes.length ? [] : [sample] })
+    if (url === '/api/v1/receipts/21') return answer(result)
+    if (url !== '/api/v1/candidates/3/decision') throw new Error(url)
+    writes.push(options)
+    if (writes.length === 1) throw new Error('response lost')
+    return answer(result)
+  })
+  try {
+    await view.get('#intake-decide-3').trigger('click')
+    const form = view.get(formSelector)
+    await form.get('select').setValue('return')
+    await form.get('textarea').setValue(result.reason)
+    await form.trigger('submit')
+    await flushPromises()
+    await view.get(refreshButton).trigger('click')
+    await flushPromises()
+    expect(form.get('select').element.disabled).toBe(true)
+    expect(form.get('button[type=submit]').text()).toBe('重试裁定')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(writes).toHaveLength(2)
+    expect(writes[1].body).toBe(writes[0].body)
+    const key = (request: RequestInit) => new Headers(request.headers).get('Idempotency-Key')
+    expect(key(writes[0])).toBeTruthy()
+    expect(key(writes[1])).toBe(key(writes[0]))
+    expect(view.get('[aria-labelledby=decision-results]').text()).toContain('已退回')
+    expect(view.find(formSelector).exists()).toBe(false)
   } finally {
     view.unmount()
     vi.unstubAllGlobals()

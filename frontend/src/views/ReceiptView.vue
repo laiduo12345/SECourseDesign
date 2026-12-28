@@ -38,6 +38,7 @@ onMounted(() => {
 <template>
   <main class="panel composer">
     <RouterLink to="/submit">← 返回投稿</RouterLink>
+    <RouterLink to="/receipts" class="all-receipts">我的推荐回执</RouterLink>
     <h1 ref="heading" tabindex="-1">外链推荐回执</h1>
     <p v-if="loading" role="status">正在查询回执…</p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -49,3 +50,7 @@ onMounted(() => {
     <button type="button" :disabled="loading" @click="load">刷新状态</button>
   </main>
 </template>
+
+<style scoped>
+.all-receipts { margin-left: 18px }
+</style>

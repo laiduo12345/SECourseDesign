@@ -744,6 +744,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询本人的推荐回执
+         * @description UC-05。按回执编号倒序列出本人的推荐，可按稿号筛选。管理员也只列出本人的输入。查询详情时重新判定原帖可见性。
+         */
+        get: operations["myReceipts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/receipts/{receiptId}": {
         parameters: {
             query?: never;
@@ -1593,6 +1613,45 @@ export interface components {
             reason?: string;
             /** @description 合并后保留的候选编号 */
             mergedInto?: string;
+        };
+        /**
+         * @example {
+         *       "receiptId": "301",
+         *       "title": "PostgreSQL 慢查询排查实践",
+         *       "outcome": "pending",
+         *       "draftId": "11"
+         *     }
+         */
+        ReceiptEntry: {
+            /** @description 输入回执编号 */
+            receiptId: string;
+            /** @description 本人推荐时填写的标题 */
+            title: string;
+            /**
+             * @description 当前处理结果
+             * @enum {string}
+             */
+            outcome: "published" | "linked" | "pending" | "returned" | "failed";
+            /** @description 提交时使用的草稿编号 */
+            draftId?: string;
+        };
+        /**
+         * @example {
+         *       "items": [
+         *         {
+         *           "receiptId": "301",
+         *           "title": "PostgreSQL 慢查询排查实践",
+         *           "outcome": "pending",
+         *           "draftId": "11"
+         *         }
+         *       ]
+         *     }
+         */
+        ReceiptsPage: {
+            /** @description 本人的推荐回执 */
+            items: components["schemas"]["ReceiptEntry"][];
+            /** @description 下一页游标，沿用原筛选条件 */
+            nextCursor?: string;
         };
         /**
          * @description 人工审核与自动发布分离。link 必须指明要关联的原文。
@@ -5389,6 +5448,45 @@ export interface operations {
             401: components["responses"]["E401"];
             403: components["responses"]["E403"];
             404: components["responses"]["E404"];
+            422: components["responses"]["E422"];
+        };
+    };
+    myReceipts: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 提交推荐时使用的草稿编号
+                 * @example 11
+                 */
+                draftId?: string;
+                /**
+                 * @description 上一页的末项回执编号
+                 * @example 310
+                 */
+                cursor?: string;
+                /**
+                 * @description 每页条数
+                 * @example 20
+                 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 请求成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptsPage"];
+                };
+            };
+            401: components["responses"]["E401"];
+            403: components["responses"]["E403"];
             422: components["responses"]["E422"];
         };
     };

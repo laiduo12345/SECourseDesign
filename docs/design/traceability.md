@@ -12,7 +12,7 @@
 | [UC-02](../requirements-traceability-v1.md#uc-02) 个人资料 | FR-02 | ER-01 SQ-09 | `profiles`、`posts` | `profile`、`editProfile` | 仅本人可编辑，贡献按当前权限读取 |
 | [UC-03](../requirements-traceability-v1.md#uc-03) 个人空间 | FR-03 | ER-01、ER-02 SQ-09、SQ-10 | `bookmarks`、`follow_authors`、`follow_tags`、`follow_sources`、`browsing_history` | `bookmarks`、`bookmark`、`unbookmark`、`follows`、`follow`、`unfollow`、`history`、`clearHistory` | 取消一路关注仍保留其他命中 |
 | [UC-04](../requirements-traceability-v1.md#uc-04) 投稿与管理 | FR-04 | ER-01 SQ-05 | `posts`、`external_drafts`、`publication_actions` | `saveDraft`、`drafts`、`draft`、`replaceDraft`、`removeDraft`、`publish`、`editPost`、`deletePost` | AC-06、AC-08，拒绝和保存不消耗额度 |
-| [UC-05](../requirements-traceability-v1.md#uc-05) 推荐外链 | FR-05 | ER-01、ER-02 SQ-01 | `intake_records`、`resource_addresses`、`resources` | `recommend`、`receipt` | AC-01、AC-07、AC-10，先规范化再比较相似度 |
+| [UC-05](../requirements-traceability-v1.md#uc-05) 推荐外链 | FR-05 | ER-01、ER-02 SQ-01 | `intake_records`、`resource_addresses`、`resources` | `recommend`、`myReceipts`、`receipt` | AC-01、AC-07、AC-10，先规范化再比较相似度 |
 | [UC-06](../requirements-traceability-v1.md#uc-06) 问答与采纳 | FR-06 | ER-01、ER-04 SQ-07 | `comments`、`answers`、`adoptions`、`adoption_requests` | `comments`、`addComment`、`answers`、`addAnswer`、`adopt` | AC-05，改选只保留一个当前标记 |
 | [UC-07](../requirements-traceability-v1.md#uc-07) 入口和检索 | FR-07 | ER-01、ER-03 SQ-08、SQ-10 | `posts`、`tags`、`post_tags`、`boards` | `posts`、`readPost`、`catalog` | 先检查可见性再稳定分页 |
 | [UC-08](../requirements-traceability-v1.md#uc-08) 来源维护 | FR-08 | ER-02 SQ-02 | `sources`、`source_suggestions` | `suggestSource`、`suggestions`、`sources`、`newSource`、`updateSource` | 新源人审，停用后不调度 |

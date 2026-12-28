@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
-import { apiRequest, explain, isWriteRejected, writeOptions, type Schema } from '../api/client'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { ApiError, apiRequest, explain, isWriteRejected, writeOptions, type Schema } from '../api/client'
 import ReceiptSummary from '../components/ReceiptSummary.vue'
 import { useSession } from '../session'
 
@@ -10,8 +10,10 @@ type Receipt = Schema['Receipt']
 type WriteAttempt<T> = { data: T; key: string }
 
 const session = useSession()
-const admin = computed(() => session.roles.includes('admin'))
+const denied = ref(false)
+const admin = computed(() => !denied.value && session.roles.includes('admin'))
 let accessVersion = 0
+let queueRequest = 0
 let nextRow = 1
 const newRow = (): SeedRow => ({
   rowKey: String(nextRow++), originalUrl: '', title: '', source: '', boardId: '',
@@ -29,6 +31,7 @@ const nextCursor = ref<string>()
 const queueBusy = ref(false)
 const queueError = ref('')
 const selected = ref<Candidate>()
+const selectionNotice = ref('')
 const action = ref<Schema['IntakeDecision']['action']>('approve')
 const reason = ref('')
 const target = ref('')
@@ -49,6 +52,26 @@ function hasAccess(version: number) {
   return admin.value && version === accessVersion
 }
 
+onBeforeUnmount(() => { accessVersion++ })
+
+// A GET can revoke the view before the session store has observed a role change.
+function rejectAccess(e: unknown, version: number) {
+  if (!hasAccess(version)) return true
+  if (!(e instanceof ApiError) || (e.status !== 401 && e.status !== 403)) return false
+  denied.value = true
+  void session.restore()
+  return true
+}
+
+function reconcileSelection() {
+  // A lost decision response can itself explain why the candidate disappeared.
+  // Keep that exact request available for idempotent replay, never a new decision.
+  if (!selected.value || decisionAttempt.value) return
+  const id = selected.value.candidateId
+  selected.value = candidates.value.find(item => item.candidateId === id)
+  if (!selected.value) selectionNotice.value = '候选 #' + id + ' 已不在当前待审列表，请重新选择。'
+}
+
 async function loadBoards() {
   const version = accessVersion
   catalogError.value = ''
@@ -61,21 +84,23 @@ async function loadBoards() {
 }
 
 async function loadQueue(cursor?: string) {
-  if (!admin.value || queueBusy.value) return
+  if (!admin.value) return
   const version = accessVersion
+  const request = ++queueRequest
   queueBusy.value = true
   queueError.value = ''
   const query = new URLSearchParams({ status: 'pending' })
   if (cursor) query.set('cursor', cursor)
   try {
     const page = await apiRequest<Schema['CandidatesPage']>('/candidates?' + query)
-    if (!hasAccess(version)) return
-    candidates.value = page.items
+    if (!hasAccess(version) || request !== queueRequest) return
+    candidates.value = page.items.filter(item => item.status === 'pending')
     nextCursor.value = page.nextCursor
+    reconcileSelection()
   } catch (e) {
-    if (hasAccess(version)) queueError.value = explain(e)
+    if (!rejectAccess(e, version) && request === queueRequest) queueError.value = explain(e)
   } finally {
-    if (hasAccess(version)) queueBusy.value = false
+    if (hasAccess(version) && request === queueRequest) queueBusy.value = false
   }
 }
 
@@ -87,6 +112,10 @@ watch(admin, granted => {
     return
   }
   rows.value = [newRow()]
+  boards.value = []
+  catalogError.value = queueError.value = batchError.value = decisionError.value = receiptError.value = ''
+  reason.value = target.value = selectionNotice.value = ''
+  invalidField.value = undefined
   batchReason.value = ''
   batchAttempt.value = undefined
   batchResults.value = []
@@ -97,7 +126,7 @@ watch(admin, granted => {
   decisionResults.value = []
   relatedIds.value = []
   batchBusy.value = queueBusy.value = decisionBusy.value = receiptBusy.value = false
-}, { immediate: true })
+}, { immediate: true, flush: 'sync' })
 
 async function importBatch() {
   if (!admin.value || batchBusy.value) return
@@ -121,7 +150,7 @@ async function importBatch() {
     batchReason.value = ''
     await loadQueue()
   } catch (e) {
-    if (!hasAccess(version)) return
+    if (rejectAccess(e, version)) return
     if (isWriteRejected(e)) batchAttempt.value = undefined
     batchError.value = batchAttempt.value ? '暂时未确认导入结果，请重试同一批次。' : explain(e)
   } finally {
@@ -130,6 +159,7 @@ async function importBatch() {
 }
 
 async function openDecision(candidate: Candidate) {
+  selectionNotice.value = ''
   selected.value = candidate
   action.value = 'approve'
   reason.value = ''
@@ -153,7 +183,12 @@ async function refreshReceipts() {
   receiptBusy.value = true
   receiptError.value = ''
   try {
-    const results = await Promise.allSettled(relatedIds.value.map(id => apiRequest<Receipt>('/receipts/' + id)))
+    const results = await Promise.allSettled(relatedIds.value.map(id =>
+      apiRequest<Receipt>('/receipts/' + id).catch(e => {
+        rejectAccess(e, version)
+        throw e
+      }),
+    ))
     if (!hasAccess(version)) return
     const updated = new Map<string, Receipt>()
     for (const result of results) {
@@ -207,8 +242,13 @@ async function decide() {
     resultHeading.value?.focus()
     await Promise.all([loadQueue(), refreshReceipts()])
   } catch (e) {
-    if (!hasAccess(version)) return
-    if (isWriteRejected(e)) decisionAttempt.value = undefined
+    if (rejectAccess(e, version)) return
+    if (isWriteRejected(e)) {
+      decisionAttempt.value = undefined
+      reconcileSelection()
+      if (e instanceof ApiError && e.status === 409) await loadQueue()
+      if (!hasAccess(version)) return
+    }
     decisionError.value = decisionAttempt.value ? '暂时未确认裁定结果，请重试同一次裁定。' : explain(e)
   } finally {
     if (hasAccess(version)) decisionBusy.value = false
@@ -219,7 +259,10 @@ async function decide() {
 <template>
   <main class="panel composer intake">
     <h1>外链管理</h1>
-    <p v-if="!admin" class="error" role="alert">此页面仅管理员可访问。</p>
+    <p v-if="!admin" class="error" role="alert">
+      此页面仅管理员可访问。
+      <button v-if="denied && session.roles.includes('admin')" type="button" @click="denied = false">重新加载</button>
+    </p>
     <template v-else>
       <section aria-labelledby="seed-heading">
         <h2 id="seed-heading">批量收录</h2>
@@ -270,6 +313,7 @@ async function decide() {
         <p v-if="queueBusy" role="status">正在读取候选…</p>
         <p v-else-if="queueError" class="error" role="alert">{{ queueError }}</p>
         <p v-else-if="!candidates.length" role="status">当前没有待审核候选。</p>
+        <p v-if="selectionNotice" role="status">{{ selectionNotice }}</p>
         <article v-for="candidate in candidates" :key="candidate.candidateId" class="candidate">
           <h3>{{ candidate.title || '未填写标题' }} · #{{ candidate.candidateId }}</h3>
           <p v-if="candidate.summary">{{ candidate.summary }}</p>

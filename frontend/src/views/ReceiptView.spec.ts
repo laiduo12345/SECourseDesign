@@ -16,6 +16,7 @@ it('reads a bookmarked receipt and refreshes it without exposing an unavailable 
     history: createMemoryHistory(),
     routes: [
       { path: '/submit', component: { template: '<div />' } },
+      { path: '/receipts', component: { template: '<div />' } },
       { path: '/receipts/:receiptId', component: { template: '<div />' } },
       { path: '/drafts/:draftId', component: { template: '<div />' } },
       { path: '/posts/:postId', component: { template: '<div />' }, name: 'post' },

@@ -102,7 +102,7 @@ async function save(data: Schema['Draft']) {
   }
 }
 
-async function publish(data?: Schema['Draft']) {
+async function publish(data?: Schema['Draft'], summary?: string) {
   if (busy.value || loaded.value?.state === 'pending') return
   error.value = ''
   notice.value = ''
@@ -112,12 +112,12 @@ async function publish(data?: Schema['Draft']) {
       const result = !pendingSave && saved.value && savedPayload === JSON.stringify(data)
         ? saved.value : await persist(data)
       if (!active) return
-      const { title, originalUrl, source, boardId, reason, bodyMarkdown } = data
+      const { title, originalUrl, source, boardId, reason } = data
       const key = crypto.randomUUID()
       if (data.kind === 'external') {
         if (!title || !originalUrl || !source || !boardId || !reason) return
         recommendation.value = {
-          data: { title, originalUrl, source, boardId, reason, summary: bodyMarkdown, draftId: result.draftId },
+          data: { title, originalUrl, source, boardId, reason, summary, draftId: result.draftId },
           version: result.version, key,
         }
       } else {
@@ -156,6 +156,10 @@ async function publish(data?: Schema['Draft']) {
 <template>
   <main class="panel composer">
     <RouterLink to="/drafts">← 草稿箱</RouterLink>
+    <RouterLink class="receipts" :to="draftId && loaded?.content.kind === 'external'
+      ? '/receipts/drafts/' + draftId : '/receipts'">
+      {{ draftId && loaded?.content.kind === 'external' ? '查看此稿推荐回执' : '我的推荐回执' }}
+    </RouterLink>
     <h1>{{ draftId ? '编辑草稿' : '投稿' }}</h1>
     <p v-if="catalogError" role="alert" class="error">
       板块加载失败。{{ catalogError }}
@@ -182,3 +186,7 @@ async function publish(data?: Schema['Draft']) {
     </template>
   </main>
 </template>
+
+<style scoped>
+.receipts { margin-left: 18px }
+</style>

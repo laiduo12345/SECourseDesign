@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic.json_schema import SkipJsonSchema
 
 from ..community.shared import Key, identifier
@@ -9,8 +9,8 @@ from ..errors import Rejected
 from ..http import csrf_header, errors, session_cookie
 from ..identity.guards import require_member
 from ..identity.models import Identifier
-from .models import Receipt, Recommendation
-from .records import read
+from .models import Receipt, ReceiptsPage, Recommendation
+from .records import list_own, read
 from .service import accept_input
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(session_cookie)])
@@ -51,6 +51,30 @@ def recommend(
             request=request,
             draft_version=version,
             policy=request.app.state.intake_policy,
+        )
+
+
+@router.get(
+    "/receipts",
+    operation_id="myReceipts",
+    response_model_exclude_none=True,
+    responses=errors(401, 403),
+)
+def my_receipts(
+    request: Request,
+    response: Response,
+    draftId: Identifier | SkipJsonSchema[None] = None,
+    cursor: Identifier | SkipJsonSchema[None] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> ReceiptsPage:
+    response.headers["Cache-Control"] = "no-store"
+    with request.app.state.engine.connect() as db:
+        return list_own(
+            db,
+            require_member(db, request),
+            identifier(draftId) if draftId else None,
+            identifier(cursor) if cursor else None,
+            limit,
         )
 
 

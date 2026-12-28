@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from sqlalchemy import Connection, text
 
 from ..errors import Rejected
-from .models import Receipt
+from .models import Receipt, ReceiptEntry, ReceiptsPage
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,36 @@ class Submission:
             "seed": self.seed_id,
             "key": self.key,
         }
+
+
+def list_own(
+    db: Connection, member: int, draft: int | None, cursor: int | None, limit: int
+) -> ReceiptsPage:
+    # Only the submitter can enumerate records, even if the viewer is an admin.
+    # Use the submitted title, never the current private draft or a hidden post.
+    rows = db.execute(
+        text("""
+            SELECT id, submitted_data->>'title' AS title, outcome, draft_id
+            FROM intake_records
+            WHERE member_id = :member
+              AND (CAST(:draft AS bigint) IS NULL OR draft_id = :draft)
+              AND (CAST(:cursor AS bigint) IS NULL OR id < :cursor)
+            ORDER BY id DESC LIMIT :size
+        """),
+        {"member": member, "draft": draft, "cursor": cursor, "size": limit + 1},
+    ).all()
+    return ReceiptsPage(
+        items=[
+            ReceiptEntry(
+                receiptId=str(row.id),
+                title=row.title,
+                outcome=row.outcome,
+                draftId=str(row.draft_id) if row.draft_id is not None else None,
+            )
+            for row in rows[:limit]
+        ],
+        nextCursor=str(rows[limit - 1].id) if len(rows) > limit else None,
+    )
 
 
 def read(db: Connection, viewer: int, receipt_id: int) -> Receipt:

@@ -21,6 +21,27 @@ it.each(kinds)('loads and submits a complete %s draft', async kind => {
   expect(editor.emitted('submit')?.[0]?.[0]).toEqual(initial)
 })
 
+it('keeps external notes, article text and a public summary separate across kind changes', async () => {
+  const initial: Schema['Draft'] = {
+    kind: 'external', title: '推荐', boardId: '1', originalUrl: 'https://example.org/a',
+    source: '原站', reason: '实测', bodyMarkdown: '私有内容',
+  }
+  const editor = mount(DraftEditor, { props: { initial, boards } })
+  const kind = editor.get('select')
+  const body = () => editor.get<HTMLTextAreaElement>('textarea[id$="-bodyMarkdown"]')
+  const summary = () => editor.get<HTMLTextAreaElement>('textarea[id$="-summary"]')
+  expect(summary().element.value).toBe('')
+  await summary().setValue('公开摘要')
+  await kind.setValue('article')
+  expect(body().element.value).toBe('')
+  await body().setValue('站内文章')
+  await kind.setValue('external')
+  expect(body().element.value).toBe('私有内容')
+  await summary().setValue('   ')
+  await editor.get('form').trigger('submit')
+  expect(editor.emitted('submit')?.[0]).toEqual([{ ...initial, tags: [] }])
+})
+
 it('saves partial content and focuses invalid fields without clearing inputs', async () => {
   const editor = mount(DraftEditor, { attachTo: document.body, props: { boards } })
   try {

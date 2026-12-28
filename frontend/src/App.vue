@@ -17,8 +17,16 @@ onMounted(() => {
 onUnmounted(() => document.removeEventListener('visibilitychange', refresh))
 watch(() => [session.ready, session.memberId, route.name], () => {
   if (!session.ready) return
-  if (!session.memberId && route.meta.memberOnly) void router.replace('/login')
-  if (session.memberId && ['login', 'register'].includes(String(route.name))) void router.replace('/')
+  if (!session.memberId && route.meta.memberOnly && !leaving.value) {
+    const query = route.path.startsWith('/receipts') ? { resume: route.fullPath } : {}
+    void router.replace({ name: 'login', query })
+  }
+  if (session.memberId && ['login', 'register'].includes(String(route.name))) {
+    const resume = route.query.resume
+    const receipt = typeof resume === 'string' && resume.startsWith('/receipts') &&
+      ['receipts', 'draft-receipts', 'receipt'].includes(String(router.resolve(resume).name))
+    void router.replace(receipt ? resume : '/')
+  }
 })
 
 async function logout() {

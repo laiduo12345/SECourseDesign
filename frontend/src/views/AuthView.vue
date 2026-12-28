@@ -23,7 +23,8 @@ async function submit() {
   error.value = ''
   try {
     await session.authenticate(props.register, { login: login.value, password: password.value })
-    await router.replace(props.register ? '/login' : '/')
+    // App handles successful sign-in, including resuming a protected receipt.
+    if (props.register) await router.replace('/login')
   } catch (e) {
     error.value = explain(e)
   } finally {

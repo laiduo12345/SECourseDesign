@@ -31,14 +31,16 @@ it('saves the external recommendation and retries with the same version, key and
     expect(view.get('button[type=submit]').text()).toBe('提交外链推荐')
     await view.get('input[id$="-title"]').setValue('外链样本')
     await view.get('select[id$="-boardId"]').setValue('1')
-    await view.get('textarea').setValue('摘要')
+    await view.get('textarea[id$="-bodyMarkdown"]').setValue('个人笔记')
+    await view.get('textarea[id$="-summary"]').setValue('摘要')
     await view.get('input[id$="-originalUrl"]').setValue('https://example.org/article')
     await view.get('input[id$="-source"]').setValue('样本来源')
     await view.get('input[id$="-reason"]').setValue('有参考价值')
     await view.get('form').trigger('submit')
     await flushPromises()
     expect(requests.mock.calls[1][0]).toBe('/api/v1/drafts')
-    expect(JSON.parse(requests.mock.calls[1][1].body).bodyMarkdown).toBe('摘要')
+    expect(JSON.parse(requests.mock.calls[1][1].body).bodyMarkdown).toBe('个人笔记')
+    expect(JSON.parse(requests.mock.calls[1][1].body)).not.toHaveProperty('summary')
     const [path, options] = requests.mock.calls[2]
     expect(path).toBe('/api/v1/recommendations')
     expect(options.headers.get('X-Draft-Version')).toBe('1')
@@ -51,6 +53,37 @@ it('saves the external recommendation and retries with the same version, key and
     await view.get('[role=alert] + button').trigger('click')
     await flushPromises()
     expect(requests.mock.calls[3]).toEqual(requests.mock.calls[2])
+    expect(router.currentRoute.value.fullPath).toBe('/receipts/21?draftId=10')
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('resubmits an existing private draft without copying notes into the recommendation', async () => {
+  const content = {
+    kind: 'external', title: '推荐', boardId: '1', originalUrl: 'https://example.org/a',
+    source: '原站', reason: '实测', bodyMarkdown: 'DRAFT-ONLY-109',
+  }
+  const answer = (body: unknown) => new Response(JSON.stringify(body))
+  const requests = vi.fn()
+    .mockResolvedValueOnce(answer({ boards: [{ id: '1', name: '测试' }] }))
+    .mockResolvedValueOnce(answer({ draftId: '10', version: 1, state: 'draft', content }))
+    .mockResolvedValueOnce(answer({ draftId: '10', version: 2 }))
+    .mockResolvedValueOnce(answer({ receiptId: '21', outcome: 'pending', candidateId: '3' }))
+  vi.stubGlobal('fetch', requests)
+  const router = testRouter()
+  const view = mount(DraftView, {
+    props: { draftId: '10' }, global: { plugins: [router], stubs: { RouterLink: true } },
+  })
+  try {
+    await flushPromises()
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(JSON.parse(requests.mock.calls[2][1].body).bodyMarkdown).toBe(content.bodyMarkdown)
+    expect(requests.mock.calls[3][0]).toBe('/api/v1/recommendations')
+    expect(JSON.parse(requests.mock.calls[3][1].body)).not.toHaveProperty('summary')
+    expect(requests.mock.calls[3][1].body).not.toContain(content.bodyMarkdown)
     expect(router.currentRoute.value.fullPath).toBe('/receipts/21?draftId=10')
   } finally {
     view.unmount()
@@ -152,7 +185,10 @@ it.each(['pending', 'unavailable'])('does not allow saving or publishing a %s dr
   try {
     await flushPromises()
     expect(view.find('.draft-actions').exists()).toBe(false)
-    if (state === 'pending') expect(view.get('textarea').element.disabled).toBe(true)
+    if (state === 'pending') {
+      expect(view.get('textarea').element.disabled).toBe(true)
+      expect(view.find('[to="/receipts/drafts/12"]').exists()).toBe(true)
+    }
     else expect(view.find('textarea').exists()).toBe(false)
     expect(requests).toHaveBeenCalledTimes(2)
   } finally {

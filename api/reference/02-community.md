@@ -1,4 +1,4 @@
-# 内容与讨论 · 18 个操作
+# 内容与讨论 · 19 个操作
 
 [接口总览与通用规则](../README.md) · [OpenAPI 契约](../openapi.yaml)
 
@@ -23,6 +23,7 @@
 | [`addComment`](#op-addcomment) | `POST /posts/{postId}/comments` | 提交评论与回复 | UC-06、19、20 |
 | [`answers`](#op-answers) | `GET /posts/{postId}/answers` | 查看问答答案 | UC-06 |
 | [`addAnswer`](#op-addanswer) | `POST /posts/{postId}/answers` | 提交问答答案 | UC-06、19、20 |
+| [`myReceipts`](#op-myreceipts) | `GET /receipts` | 查询本人的推荐回执 | UC-05 |
 | [`receipt`](#op-receipt) | `GET /receipts/{receiptId}` | 查看推荐进度 | UC-05、10 |
 
 <a id="op-posts"></a>
@@ -1254,6 +1255,67 @@ Content-Type: application/json
 | 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
 | 429 | 超额，返回最早可重试时刻 | `{"code": "RATE_LIMITED", "message": "请求超出额度，请稍后再试。", "retryAt": "2026-12-17T10:10:00Z"}` |
+
+<a id="op-myreceipts"></a>
+
+## 查询本人的推荐回执 · `myReceipts`
+
+`GET /api/v1/receipts`　·　需要登录
+
+UC-05。按回执编号倒序列出本人的推荐，可按稿号筛选。管理员也只列出本人的输入。查询详情时重新判定原帖可见性。
+
+### 请求参数
+
+| 参数 | 位置 | 类型 | 必填 | 说明与约束 |
+| --- | --- | --- | --- | --- |
+| `df_session` | Cookie | string | 是 | 登录时签发的会话令牌 |
+| `draftId` | 查询 | string | 否 | 提交推荐时使用的草稿编号，正整数的十进制字符串 |
+| `cursor` | 查询 | string | 否 | 上一页的末项回执编号，正整数的十进制字符串 |
+| `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
+
+无请求体。
+
+### 请求示例
+
+```http
+GET /api/v1/receipts?draftId=11&cursor=310&limit=20 HTTP/1.1
+Host: community.example.org
+Cookie: df_session=demo-session
+```
+
+### 成功响应 · 200 · `ReceiptsPage`
+
+| 字段 | 类型 | 必填 | 说明与约束 |
+| --- | --- | --- | --- |
+| `items` | ReceiptEntry[] | 是 | 本人的推荐回执 |
+| `items[].receiptId` | string | 是 | 输入回执编号，正整数的十进制字符串 |
+| `items[].title` | string | 是 | 本人推荐时填写的标题，最短长度 1 |
+| `items[].outcome` | string | 是 | 当前处理结果，可选值 `published`、`linked`、`pending`、`returned`、`failed` |
+| `items[].draftId` | string | 否 | 提交时使用的草稿编号，正整数的十进制字符串 |
+| `nextCursor` | string | 否 | 下一页游标，沿用原筛选条件，正整数的十进制字符串 |
+
+**响应示例**
+
+```json
+{
+  "items": [
+    {
+      "receiptId": "301",
+      "title": "PostgreSQL 慢查询排查实践",
+      "outcome": "pending",
+      "draftId": "11"
+    }
+  ]
+}
+```
+
+### 错误响应
+
+| HTTP | 原因 | JSON 示例 |
+| --- | --- | --- |
+| 401 | 会话无效或已退出 | `{"code": "SESSION_EXPIRED", "message": "会话无效或已退出。"}` |
+| 403 | 权限、来源或防伪校验失败 | `{"code": "FORBIDDEN", "message": "权限、来源或防伪校验失败。"}` |
+| 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
 
 <a id="op-receipt"></a>
 

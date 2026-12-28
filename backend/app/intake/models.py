@@ -1,6 +1,6 @@
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, BaseModel, model_validator
+from pydantic import AnyHttpUrl, BaseModel, Field, RootModel, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from ..drafts.models import OriginalUrl
@@ -23,6 +23,39 @@ class SeedItem(BaseModel, extra="forbid"):
             raise ValueError("invalid URL")
         # Validate without rewriting the member's original input.
         AnyHttpUrl(self.originalUrl)
+        return self
+
+
+class SeedRow(SeedItem):
+    """One row of an administrator seed batch (rowKey is unique within the batch)."""
+
+    rowKey: NonEmpty
+
+    @field_validator("rowKey")
+    @classmethod
+    def indexable_key(cls, value: str) -> str:
+        # intake_records indexes the unmodified key together with a bigint.
+        if len(value.encode("utf-8")) > 2600:
+            raise ValueError("rowKey exceeds 2600 UTF-8 bytes")
+        return value
+
+
+class SeedBatch(BaseModel, extra="forbid"):
+    reason: NonEmpty
+    items: list[SeedRow] = Field(min_length=1)
+
+    @field_validator("reason")
+    @classmethod
+    def reason_is_present(cls, value: str) -> str:
+        if not value.strip() or "\x00" in value:
+            raise ValueError("invalid selection reason")
+        return value
+
+    @model_validator(mode="after")
+    def unique_row_keys(self) -> Self:
+        keys = [row.rowKey for row in self.items]
+        if len(keys) != len(set(keys)):
+            raise ValueError("duplicate rowKey in seed batch")
         return self
 
 
@@ -54,3 +87,63 @@ class ReceiptEntry(BaseModel, extra="forbid"):
 class ReceiptsPage(BaseModel, extra="forbid"):
     items: list[ReceiptEntry]
     nextCursor: Identifier | SkipJsonSchema[None] = None
+
+
+class BatchResult(BaseModel, extra="forbid"):
+    receipts: list[Receipt]
+
+
+CandidateStatus = Literal["pending", "published", "linked", "returned", "merged"]
+
+
+class CandidateMatch(BaseModel, extra="forbid"):
+    resourceId: Identifier
+    title: NonEmpty
+    similarity: float = Field(ge=0, le=1)
+
+
+class Candidate(BaseModel, extra="forbid"):
+    candidateId: Identifier
+    status: CandidateStatus
+    title: NonEmpty | SkipJsonSchema[None] = None
+    summary: str | SkipJsonSchema[None] = None
+    originalUrl: OriginalUrl | SkipJsonSchema[None] = None
+    sourceId: Identifier | SkipJsonSchema[None] = None
+    boardId: Identifier | SkipJsonSchema[None] = None
+    reason: NonEmpty
+    submittedReason: NonEmpty | SkipJsonSchema[None] = None
+    matches: list[CandidateMatch]
+    mergedInto: Identifier | SkipJsonSchema[None] = None
+    receiptIds: list[Identifier] | SkipJsonSchema[None] = None
+    attribution: NonEmpty | SkipJsonSchema[None] = None
+
+
+class CandidatesPage(BaseModel, extra="forbid"):
+    items: list[Candidate]
+    nextCursor: Identifier | SkipJsonSchema[None] = None
+
+
+class DecisionReason(BaseModel, extra="forbid"):
+    reason: NonEmpty
+
+    @field_validator("reason")
+    @classmethod
+    def reason_is_present(cls, value: str) -> str:
+        if not value.strip() or "\x00" in value:
+            raise ValueError("invalid decision reason")
+        return value
+
+
+class ApproveReturn(DecisionReason):
+    action: Literal["approve", "return"]
+
+
+class LinkDecision(DecisionReason):
+    action: Literal["link"]
+    resourceId: Identifier
+
+
+class IntakeDecision(RootModel[ApproveReturn | LinkDecision]):
+    """One of approve/return or link, matching the OpenAPI oneOf body."""
+
+    model_config = {"json_schema_extra": {"description": "人工审核决定"}}

@@ -52,6 +52,20 @@ def lock_address(
     return row.id, row.resource_id
 
 
+def compare_for_publication(
+    db: Connection, policy: DedupPolicy | None, title: str, summary: str | None
+) -> list[Match]:
+    """Every new resource holds this lock from the final scan through commit."""
+    if policy is None:
+        raise Rejected(503, "DEDUP_UNAVAILABLE", "外链查重暂不可用，请稍后重试。")
+    # Take a fresh READ COMMITTED snapshot in the query *after* the lock.
+    db.execute(text("SELECT pg_advisory_xact_lock(78, 1)"))
+    matches = policy.matches(db, title, summary)
+    if matches is None or any(not 0 < m.intersection <= m.union for m in matches):
+        raise Rejected(503, "DEDUP_UNAVAILABLE", "查重结果无效，请稍后重试。")
+    return matches
+
+
 def pending_candidate(
     db: Connection, policy: DedupPolicy, address: int, submission: Submission
 ) -> int | None:
@@ -63,14 +77,9 @@ def pending_candidate(
         {"address": address},
     )
     if candidate is None:
-        # Different URLs do not share an address lock. Serialize only the final
-        # comparison + registration so the next scan sees any new resource.
-        db.execute(text("SELECT pg_advisory_xact_lock(78, 1)"))
-        matches = policy.matches(
-            db, submission.data["title"], submission.data.get("summary")
+        matches = compare_for_publication(
+            db, policy, submission.data["title"], submission.data.get("summary")
         )
-        if matches is None or any(not 0 < m.intersection <= m.union for m in matches):
-            raise Rejected(503, "DEDUP_UNAVAILABLE", "查重结果无效，请稍后重试。")
         if not matches:
             return None
         candidate = _create_candidate(db, address, submission, matches)
@@ -92,12 +101,15 @@ def pending_candidate(
     return candidate
 
 
+def match_evidence(matches: list[Match]) -> str:
+    return "，".join(
+        f"原文 {m.resource_id} 命中 {m.intersection}/{m.union}" for m in matches
+    )
+
+
 def _create_candidate(
     db: Connection, address: int, submission: Submission, matches: list[Match]
 ) -> int:
-    evidence = "，".join(
-        f"原文 {m.resource_id} 命中 {m.intersection}/{m.union}" for m in matches
-    )
     candidate = db.execute(
         text("""
             INSERT INTO candidates (address_id, origin_draft_id, title, summary, review_reason)
@@ -108,9 +120,14 @@ def _create_candidate(
             "draft": submission.draft_id,
             "title": submission.data["title"],
             "summary": submission.data.get("summary"),
-            "reason": evidence,
+            "reason": match_evidence(matches),
         },
     ).scalar_one()
+    record_matches(db, candidate, matches)
+    return candidate
+
+
+def record_matches(db: Connection, candidate: int, matches: list[Match]) -> None:
     db.execute(
         text("""
             INSERT INTO candidate_matches (candidate_id, resource_id, similarity)
@@ -125,7 +142,6 @@ def _create_candidate(
             for m in matches
         ],
     )
-    return candidate
 
 
 def publish_new(db: Connection, submission: Submission, address: int) -> int:

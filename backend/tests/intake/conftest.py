@@ -63,3 +63,22 @@ def batch(other, db):
         """)
         )
     return 1
+
+
+@pytest.fixture
+def admin(other, db):
+    """The `other` browser is bob (member id 2); grant only the admin role."""
+    with db.begin():
+        db.execute(
+            text("""
+                INSERT INTO roles(code, name) VALUES ('admin', '管理员')
+                ON CONFLICT (code) DO NOTHING
+            """)
+        )
+        db.execute(
+            text("""
+                INSERT INTO member_roles(member_id, role_code) VALUES (2, 'admin')
+                ON CONFLICT DO NOTHING
+            """)
+        )
+    return other

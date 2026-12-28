@@ -2,6 +2,8 @@
 
 [I1-17 · #78 外链推荐与回执](INTAKE.md) 提供成员推荐、进度查询和种子行接收入口。正式入口使用 [#73 的查重策略](DEDUP.md)，在同一事务中完成地址归并、相似度判定和结果记录。
 
+[I1-18 · #79 种子批量导入与单项复核](SEED-REVIEW.md) 提供 `POST /seed-imports`、`GET /candidates` 和 `POST /candidates/{candidateId}/decision`，覆盖种子逐行接收、`link`/`approve`/`return` 三种裁定、重放与并发。
+
 [I1-06 · #67](https://github.com/laiduo12345/SECourseDesign/issues/67) 提供本人草稿的创建、分页查询、读取、替换和删除。已有库先按[升级说明](../db/README.md)接入草稿版本。下方的本地环境和测试命令适用于身份与草稿两个模块。
 
 [I1-01 · #62](https://github.com/laiduo12345/SECourseDesign/issues/62) 提供注册、登录、查询会话、退出和可复用的身份校验。HTTP 约定见[身份接口](../api/reference/01-identity.md)和 [OpenAPI](../api/openapi.yaml)。下列 PowerShell 命令从仓库根目录执行，使用 Python 3.13 和 PostgreSQL 18。

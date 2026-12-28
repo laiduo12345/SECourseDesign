@@ -21,4 +21,4 @@ python db/verify.py
 
 存在 `docs/testing` 时另运行 `python docs/testing/check_cases.py`。这一步核对测试设计，业务测试仍须在有应用代码后执行。
 
-合并前由组员检查本次提交的两项任务和评审意见，失败先修复再复跑。分支保护的必需检查由仓库管理员配置。I1 应用落地后增加前端构建、后端单元与集成测试，记录核心模块覆盖率，随后执行用户故事演示。
+[应用工作流](../.github/workflows/i1.yml) 在推送和指向 `dev` 的 PR 上运行，检查部署配置、后端测试、前端测试、生产构建和镜像构建。合并前核对当前提交的检查，失败先修复再复跑。按[协作规范](project-operation-rules.md)，`dev` PR 无需 Review，`main` 发布 PR 须经其他成员批准。

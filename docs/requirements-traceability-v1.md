@@ -1,5 +1,7 @@
 # DevForum 需求追溯矩阵 v1
 
+[需求基线与变更](requirements-changes.md) · [按用户故事查看实现提交和验收结果](testing/story-acceptance.md)
+
 ## 功能需求与用例
 
 每行定位到相应的分析类、状态转换或交互。UC-22 和 UC-23 是跨用例验证，分别直接归属 NFR-02 和 NFR-04。FR-22 对应可选扩展 UC-24。

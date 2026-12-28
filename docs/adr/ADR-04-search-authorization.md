@@ -4,7 +4,9 @@
 
 ## 选了什么
 
-首版使用 PostgreSQL 关系查询。对可读原帖的 `posts.title`、`posts.body_markdown`（站内正文或外链可展示摘要）和 `tags.name` 按字面子串匹配，转义通配符，标签使用存在性查询以避免重复。根据入口、访问者可见性和组合筛选条件确定结果集，再分页。最新列表按发布时间和 ID 倒序排列。
+首版使用 PostgreSQL 关系查询。对可读原帖的标题 `posts.title`、可公开正文或摘要和标签 `tags.name` 按字面子串匹配，转义通配符，标签使用存在性查询以避免重复。根据入口、访问者可见性和组合筛选条件确定结果集，再分页。最新列表按发布时间和 ID 倒序排列。
+
+2026-12-28 按 [#54 评审意见](https://github.com/laiduo12345/SECourseDesign/pull/54#pullrequestreview-6505735312) 核对 [I1 检索实现](../../backend/app/reading/service.py)。站内帖检索 `posts.body_markdown`，外链帖按 `posts.public_revision` 读取 `resource_versions.summary`，防止检索到草稿笔记或未公开的新版本。作者修订由[应用服务](../../backend/app/community/management.py)显式更新 `posts.updated_at`。
 
 同一原帖须先通过可见性判定，私有草稿、未公开的原文版本和审核快照不参与公共检索。知识库入口默认按 `knowledge_entries.added_at DESC, posts.id DESC` 排序。选择 updated 时用 `posts.updated_at` 替代收录时间。下一页用上一页末项的时间和编号做严格小于比较。
 

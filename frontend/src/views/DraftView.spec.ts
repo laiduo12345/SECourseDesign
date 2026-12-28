@@ -34,6 +34,7 @@ it('saves a partial draft through the composer and keeps its version for the nex
     expect(view.get('[role=status]').text()).toContain('版本 1')
 
     await view.get('textarea').setValue('补充第二段')
+    expect(view.find('[role=status]').exists()).toBe(false)
     await view.get('.draft-actions button[type=button]').trigger('click')
     await flushPromises()
     expect(requests.mock.calls[2]?.[0]).toBe('/api/v1/drafts/10')

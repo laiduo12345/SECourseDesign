@@ -27,13 +27,35 @@ function clearErrors() {
   for (const field of Object.keys(errors) as Field[]) delete errors[field]
 }
 
+// Escape delimiters on display so appending a new tag cannot split an existing name.
+function tagText(tags: string[] = []) {
+  return tags.map(tag => tag.replace(/[\\,，]/g, '\\$&')).join(', ')
+}
+
+function readTags(value: string) {
+  const original = props.initial?.tags
+  if (original && value === tagText(original)) return [...original]
+  const tags = new Set<string>()
+  let tag = ''
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i]
+    if (char === '\\' && /[\\,，]/.test(value[i + 1] ?? '')) tag += value[++i]
+    else if (char === ',' || char === '，') {
+      if (tag.trim()) tags.add(tag.trim())
+      tag = ''
+    } else tag += char
+  }
+  if (tag.trim()) tags.add(tag.trim())
+  return [...tags]
+}
+
 watch(() => props.initial, draft => {
   Object.assign(form, {
     kind: draft?.kind ?? 'article',
     title: draft?.title ?? '',
     boardId: draft?.boardId ?? '',
     bodyMarkdown: draft?.bodyMarkdown ?? '',
-    tags: draft?.tags?.join(', ') ?? '',
+    tags: tagText(draft?.tags),
     originalUrl: draft?.originalUrl ?? '',
     source: draft?.source ?? '',
     reason: draft?.reason ?? '',
@@ -58,7 +80,7 @@ async function emitDraft(action: 'save' | 'submit') {
     title: form.title.trim() || undefined,
     boardId: form.boardId || undefined,
     bodyMarkdown: form.bodyMarkdown.trim() ? form.bodyMarkdown : undefined,
-    tags: [...new Set(form.tags.split(/[,，]/).map(tag => tag.trim()).filter(Boolean))],
+    tags: readTags(form.tags),
   }
   if (external.value) {
     draft.originalUrl = form.originalUrl.trim() || undefined
@@ -80,7 +102,7 @@ async function emitDraft(action: 'save' | 'submit') {
     errors.originalUrl = '请输入有效的 HTTP 或 HTTPS 地址。'
   }
 
-  const firstError = Object.keys(errors)[0]
+  const firstError = fields.find(field => fieldError(field.name))?.name
   if (firstError) {
     await nextTick()
     document.getElementById(formId + '-' + firstError)?.focus()
@@ -132,7 +154,7 @@ function fieldError(name: typeof fields[number]['name']) {
           placeholder="用 Markdown 记录思路和代码"></textarea>
         <input v-else :id="formId + '-' + field.name" v-model="form[field.name]" :disabled="busy || readOnly"
           :inputmode="field.name === 'originalUrl' ? 'url' : undefined"
-          :placeholder="field.name === 'tags' ? '用逗号分隔多个标签' : undefined"
+          :placeholder="field.name === 'tags' ? '用逗号分隔，标签内的逗号写作 \\,' : undefined"
           :aria-invalid="Boolean(fieldError(field.name))"
           :aria-describedby="fieldError(field.name) ? formId + '-' + field.name + '-error' : undefined" />
         <span v-if="fieldError(field.name)" :id="formId + '-' + field.name + '-error'" class="error" role="alert">

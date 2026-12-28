@@ -3,13 +3,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic.json_schema import SkipJsonSchema
 
-from ..http import csrf_header, errors, session_cookie
+from ..http import DraftVersion, csrf_header, errors, session_cookie
 from ..identity.models import Identifier
 from . import service
 from .models import Draft, DraftResult, DraftsPage, DraftView
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
-DraftVersion = Annotated[int, Header(alias="X-Draft-Version", ge=1)]
 write_headers = {"parameters": [csrf_header]}
 write_errors = errors(401, 403, 404, 409)
 

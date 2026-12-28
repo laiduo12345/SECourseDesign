@@ -505,7 +505,7 @@ Cookie: df_session=demo-session
 
 `POST /api/v1/drafts/{draftId}/publication`　·　需要登录
 
-UC-04。仅作者可发布。检查类型、标题、板块和配额。外链稿走推荐接口。
+UC-04。仅作者可发布。按确认的草稿版本发布，版本过期返回 409 DRAFT_VERSION_CONFLICT。同键重试沿用原版本。外链稿走推荐接口。
 
 ### 请求参数
 
@@ -515,6 +515,7 @@ UC-04。仅作者可发布。检查类型、标题、板块和配额。外链稿
 | `draftId` | 路径 | string | 是 | 草稿编号，正整数的十进制字符串 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Draft-Version` | 请求头 | integer | 是 | 上次读取或保存得到的草稿版本，最小值 1 |
 
 无请求体。
 
@@ -526,6 +527,7 @@ Host: community.example.org
 Cookie: df_session=demo-session
 X-CSRF-Token: demo-csrf-value
 Idempotency-Key: demo-request-67
+X-Draft-Version: 1
 ```
 
 ### 成功响应 · 200 · `PublishResult`

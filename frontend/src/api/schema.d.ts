@@ -135,7 +135,7 @@ export interface paths {
         put?: never;
         /**
          * 发布站内稿件
-         * @description UC-04。仅作者可发布。检查类型、标题、板块和配额。外链稿走推荐接口。
+         * @description UC-04。仅作者可发布。按确认的草稿版本发布，版本过期返回 409 DRAFT_VERSION_CONFLICT。同键重试沿用原版本。外链稿走推荐接口。
          */
         post: operations["publish"];
         delete?: never;
@@ -3790,6 +3790,11 @@ export interface operations {
                  * @example demo-request-67
                  */
                 "Idempotency-Key": components["parameters"]["Key"];
+                /**
+                 * @description 上次读取或保存得到的草稿版本。
+                 * @example 1
+                 */
+                "X-Draft-Version": components["parameters"]["DraftVersion"];
             };
             path: {
                 /**

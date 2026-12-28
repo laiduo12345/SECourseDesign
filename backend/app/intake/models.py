@@ -31,6 +31,14 @@ class SeedRow(SeedItem):
 
     rowKey: NonEmpty
 
+    @field_validator("rowKey")
+    @classmethod
+    def indexable_key(cls, value: str) -> str:
+        # intake_records indexes the unmodified key together with a bigint.
+        if len(value.encode("utf-8")) > 2600:
+            raise ValueError("rowKey exceeds 2600 UTF-8 bytes")
+        return value
+
 
 class SeedBatch(BaseModel, extra="forbid"):
     reason: NonEmpty

@@ -15,8 +15,9 @@ from .policy import DedupPolicy
 from .records import Submission
 
 
-def _eligible(db: Connection, member: int) -> None:
-    if not db.scalar(
+def eligible_for_external(db: Connection, member: int) -> bool:
+    """Use the same current eligibility for submission and reviewed publication."""
+    return db.execute(
         text("""
             SELECT registered_at <= clock_timestamp() - interval '168 hours'
                 AND NOT EXISTS (
@@ -28,7 +29,11 @@ def _eligible(db: Connection, member: int) -> None:
             FROM members WHERE id = :member
         """),
         {"member": member},
-    ):
+    ).scalar_one()
+
+
+def _eligible(db: Connection, member: int) -> None:
+    if not eligible_for_external(db, member):
         raise Rejected(403, "FORBIDDEN", "账号尚不具备外链推荐资格。")
 
 

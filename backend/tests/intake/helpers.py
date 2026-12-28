@@ -51,3 +51,25 @@ def counts(db):
                (SELECT count(*) FROM audit_logs)
     """)
     ).one()
+
+
+def seed_payload(reason="团队遴选：数据库案例"):
+    return {
+        "reason": reason,
+        "items": [
+            {
+                "rowKey": "row-1",
+                "originalUrl": "https://example.org/seed/alpha",
+                "title": "种子文章甲",
+                "source": "团队资料",
+                "boardId": "1",
+            },
+            {
+                "rowKey": "row-2",
+                "originalUrl": "https://example.org/seed/beta",
+                "title": "种子文章乙",
+                "source": "团队资料",
+                "boardId": "1",
+            },
+        ],
+    }

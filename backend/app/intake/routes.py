@@ -32,7 +32,7 @@ CandidateStatus = Literal["pending", "published", "linked", "returned", "merged"
     operation_id="seeds",
     response_model=BatchResult,
     response_model_exclude_none=True,
-    responses=errors(401, 403, 404, 409),
+    responses=errors(401, 403, 404, 409, 503),
     openapi_extra={"parameters": [csrf_header]},
 )
 def seeds(
@@ -77,7 +77,7 @@ def candidates(
     operation_id="decideIntake",
     response_model=Receipt,
     response_model_exclude_none=True,
-    responses=errors(401, 403, 404, 409),
+    responses=errors(401, 403, 404, 409, 503),
     openapi_extra={"parameters": [csrf_header]},
 )
 def decide_intake(

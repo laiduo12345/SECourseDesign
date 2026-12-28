@@ -175,7 +175,7 @@ export interface paths {
         put?: never;
         /**
          * 裁定待发布候选
-         * @description UC-10。限管理员。通过、退回或关联已有原文，仅首个有效决定生效，重放返回原裁定对应的主回执。
+         * @description UC-10。限管理员。通过、退回或关联已有原文，仅首个有效决定生效，重放返回原裁定对应的主回执。通过前复查作者外链资格和匹配依据。作者失去资格或出现新的相似原文时返回 409 并保持待审，管理员应刷新队列核对。
          */
         post: operations["decideIntake"];
         delete?: never;
@@ -795,7 +795,7 @@ export interface paths {
         put?: never;
         /**
          * 批量导入种子
-         * @description UC-10。限管理员，每行按批次和行号去重并保留遴选理由。每行原文链接须为绝对 HTTP(S) 地址，规范化后最多 2600 个 UTF-8 字节。
+         * @description UC-10。限管理员，每行按批次和行号去重并保留遴选理由。行标识和规范化后的原文地址各最多 2600 个 UTF-8 字节。逐行复验权限并提交，中断后可用原请求键重试整批。
          */
         post: operations["seeds"];
         delete?: never;
@@ -813,7 +813,7 @@ export interface paths {
         };
         /**
          * 候选队列及匹配依据
-         * @description UC-10。管理员只查看送审快照和相关原文。
+         * @description UC-10。管理员只查看送审快照和相关原文。关键词在标题、摘要中按不区分大小写的字面子串匹配，百分号和下划线按普通字符处理。
          */
         get: operations["candidates"];
         put?: never;
@@ -2577,7 +2577,7 @@ export interface components {
             reason: string;
             /** @description 条目列表 */
             items: {
-                /** @description 批次内行标识 */
+                /** @description 批次内唯一行标识，最多 2600 个 UTF-8 字节 */
                 rowKey: string;
                 /**
                  * Format: uri
@@ -3389,6 +3389,21 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description 查重服务或数据库暂不可用 */
+        E503: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "DEDUP_UNAVAILABLE",
+                 *       "message": "外链查重暂不可用，请稍后重试。"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
     };
     parameters: {
         /**
@@ -3992,6 +4007,7 @@ export interface operations {
             404: components["responses"]["E404"];
             409: components["responses"]["E409"];
             422: components["responses"]["E422"];
+            503: components["responses"]["E503"];
         };
     };
     retryHarvest: {
@@ -5565,6 +5581,7 @@ export interface operations {
             404: components["responses"]["E404"];
             409: components["responses"]["E409"];
             422: components["responses"]["E422"];
+            503: components["responses"]["E503"];
         };
     };
     candidates: {

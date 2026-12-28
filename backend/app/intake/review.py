@@ -15,14 +15,14 @@ from sqlalchemy import Connection, bindparam, text
 from sqlalchemy.engine import RowMapping
 
 from .. import community
-from ..community.shared import identifier, writer
+from ..community.shared import identifier, recheck_writer, writer
 from ..drafts import repository
 from ..drafts.models import Draft
 from ..drafts.repository import lock_member
 from ..errors import Rejected
 from ..identity.guards import forbidden, require_member
 from ..receipts import Receipt as RequestReceipt
-from . import records
+from . import records, resources
 from .models import (
     ApproveReturn,
     BatchResult,
@@ -35,8 +35,8 @@ from .models import (
     SeedItem,
     Receipt as IntakeReceipt,
 )
-from .resources import MAX_NORMALIZED_URL_BYTES
-from .service import accept_input
+from .policy import DedupPolicy
+from .service import accept_input, eligible_for_external
 
 
 def _require_admin(db: Connection, member: int, *, lock: bool = False) -> None:
@@ -61,11 +61,11 @@ def _validate_seed_batch(db: Connection, request: Request, batch: SeedBatch) -> 
             canonical = policy.normalize(row.originalUrl)
         except ValueError as exc:
             raise Rejected(422, "INVALID_INPUT", "请提供有效的 HTTP(S) 原文地址。") from exc
-        if len(canonical.encode("utf-8")) > MAX_NORMALIZED_URL_BYTES:
+        if len(canonical.encode("utf-8")) > resources.MAX_NORMALIZED_URL_BYTES:
             raise Rejected(
                 422,
                 "INVALID_INPUT",
-                f"规范化后的原文地址不能超过 {MAX_NORMALIZED_URL_BYTES} 个 UTF-8 字节。",
+                f"规范化后的原文地址不能超过 {resources.MAX_NORMALIZED_URL_BYTES} 个 UTF-8 字节。",
             )
         board_ids.add(identifier(row.boardId))
     for board_id in sorted(board_ids):
@@ -77,8 +77,6 @@ def _ensure_seed_batch(
     db: Connection, member: int, key: str, batch: SeedBatch
 ) -> int:
     """Create or replay the batch row; the request key is bound to the batch id."""
-    lock_member(db, member)
-    _require_admin(db, member, lock=True)
     receipt = RequestReceipt(member, "importSeed", "seed-imports", key)
     payload = batch.model_dump()
     prior = receipt.replay(db, payload)
@@ -110,12 +108,20 @@ def import_seed_batch(request: Request, key: str, batch: SeedBatch) -> BatchResu
         member = writer(db, request, key)
         _require_admin(db, member)
         _validate_seed_batch(db, request, batch)
+        lock_member(db, member)
+        _require_admin(db, member, lock=True)
+        recheck_writer(db, member, request)
         batch_id = _ensure_seed_batch(db, member, key, batch)
+        recheck_writer(db, member, request)
 
     receipts = []
     for row in batch.items:
         item = SeedItem(**row.model_dump(exclude={"rowKey"}))
         with state.engine.begin() as db:
+            # The batch transaction released its locks. Each row verifies the
+            # admin grant in accept_input and the session again after waiting.
+            lock_member(db, member)
+            recheck_writer(db, member, request)
             receipt = accept_input(
                 db,
                 row.rowKey,
@@ -123,6 +129,7 @@ def import_seed_batch(request: Request, key: str, batch: SeedBatch) -> BatchResu
                 seed_id=batch_id,
                 policy=state.intake_policy,
             )
+            recheck_writer(db, member, request)
         receipts.append(receipt)
     return BatchResult(receipts=receipts)
 
@@ -136,6 +143,8 @@ def list_candidates(
     cursor: int | None,
     limit: int,
 ) -> CandidatesPage:
+    if q and "\x00" in q:
+        raise Rejected(422, "INVALID_INPUT", "搜索关键词无效。")
     rows = db.execute(
         text("""
             WITH first_input AS (
@@ -157,8 +166,8 @@ def list_candidates(
               AND (CAST(:status AS text) IS NULL OR c.status = CAST(:status AS text))
               AND (
                     CAST(:q AS text) IS NULL
-                    OR COALESCE(c.title, '') ILIKE '%' || CAST(:q AS text) || '%'
-                    OR COALESCE(c.summary, '') ILIKE '%' || CAST(:q AS text) || '%'
+                    OR strpos(lower(c.title), lower(CAST(:q AS text))) > 0
+                    OR strpos(lower(c.summary), lower(CAST(:q AS text))) > 0
                   )
               AND (CAST(:cursor AS bigint) IS NULL OR c.id < CAST(:cursor AS bigint))
             ORDER BY c.id DESC
@@ -244,26 +253,29 @@ def _primary_receipt(db: Connection, candidate_id: int, viewer: int) -> IntakeRe
     return records.read(db, viewer, receipt_id)
 
 
-def _draft_rows(db: Connection, candidate_id: int) -> list[RowMapping]:
-    """Lock every draft attached to a candidate (plus its origin draft if any)."""
-    ids = list(
-        db.scalars(
+def _draft_authors(db: Connection, candidate_id: int) -> dict[int, int]:
+    """Snapshot membership before locking, then verify it under the candidate lock."""
+    return dict(
+        db.execute(
             text("""
-                SELECT draft_id FROM candidate_drafts WHERE candidate_id = :candidate
-                UNION
-                SELECT origin_draft_id FROM candidates
-                WHERE id = :candidate AND origin_draft_id IS NOT NULL
-                ORDER BY 1
+                SELECT id, author_id FROM posts WHERE id IN (
+                    SELECT draft_id FROM candidate_drafts WHERE candidate_id = :candidate
+                    UNION
+                    SELECT origin_draft_id FROM candidates WHERE id = :candidate
+                )
             """),
             {"candidate": candidate_id},
-        )
+        ).all()
     )
+
+
+def _lock_drafts(db: Connection, ids: list[int]) -> list[RowMapping]:
     if not ids:
         return []
     return list(
         db.execute(
             text("""
-                SELECT id, author_id, board_id, title, kind, publication_state, draft_version
+                SELECT id, author_id, board_id, title, publication_state
                 FROM posts WHERE id IN :ids ORDER BY id FOR UPDATE
             """).bindparams(bindparam("ids", expanding=True)),
             {"ids": ids},
@@ -316,11 +328,37 @@ def _require_candidate_address(address: RowMapping | None) -> RowMapping:
     return address
 
 
-def _create_resource(db: Connection, candidate: RowMapping) -> int:
-    title = (candidate["title"] or "").strip()
-    summary = candidate["summary"]
-    if not title:
+def _refresh_matches(
+    db: Connection, candidate: RowMapping, policy: DedupPolicy | None
+) -> bool:
+    """Hold the publication lock and preserve any evidence the reviewer missed."""
+    if not (candidate["title"] or "").strip():
         raise Rejected(422, "INVALID_INPUT", "候选缺少标题，不能发布。")
+    matches = resources.compare_for_publication(
+        db, policy, candidate["title"], candidate["summary"]
+    )
+    known = set(
+        db.scalars(
+            text("SELECT resource_id FROM candidate_matches WHERE candidate_id = :id"),
+            {"id": candidate["id"]},
+        )
+    )
+    additional = [match for match in matches if match.resource_id not in known]
+    if not additional:
+        return False
+    resources.record_matches(db, candidate["id"], additional)
+    db.execute(
+        text("""
+            UPDATE candidates SET review_reason = review_reason || '，' || :evidence
+            WHERE id = :id
+        """),
+        {"id": candidate["id"], "evidence": resources.match_evidence(additional)},
+    )
+    return True
+
+
+def _create_resource(db: Connection, candidate: RowMapping) -> int:
+    summary = candidate["summary"]
     fingerprint = sha256(json.dumps([candidate["title"], summary]).encode()).hexdigest()
     resource_id = db.execute(
         text("INSERT INTO resources DEFAULT VALUES RETURNING id")
@@ -395,15 +433,17 @@ def _restore_drafts(
 def decide_candidate(
     db: Connection,
     *,
+    request: Request,
     candidate_id: int,
     reviewer: int,
     decision: IntakeDecision,
-) -> IntakeReceipt:
+) -> IntakeReceipt | None:
+    """Return None only when new match evidence needs to commit before a 409."""
     action, outcome, target_resource, reason = _decision_parts(decision)
 
     pre = db.execute(
         text("""
-            SELECT id, address_id, origin_draft_id, origin_source_id, status
+            SELECT address_id, origin_draft_id
             FROM candidates WHERE id = :id
         """),
         {"id": candidate_id},
@@ -412,26 +452,14 @@ def decide_candidate(
         raise Rejected(404, "NOT_FOUND", "候选不存在。")
 
     # Lock order mirrors accept_input: members -> drafts -> address -> candidate.
-    pre_drafts = db.execute(
-        text("""
-            SELECT p.id, p.author_id, p.board_id, p.title, p.kind,
-                   p.publication_state, p.draft_version
-            FROM posts p
-            WHERE p.id IN (
-                SELECT draft_id FROM candidate_drafts WHERE candidate_id = :candidate
-                UNION
-                SELECT origin_draft_id FROM candidates
-                WHERE id = :candidate AND origin_draft_id IS NOT NULL
-            )
-            ORDER BY p.id
-        """),
-        {"candidate": candidate_id},
-    ).mappings().all()
-    member_ids = {int(draft["author_id"]) for draft in pre_drafts if draft["author_id"] is not None}
+    # A reviewer can also be a contributing author. Never lock them separately.
+    authors = _draft_authors(db, candidate_id)
+    member_ids = {reviewer}
+    member_ids.update(author for author in authors.values() if author is not None)
     first_member = db.scalar(
         text("""
             SELECT member_id FROM intake_records
-            WHERE candidate_id = :candidate AND member_id IS NOT NULL
+            WHERE candidate_id = :candidate
             ORDER BY id LIMIT 1
         """),
         {"candidate": candidate_id},
@@ -440,13 +468,8 @@ def decide_candidate(
         member_ids.add(int(first_member))
     for member_id in sorted(member_ids):
         lock_member(db, member_id)
-    if pre_drafts:
-        ids = [draft["id"] for draft in pre_drafts]
-        db.execute(
-            text("SELECT id FROM posts WHERE id IN :ids ORDER BY id FOR UPDATE")
-            .bindparams(bindparam("ids", expanding=True)),
-            {"ids": ids},
-        )
+    _require_admin(db, reviewer, lock=True)
+    drafts = _lock_drafts(db, list(authors))
 
     address = None
     if pre["address_id"] is not None:
@@ -464,6 +487,7 @@ def decide_candidate(
         text("SELECT * FROM candidates WHERE id = :id FOR UPDATE"),
         {"id": candidate_id},
     ).mappings().one()
+    recheck_writer(db, reviewer, request)
     if candidate["address_id"] != pre["address_id"]:
         raise Rejected(409, "STATE_CONFLICT", "候选地址已变化，请重试。")
 
@@ -490,7 +514,13 @@ def decide_candidate(
     if existing is not None:
         raise Rejected(409, "STATE_CONFLICT", "候选状态不一致，请刷新后重试。")
 
-    drafts = _draft_rows(db, candidate_id)
+    # An input may have joined while we waited. Do not take additional member
+    # or draft locks after the address lock, which would reverse lock order.
+    if (
+        candidate["origin_draft_id"] != pre["origin_draft_id"]
+        or _draft_authors(db, candidate_id) != authors
+    ):
+        raise Rejected(409, "STATE_CONFLICT", "送审稿归属已变化，请刷新后重试。")
     if any(draft["publication_state"] != "pending" for draft in drafts):
         raise Rejected(409, "STATE_CONFLICT", "送审稿状态已变化，请刷新后重试。")
     inputs = list(
@@ -503,6 +533,9 @@ def decide_candidate(
             {"candidate": candidate_id},
         ).mappings()
     )
+
+    if inputs and inputs[0]["member_id"] != first_member:
+        raise Rejected(409, "STATE_CONFLICT", "候选提交人已变化，请刷新后重试。")
 
     before = {
         "status": candidate["status"],
@@ -568,6 +601,13 @@ def decide_candidate(
             raise Rejected(422, "INVALID_INPUT", "候选缺少标题，不能发布。")
         if db.scalar(text("SELECT id FROM boards WHERE id = :id"), {"id": board_id}) is None:
             raise Rejected(422, "INVALID_INPUT", "候选板块不存在，不能发布。")
+
+        if _refresh_matches(db, candidate, request.app.state.intake_policy):
+            return None
+        # The comparison lock can outlive the author's original eligibility.
+        author = origin["author_id"] if origin is not None else first_member
+        if author is not None and not eligible_for_external(db, author):
+            raise Rejected(409, "STATE_CONFLICT", "投稿人当前不具备外链发布资格。")
 
         new_resource = _create_resource(db, candidate)
         if db.execute(
@@ -666,11 +706,15 @@ def get_candidates(request: Request, *, source_id, status, q, cursor, limit) -> 
 def decide(request: Request, candidate_id: int, decision: IntakeDecision, key: str) -> IntakeReceipt:
     with request.app.state.engine.begin() as db:
         member = writer(db, request, key)
-        lock_member(db, member)
-        _require_admin(db, member, lock=True)
-        return decide_candidate(
+        _require_admin(db, member)
+        receipt = decide_candidate(
             db,
+            request=request,
             candidate_id=candidate_id,
             reviewer=member,
             decision=decision,
         )
+        recheck_writer(db, member, request)
+    if receipt is None:
+        raise Rejected(409, "STATE_CONFLICT", "发现新的相似原文，请核对更新后的匹配依据再裁定。")
+    return receipt

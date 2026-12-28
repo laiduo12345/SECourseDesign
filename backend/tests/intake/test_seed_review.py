@@ -2,59 +2,17 @@
 
 from concurrent.futures import ThreadPoolExecutor
 
-import pytest
 from sqlalchemy import text
 
 from backend.tests.community.helpers import check_response
 from backend.tests.drafts.helpers import write_headers
 from backend.tests.identity.helpers import error
 
-from .helpers import ITEM, SIMILAR, URL, draft, recommend
+from .helpers import ITEM, SIMILAR, draft, recommend, seed_payload
 
 SEED_PATH = "/seed-imports"
 CANDIDATES = "/candidates"
 DECISION = "/candidates/{candidateId}/decision"
-
-
-@pytest.fixture
-def admin(other, db):
-    """The `other` browser is bob (member id 2); grant only the admin role."""
-    with db.begin():
-        db.execute(
-            text("""
-                INSERT INTO roles(code, name) VALUES ('admin', '管理员')
-                ON CONFLICT (code) DO NOTHING
-            """)
-        )
-        db.execute(
-            text("""
-                INSERT INTO member_roles(member_id, role_code) VALUES (2, 'admin')
-                ON CONFLICT DO NOTHING
-            """)
-        )
-    return other
-
-
-def seed_payload(reason="团队遴选：数据库案例"):
-    return {
-        "reason": reason,
-        "items": [
-            {
-                "rowKey": "row-1",
-                "originalUrl": "https://example.org/seed/alpha",
-                "title": "种子文章甲",
-                "source": "团队资料",
-                "boardId": "1",
-            },
-            {
-                "rowKey": "row-2",
-                "originalUrl": "https://example.org/seed/beta",
-                "title": "种子文章乙",
-                "source": "团队资料",
-                "boardId": "1",
-            },
-        ],
-    }
 
 
 def _pending_candidate(author, admin):

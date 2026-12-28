@@ -6,7 +6,8 @@
 
 - 仅管理员；需要登录 Cookie、`X-CSRF-Token` 和 `Idempotency-Key`。
 - 请求体：`{"reason":"团队遴选理由","items":[{"rowKey":"row-1","originalUrl":"https://…","title":"…","source":"…","boardId":"1"}]}`；`rowKey` 批内唯一，整批 `items` 至少一行。
-- 先在独立事务中校验整批：URL 可规范化且不超过 2600 个 UTF-8 字节、板块存在、`rowKey` 唯一。通过后创建/复用 `seed_imports` 批次并绑定请求键与批次的对应关系；之后每行在独立事务中调用 `accept_input`，加入 `reason=批次理由`。
+- 创建批次前校验所有行的板块、地址和行标识。规范地址与原始 `rowKey` 各最多 2600 个 UTF-8 字节。超长返回 422，不创建批次或回执。通过后创建或复用 `seed_imports`，逐行在独立事务中调用 `accept_input` 并保留批次理由。
+- 绑定批次与逐行提交时复验管理员角色、会话和账号限制。排队期间退出返回 401，封禁或禁言返回 403。当前行回滚，已提交行保留。恢复权限后可用原键和原请求继续。
 - 同一管理员用同一 `Idempotency-Key` 重放同一请求，取回原批次，逐行返回原回执，不新增 `seed_imports`、`intake_records`、原文、公开帖或审计；同键换内容返回 `409 IDEMPOTENCY_CONFLICT`。
 - 新地址按 #73/#78 的统一路径分流：无匹配直接常规发布（种子公开帖 `author_id` 为空），命中相似原文则进入待审候选；已在同地址/候选上的输入挂到原记录。
 - 返回 `BatchResult.receipts`，顺序与 `items` 一致。逐行事务的失败只回滚该行；用同一请求键重试会复用批次并跳过已成功的行。
@@ -19,7 +20,7 @@
 | --- | --- |
 | `sourceId` | 按候选首次采集源过滤，I1 种子/推荐候选通常为空 |
 | `status` | `pending`、`published`、`linked`、`returned`、`merged`；常用 `status=pending` |
-| `q` | 在候选快照标题/摘要中不区分大小写搜索 |
+| `q` | 在候选快照标题、摘要中匹配字面子串，忽略大小写。`%`、`_` 和反斜杠按普通字符处理 |
 | `cursor` / `limit` | 按候选编号倒序分页，`limit` 1～100，默认 20 |
 
 每个条目返回候选快照 `title/summary`、最早输入保留的 `originalUrl`、`boardId` 与 `submittedReason`、`review_reason`（`reason`）、`matches`（资源编号、当前版本标题、相似度 0～1）、全部 `receiptIds`、`mergedInto` 和当前 `status`。只向管理员展示送审快照；不返回成员私稿正文。
@@ -34,7 +35,9 @@
 {"action":"return","reason":"缺少可核验署名"}
 ```
 
-所有动作必须有非空理由。实现按以下顺序加锁：相关成员（发起稿作者/提交者）→ 候选送审稿 → 候选地址 → 候选行；随后按当前状态复验。首个有效决定生效，`intake_decisions` 每个候选只有一行。
+所有动作必须有非空理由。审核人、送审稿作者和首位提交者统一按成员编号升序加锁，再锁送审稿、地址和候选。锁后复验会话、权限、稿件归属及候选状态。首个有效决定生效，`intake_decisions` 每个候选只有一行。
+
+通过前与新输入共用事务锁 `pg_advisory_xact_lock(78, 1)`，重新查重并持锁到提交。若出现新的相似原文，只补充候选的匹配依据，返回 409，管理员刷新后重新裁定。查重不可用时返回 503。成员推荐还会复查实际发布作者的外链资格，资格变化时返回 409。上述情况均保持待审，不新增决定或公开帖，仍可关联或退回。
 
 | 动作 | 回执/状态 | 地址与原文 | 公开帖 | 送审稿 |
 | --- | --- | --- | --- | --- |
@@ -50,6 +53,7 @@
 
 ```sh
 python -m pytest -q backend/tests/intake/test_seed_review.py
+python -m pytest -q backend/tests/intake/test_review_transactions.py
 python -m pytest -q backend/tests/intake
 python -m pytest -q backend/tests
 ```
@@ -65,4 +69,4 @@ python -m pytest -q backend/tests
 - `test_return_and_missing_link_cannot_publish`：退回回执/理由/稿件恢复，缺链接候选不能强行发布。
 - `test_concurrent_decisions_leave_one_winner`：两个管理员同时 approve/return，仅一个 200、另一个 409，只留一条决定与审计。
 
-本次新增 8 个测试；完整 intake 套件 47 passed，完整后端套件 191 passed（本地 PostgreSQL 18.6 实跑结果）。
+初版新增 8 个测试，接收套件 47 项和完整后端套件 191 项通过。后续[事务回归测试](tests/intake/test_review_transactions.py)覆盖管理员封禁、排队时退出及原批次续跑、投稿人资格变化、两位作者同时裁定、查重与审核的两种提交顺序、查重故障、行标识字节边界和字面搜索。

@@ -27,7 +27,7 @@
 
 `POST /api/v1/candidates/{candidateId}/decision`　·　需要登录
 
-UC-10。限管理员。通过、退回或关联已有原文，仅首个有效决定生效，重放返回原裁定对应的主回执。
+UC-10。限管理员。通过、退回或关联已有原文，仅首个有效决定生效，重放返回原裁定对应的主回执。通过前复查作者外链资格和匹配依据。作者失去资格或出现新的相似原文时返回 409 并保持待审，管理员应刷新队列核对。
 
 ### 请求参数
 
@@ -106,6 +106,7 @@ Content-Type: application/json
 | 404 | 资源不存在或不可见 | `{"code": "NOT_FOUND", "message": "资源不存在或不可见。"}` |
 | 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
+| 503 | 查重服务或数据库暂不可用 | `{"code": "DEDUP_UNAVAILABLE", "message": "外链查重暂不可用，请稍后重试。"}` |
 
 <a id="op-retryharvest"></a>
 
@@ -764,7 +765,7 @@ Cookie: df_session=demo-session
 
 `POST /api/v1/seed-imports`　·　需要登录
 
-UC-10。限管理员，每行按批次和行号去重并保留遴选理由。每行原文链接须为绝对 HTTP(S) 地址，规范化后最多 2600 个 UTF-8 字节。
+UC-10。限管理员，每行按批次和行号去重并保留遴选理由。行标识和规范化后的原文地址各最多 2600 个 UTF-8 字节。逐行复验权限并提交，中断后可用原请求键重试整批。
 
 ### 请求参数
 
@@ -780,7 +781,7 @@ UC-10。限管理员，每行按批次和行号去重并保留遴选理由。每
 | --- | --- | --- | --- |
 | `reason` | string | 是 | 须填写具体理由，最短长度 1 |
 | `items` | object[] | 是 | 条目列表，最少元素 1 |
-| `items[].rowKey` | string | 是 | 批次内行标识，最短长度 1 |
+| `items[].rowKey` | string | 是 | 批次内唯一行标识，最多 2600 个 UTF-8 字节，最短长度 1 |
 | `items[].originalUrl` | string (uri) | 是 | 绝对 HTTP(S) 原文地址，去掉锚点和 utm_* 参数后最多 2600 个 UTF-8 字节，仅 HTTP(S) |
 | `items[].title` | string | 是 | 标题，最短长度 1 |
 | `items[].source` | string | 是 | 来源名称，最短长度 1 |
@@ -845,6 +846,7 @@ Content-Type: application/json
 | 404 | 资源不存在或不可见 | `{"code": "NOT_FOUND", "message": "资源不存在或不可见。"}` |
 | 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
+| 503 | 查重服务或数据库暂不可用 | `{"code": "DEDUP_UNAVAILABLE", "message": "外链查重暂不可用，请稍后重试。"}` |
 
 <a id="op-candidates"></a>
 
@@ -852,7 +854,7 @@ Content-Type: application/json
 
 `GET /api/v1/candidates`　·　需要登录
 
-UC-10。管理员只查看送审快照和相关原文。
+UC-10。管理员只查看送审快照和相关原文。关键词在标题、摘要中按不区分大小写的字面子串匹配，百分号和下划线按普通字符处理。
 
 ### 请求参数
 

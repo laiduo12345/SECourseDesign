@@ -1,8 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import hljs from 'highlight.js/lib/common'
 import MarkdownIt from 'markdown-it'
+import 'highlight.js/styles/github-dark.css'
+
 const props = defineProps<{ source: string }>()
-const markdown = new MarkdownIt({html: false, linkify: false, breaks: true})
+const markdown = new MarkdownIt({
+  html: false,
+  linkify: false,
+  breaks: true,
+  highlight(source, language) {
+    if (!language || !hljs.getLanguage(language)) return ''
+    return hljs.highlight(source, { language, ignoreIllegals: true }).value
+  },
+})
 markdown.disable('image')
 markdown.validateLink = href => {
   try { return /^https?:\/\//i.test(href) && !!new URL(href).hostname } catch { return false }

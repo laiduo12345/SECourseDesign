@@ -14,8 +14,8 @@ from .helpers import assert_logout_while_waiting, question
 
 
 def prepare(db):
-    publish(db, 1, 1, "q")
-    publish(db, 1, 3, "other")
+    publish(db, 1, 1, "q", version=1)
+    publish(db, 1, 3, "other", version=1)
     for member in (2, 3):
         contribute(db, member, 1, "a", AnswerInput(body=str(member)))
     contribute(db, 2, 3, "b", AnswerInput(body="only one"))

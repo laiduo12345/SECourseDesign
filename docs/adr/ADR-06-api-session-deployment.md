@@ -1,6 +1,6 @@
 # ADR-06　契约、会话与部署
 
-待评审　·　[决策目录](README.md)　·　[系统架构](../design/architecture.md)
+[评审记录](../design/review.md)　·　[决策目录](README.md)　·　[系统架构](../design/architecture.md)
 
 ## 选了什么
 

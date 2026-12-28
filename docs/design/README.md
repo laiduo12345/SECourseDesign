@@ -1,6 +1,6 @@
 # DevForum 概要设计规约
 
-设计基线 v1.0 · 待评审
+设计基线 v1.0 · 已完成组内评审，意见处理和签字情况见[评审单](review.md)
 
 [需求规格说明书](../srs.md) · [需求分析规约](../requirements-analysis.md) · [设计追溯矩阵](traceability.md) · [评审记录](review.md)
 

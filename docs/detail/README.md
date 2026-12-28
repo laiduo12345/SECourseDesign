@@ -1,6 +1,6 @@
 # DevForum 详细设计规约
 
-评审稿 · 概要设计基线 [abf50dc](https://github.com/laiduo12345/SECourseDesign/commit/abf50dc25bd88c80b532d10168e0e0ad93fed580)
+组内评审记录见下表及评审单 · 概要设计基线 [abf50dc](https://github.com/laiduo12345/SECourseDesign/commit/abf50dc25bd88c80b532d10168e0e0ad93fed580)
 
 [评审单](review.md) · [需求规格](../srs.md) · [概要设计](../design/README.md) · [设计追溯矩阵](../design/traceability.md) · [API 操作索引](../../api/README.md)
 
@@ -8,7 +8,7 @@
 
 ## 评审材料
 
-各项独立提交给 `dev`。点击材料查看被审提交中的固定版本，包括图源与 SVG。工作树路径供全部变更集成后查阅。评审时若分支有后续提交，请以对应 PR 的最新差异为准。
+表中链接固定到当时的 PR 版本。最新内容请按工作树路径查阅。各项结论、后续修订及尚缺的确认见[详细设计评审单](review.md)。
 
 | 材料 | 评审入口 | 工作树路径 | 核对内容 |
 | --- | --- | --- | --- |
@@ -50,9 +50,9 @@
 | 跨模块恢复与访问 | FR-06、07、14、15、17、18，NFR-07 · UC-06、07、14、15、17、18 | SQ-04、07、10 · `adoptions`、`moderation_decisions`、`knowledge_entries` | AT-04、05，FT-03、06、08、11，IT-03，QT-07 |
 | DEP-01 | NFR-01～08 · UC-07、22、23 等 | 浏览器、Nginx、FastAPI、Worker、PostgreSQL 与持久卷 | DEP-T1～T4，QT-01～08 |
 
-## 进入编码前
+## 集成与验证
 
-先按[评审单](review.md)核对设计和未决事项。通过后优先完成 I1 双账号演示，作者退出前保存草稿，再登录继续编辑，另一成员在发布前不可读、发布后可检索。后续补全推荐复核和问答。采集与治理在 I2 启用，动态资格与知识沉淀在 I3 验收。各轮范围与验收条件以[迭代计划](https://github.com/laiduo12345/SECourseDesign/blob/84eabade0e6f7bdc4b1710ff1480996b3ffa21b5/docs/iterations.md)与小组确认结果为准。
+按[评审单](review.md)核对设计和未决事项。I1 双账号演示中，作者退出前保存草稿，再登录继续编辑，另一成员在发布前不可读、发布后可检索。后续补全推荐复核和问答。采集与治理在 I2 启用，动态资格与知识沉淀在 I3 验收。各轮范围与验收条件以[迭代计划](../iterations.md)与小组确认结果为准。
 
 完整材料集成后，在仓库根目录依次执行下列检查。先按[环境说明](https://github.com/laiduo12345/SECourseDesign/blob/983f07fcc5a81f303ddf839d7ef7a22079439da3/docs/continuous-integration.md)安装依赖并准备固定镜像。
 

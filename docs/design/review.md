@@ -13,22 +13,24 @@
 | [#48](https://github.com/laiduo12345/SECourseDesign/pull/48) · `a2e0967` | 接口契约 | [22ays 提出澄清意见](https://github.com/laiduo12345/SECourseDesign/pull/48#pullrequestreview-6405891719) | [LiuHaonuo 留言通过](https://github.com/laiduo12345/SECourseDesign/pull/48#issuecomment-7832519190) |
 | [#49](https://github.com/laiduo12345/SECourseDesign/pull/49) · `a4a4bf7` | 规约与追溯 | [22ays 批准](https://github.com/laiduo12345/SECourseDesign/pull/49#pullrequestreview-6406079933) | 无其他留言 |
 
-## 评审意见处理与复测
+## 修订与复核
 
-| 来源 | 本轮拟修订内容 | 复核方法 |
+2026-12-25，[#54](https://github.com/laiduo12345/SECourseDesign/pull/54) 的 [e1c81d3](https://github.com/laiduo12345/SECourseDesign/commit/e1c81d3c80163048be47e6dfd6b5239bacc45c49) 修订接口契约、手册和 ADR-04。[22ays 批准](https://github.com/laiduo12345/SECourseDesign/pull/54#pullrequestreview-6505735312)，[LiuHaonuo 留言同意合并](https://github.com/laiduo12345/SECourseDesign/pull/54#issuecomment-8057355669)。[22ays 在 #61 确认接口侧 R4](https://github.com/laiduo12345/SECourseDesign/pull/61#pullrequestreview-6505775318)。以下按原意见列出设计结论和后续验证，日期为北京时间。
+
+| 原意见 | 处理与复核结论 | 实现和验证范围 |
 | --- | --- | --- |
-| #42 · 22ays | [ADR-04](../adr/ADR-04-search-authorization.md) 明确关键词涉及的列，单列关注流的查询与索引评估 | 设置仅正文或标签命中的记录，检查草稿不泄露、关注多路命中只出现一次。NFR-01 两项分别统计 |
-| [#46 · 1608472939](https://github.com/laiduo12345/SECourseDesign/pull/46#pullrequestreview-6405259891) | [恢复契约](../../api/reference/05-governance.md#op-restore) 补上当前生效决定检查 | 隐藏、恢复、再次隐藏后，用新键引用第一次决定，预期 409。重放原恢复请求不改变当前状态 |
-| [#48 · 1608472939](https://github.com/laiduo12345/SECourseDesign/pull/48#pullrequestreview-6405260499) | [采纳契约](../../api/reference/02-community.md#op-adopt) 明确回执与当前状态的区别 | 改选 B 后重放 A 的请求，重查答案后仍只有 B 被采纳 |
-| #48 · 22ays | [检索契约](../../api/reference/02-community.md#op-posts) 补默认排序和知识库并列规则 | 构造收录与更新顺序相反的帖子，比较默认与 updated 各自的第二页，核对无重复、无遗漏 |
+| [22ays · #42](https://github.com/laiduo12345/SECourseDesign/pull/42#pullrequestreview-6405853880) 提出检索字段和关注流性能口径不明确 | [ADR-04](../adr/ADR-04-search-authorization.md) 明确标题、正文或可展示摘要、标签。关注流去重和索引评估单列，保留 NFR-01 原有两项基准。 | [#9](https://github.com/laiduo12345/SECourseDesign/issues/9) 覆盖公开组合检索，[#10](https://github.com/laiduo12345/SECourseDesign/issues/10) 留有两组测量。关注流执行计划仍属 I3。 |
+| [1608472939 · #46](https://github.com/laiduo12345/SECourseDesign/pull/46#pullrequestreview-6405259891) 提出再次隐藏后不能引用首次决定恢复 | [恢复契约](../../api/reference/05-governance.md#op-restore) 复查当前生效决定。旧请求重放只返回回执，用新键引用失效决定返回 409。 | [#23](https://github.com/laiduo12345/SECourseDesign/issues/23) · FT-06 · [旧决定与板块权限回归](../../backend/tests/community/test_governance.py)。 |
+| [1608472939 · #48](https://github.com/laiduo12345/SECourseDesign/pull/48#pullrequestreview-6405260499) 提出旧采纳回执可能覆盖新状态 | [采纳契约](../../api/reference/02-community.md#op-adopt) 要求客户端重新查询答案，依据当前标记展示。 | [#21](https://github.com/laiduo12345/SECourseDesign/issues/21) · FT-03 · [采纳重放](../../backend/tests/community/test_adoption.py)及[前端重试](../../frontend/src/community/Discussion.retry.spec.ts)。 |
+| [22ays · #48](https://github.com/laiduo12345/SECourseDesign/pull/48#pullrequestreview-6405891719) 要求明确默认排序及知识库翻页 | [检索契约](../../api/reference/02-community.md#op-posts) 默认 latest。知识库按收录时间和帖子号倒序，updated 按更新时间和帖子号倒序。 | FT-11 已有[常规分页测试](../../backend/tests/reading/test_reading.py)。FT-08 的知识库排序留到 I3 验证。 |
 
-本轮修改需重新评审。表中列出的是预期结果，实际运行记录待应用实现后补充。架构决策人、接口负责人及规约评审人签字均待本人填写，需附日期、版本和结论。
+### #54 的两项后续核查
 
-## 复核步骤
+2026-12-28 对照 [177b6b8](https://github.com/laiduo12345/SECourseDesign/commit/177b6b83c4cf715d0a002cfb56fc2b9e8b6691c3) 核查了两个非阻塞问题，[e91498e](https://github.com/laiduo12345/SECourseDesign/commit/e91498ec09df05001a1fc94881361dd8908a5ead) 同步说明。外链摘要取自与公开版本匹配的 `resource_versions.summary`，站内正文取自 `posts.body_markdown`。这与初稿中两者共用一列的假设有差异。见 [检索表达式与版本连接](https://github.com/laiduo12345/SECourseDesign/blob/177b6b83c4cf715d0a002cfb56fc2b9e8b6691c3/backend/app/reading/service.py#L39-L50) 和 [公开版本回归](https://github.com/laiduo12345/SECourseDesign/blob/177b6b83c4cf715d0a002cfb56fc2b9e8b6691c3/backend/tests/reading/test_reading.py#L139-L159)。作者修订由 [管理服务](https://github.com/laiduo12345/SECourseDesign/blob/177b6b83c4cf715d0a002cfb56fc2b9e8b6691c3/backend/app/community/management.py#L90-L99) 显式写入 `updated_at`。
 
-1. 对各 PR 检查实际变更、关联需求、验证命令与结果。至少一位其他成员在 GitHub 上留下真实评审。
-2. 记录问题涉及的设计编号、责任人、修订提交与复核结论。若涉及业务口径变更，按[仓库协作规范](../project-operation-rules.md)登记或关联需求 Issue 并重新评估。
-3. 对应责任人确认架构决策和接口契约，规约评审通过后补充签字、日期及版本证据。未解决的意见保留在原讨论中。
+### 评审边界
+
+[#87](https://github.com/laiduo12345/SECourseDesign/pull/87) 将设计和测试材料合入 `main`。架构负责人、教师等独立签字仅在有本人记录时登记。详见[详细设计评审单](../detail/review.md)。后续变更按[协作规范](../project-operation-rules.md)处理，涉及业务规则时更新[需求变更记录](../requirements-changes.md)。
 
 ## 关键场景复核
 

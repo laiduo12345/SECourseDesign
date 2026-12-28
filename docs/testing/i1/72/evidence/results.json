@@ -1,0 +1,197 @@
+{
+  "commit": "7a99e34dffbb3a0168443a453f106e8ecf3ec7cf",
+  "started": "2026-12-28T21:45:49.888782+08:00",
+  "python": "3.13.7",
+  "packages": {
+    "playwright": "1.64.1",
+    "cryptography": "46.0.5"
+  },
+  "scripts": {
+    "i1_demo.py": "06fbc0ca139f49c2dff1660319ded2a0645a0df33bd0be71499a2c5642d4a484",
+    "i1_browser.py": "d687970037a3b6c2faa5435689a92b0c4181d459d0a3e7c938cd893c7651b8d3"
+  },
+  "compose": "5.6.1",
+  "engine": "29.9.2",
+  "runs": [
+    {
+      "width": 360,
+      "passed": true,
+      "empty": {
+        "members": 0,
+        "posts": 0,
+        "boards": 0
+      },
+      "sample": "i1-db-sample-2026.12-v1: sample assertions PASS",
+      "database": "18.7 (Debian 18.7-1.pgdg13+5)",
+      "keyword": "trace34276306",
+      "tag": "log34276306",
+      "member_counts": [
+        7,
+        8,
+        9
+      ],
+      "duplicate": 409,
+      "draft_before": {
+        "draft": "9",
+        "version": 1,
+        "state": "draft",
+        "content_sha256": "3f25aa54b38a89dd8a9e46b7398fc8b50faefc1b3f0edda3bf67b5c05293e0d3"
+      },
+      "guest_publish": 401,
+      "reader_get": 404,
+      "reader_put": 404,
+      "public_link": 404,
+      "private_hits": 0,
+      "persistence": {
+        "before": {
+          "postgres_started": "2026-12-28 13:45:57.174055+00",
+          "db": {
+            "container": "980447be1e16",
+            "image": "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"
+          },
+          "api": {
+            "container": "f7c1d08babc1",
+            "image": "sha256:7353f118ed54ee652332f3793584f3e488a25e7312b3e79146badbbca2ab8d69"
+          },
+          "web": {
+            "container": "6c2106dea817",
+            "image": "sha256:908bec9c5f35386e8573a9a5d87b0de8e998f79a5031a89def8226edf9def1f0"
+          }
+        },
+        "after": {
+          "postgres_started": "2026-12-28 13:46:12.532548+00",
+          "db": {
+            "container": "980447be1e16",
+            "image": "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"
+          },
+          "api": {
+            "container": "d4a4a47ae80d",
+            "image": "sha256:7353f118ed54ee652332f3793584f3e488a25e7312b3e79146badbbca2ab8d69"
+          },
+          "web": {
+            "container": "a79dcbe341b0",
+            "image": "sha256:908bec9c5f35386e8573a9a5d87b0de8e998f79a5031a89def8226edf9def1f0"
+          }
+        }
+      },
+      "draft_after": {
+        "draft": "9",
+        "version": 1,
+        "state": "draft",
+        "content_sha256": "3f25aa54b38a89dd8a9e46b7398fc8b50faefc1b3f0edda3bf67b5c05293e0d3"
+      },
+      "missing_board": 422,
+      "post": "9",
+      "publish_statuses": [
+        200,
+        200
+      ],
+      "published_version": 2,
+      "same_key": true,
+      "new_actions": 1,
+      "new_receipts": 1,
+      "public_hits": 1,
+      "code_intact": true,
+      "revoked_retry": 401,
+      "revoked_new_publish": 401,
+      "control_still_private": true,
+      "public_counts": [
+        5,
+        6,
+        6
+      ]
+    },
+    {
+      "width": 1280,
+      "passed": true,
+      "empty": {
+        "members": 0,
+        "posts": 0,
+        "boards": 0
+      },
+      "sample": "i1-db-sample-2026.12-v1: sample assertions PASS",
+      "database": "18.7 (Debian 18.7-1.pgdg13+5)",
+      "keyword": "tracede04bb71",
+      "tag": "logde04bb71",
+      "member_counts": [
+        7,
+        8,
+        9
+      ],
+      "duplicate": 409,
+      "draft_before": {
+        "draft": "9",
+        "version": 1,
+        "state": "draft",
+        "content_sha256": "67cd999bc0d6ed2b6eaa837fcc0eca076f0b5b90c19e07dcc68ae9ed38d5919b"
+      },
+      "guest_publish": 401,
+      "reader_get": 404,
+      "reader_put": 404,
+      "public_link": 404,
+      "private_hits": 0,
+      "persistence": {
+        "before": {
+          "postgres_started": "2026-12-28 13:46:33.524006+00",
+          "db": {
+            "container": "7d58be2a6479",
+            "image": "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"
+          },
+          "api": {
+            "container": "691e0f2e88c5",
+            "image": "sha256:7353f118ed54ee652332f3793584f3e488a25e7312b3e79146badbbca2ab8d69"
+          },
+          "web": {
+            "container": "58faec44d030",
+            "image": "sha256:908bec9c5f35386e8573a9a5d87b0de8e998f79a5031a89def8226edf9def1f0"
+          }
+        },
+        "after": {
+          "postgres_started": "2026-12-28 13:46:49.425284+00",
+          "db": {
+            "container": "7d58be2a6479",
+            "image": "sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc"
+          },
+          "api": {
+            "container": "e58367ee4825",
+            "image": "sha256:7353f118ed54ee652332f3793584f3e488a25e7312b3e79146badbbca2ab8d69"
+          },
+          "web": {
+            "container": "8878a79c4ef2",
+            "image": "sha256:908bec9c5f35386e8573a9a5d87b0de8e998f79a5031a89def8226edf9def1f0"
+          }
+        }
+      },
+      "draft_after": {
+        "draft": "9",
+        "version": 1,
+        "state": "draft",
+        "content_sha256": "67cd999bc0d6ed2b6eaa837fcc0eca076f0b5b90c19e07dcc68ae9ed38d5919b"
+      },
+      "missing_board": 422,
+      "post": "9",
+      "publish_statuses": [
+        200,
+        200
+      ],
+      "published_version": 2,
+      "same_key": true,
+      "new_actions": 1,
+      "new_receipts": 1,
+      "public_hits": 1,
+      "code_intact": true,
+      "revoked_retry": 401,
+      "revoked_new_publish": 401,
+      "control_still_private": true,
+      "public_counts": [
+        5,
+        6,
+        6
+      ]
+    }
+  ],
+  "passed": true,
+  "chromium": "153.0.8010.12",
+  "cleanup": true,
+  "finished": "2026-12-28T21:47:09.964996+08:00"
+}

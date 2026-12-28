@@ -1,5 +1,7 @@
 # I1 同源环境 · #66
 
+双账号投稿、检索和恢复验收见 [#72 首演候选记录](../docs/testing/i1/72/README.md)和[本机复现说明](../docs/testing/i1/72/rerun.md)。脚本使用随机 Compose 项目、临时证书和专用数据卷，无需修改本地 `.env`。
+
 前端入口、锁文件和迁移已合入。Web 构建使用 npm ci 和 npm run build。API 启动时通过 Alembic 创建基线和受限角色，迁移结束后移除进程中的迁移连接变量，再启动 Uvicorn。空库还需创建板块才能发帖。
 
 复制 .env.example 为 .env。POSTGRES_PASSWORD 设置为独立随机密码。MIGRATION_DATABASE_URL 使用初始化管理员，DATABASE_URL 使用受限业务角色，格式为 postgresql+psycopg://用户:编码后的密码@db:5432/devforum。PUBLIC_ORIGIN 设为实际 HTTPS 源。将对应域名的证书链和私钥放在 deploy/tls/fullchain.pem 和 privkey.pem。不要提交环境文件或密钥。

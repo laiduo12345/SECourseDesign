@@ -38,7 +38,7 @@
 
 [#8](https://github.com/laiduo12345/SECourseDesign/issues/8) · 2026-12-28 · 集成版本 [40aeb7a](https://github.com/laiduo12345/SECourseDesign/commit/40aeb7a4cc95b3405dc1f21a5d5303f0e85282cf) · [私稿归属与重登](https://github.com/laiduo12345/SECourseDesign/blob/40aeb7a4cc95b3405dc1f21a5d5303f0e85282cf/backend/tests/drafts/test_drafts.py)、[双账号验收](https://github.com/laiduo12345/SECourseDesign/pull/106)
 
-游客和另一成员通过搜索、公开链接和草稿链接均看不到私稿。另一成员修改返回 404，作者重登后可继续编辑并读回修改。QT-02 和 QT-03 在此仅对应跨账号改稿和私稿隔离。完整环境重建另见 [#72](https://github.com/laiduo12345/SECourseDesign/issues/72)。
+游客和另一成员通过搜索、公开链接和草稿链接均看不到私稿。另一成员修改返回 404，作者重登后可继续编辑并读回修改。QT-02 和 QT-03 在此仅对应跨账号改稿和私稿隔离。数据库重启与应用容器重建后的私稿恢复见 [#72 本机验收记录](i1/72/README.md)。
 
 ### US-05 按关键词、板块和标签查找技术讨论
 
@@ -78,6 +78,6 @@ API 3538dc0，qt01-v1 样本，每组 20 并发。最新列表 20,892 次，P95 
 
 ## 重查与维护
 
-- 按 Issue 中的 Given / When / Then 核对每项结果。缺少实测证据的步骤继续保留为待验。[#72](https://github.com/laiduo12345/SECourseDesign/issues/72) 的独立环境复跑与单个故事联调分别留证。
+- 按 Issue 中的 Given / When / Then 核对每项结果。缺少实测证据的步骤继续保留为待验。[#72](https://github.com/laiduo12345/SECourseDesign/issues/72) 的双宽度空库验收与单个故事联调分别留证。
 - 复算 QT-01 时，在仓库根目录执行 `python -m backend.perf.load_test --recompute docs/testing/qt01`。原始样本和环境见[压测说明](../../backend/perf/README.md)。
 - 新故事关闭时，在 Issue 保留调研依据和验收条件，补充需求、模型、提交、用例和实测结果，在本页追加对应记录。

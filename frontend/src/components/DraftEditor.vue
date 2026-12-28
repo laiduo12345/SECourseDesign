@@ -138,7 +138,7 @@ function fieldError(name: typeof fields[number]['name']) {
     </label>
     <template v-for="field in fields" :key="field.name">
       <label v-if="external || !['originalUrl', 'source', 'reason'].includes(field.name)">
-        {{ field.label }}
+        {{ external && field.name === 'bodyMarkdown' ? '摘要（选填）' : field.label }}
         <select v-if="field.name === 'boardId'" :id="formId + '-boardId'" v-model="form.boardId"
           :disabled="busy || readOnly" :aria-invalid="Boolean(errors.boardId)"
           :aria-describedby="errors.boardId ? formId + '-boardId-error' : undefined">
@@ -151,7 +151,7 @@ function fieldError(name: typeof fields[number]['name']) {
         <textarea v-else-if="field.name === 'bodyMarkdown'" :id="formId + '-bodyMarkdown'"
           v-model="form.bodyMarkdown" rows="10" :disabled="busy || readOnly" :aria-invalid="Boolean(errors.bodyMarkdown)"
           :aria-describedby="errors.bodyMarkdown ? formId + '-bodyMarkdown-error' : undefined"
-          placeholder="用 Markdown 记录思路和代码"></textarea>
+          :placeholder="external ? '概述原文内容' : '用 Markdown 记录思路和代码'"></textarea>
         <input v-else :id="formId + '-' + field.name" v-model="form[field.name]" :disabled="busy || readOnly"
           :inputmode="field.name === 'originalUrl' ? 'url' : undefined"
           :placeholder="field.name === 'tags' ? '用逗号分隔，标签内的逗号写作 \\,' : undefined"
@@ -169,7 +169,7 @@ function fieldError(name: typeof fields[number]['name']) {
     <div v-if="!readOnly" class="draft-actions">
       <button type="button" class="primary" :disabled="busy" @click="emitDraft('save')">保存草稿</button>
       <button type="submit" :disabled="busy">
-        {{ publishEnabled && !external ? '发布帖子' : '检查发布条件' }}
+        {{ publishEnabled ? (external ? '提交外链推荐' : '发布帖子') : '检查发布条件' }}
       </button>
     </div>
   </form>

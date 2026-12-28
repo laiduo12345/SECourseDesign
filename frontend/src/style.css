@@ -45,7 +45,7 @@ button:disabled { opacity: .55; cursor: default }
 .auth .muted { margin-top: 24px; text-align: center; font-size: 14px }
 @media(max-width: 580px) {
   .bar { gap: 8px; min-height: 62px; flex-wrap: wrap; padding: 10px 0 }
-  nav { gap: 12px; margin-left: auto }
+  nav { gap: 12px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end }
   .brand { font-size: 19px; gap: 5px }
   .brand svg { width: 27px }
   .primary { padding: 8px 14px }

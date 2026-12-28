@@ -16,6 +16,7 @@ const loaded = ref<Schema['DraftView']>()
 const saved = ref<Schema['DraftResult']>()
 const notice = ref('')
 const publication = ref<{ draftId: string; version: number; key: string }>()
+const recommendation = ref<{ data: Schema['Recommendation']; version: number; key: string }>()
 const conflict = ref(false)
 let savedPayload: string | undefined
 type SaveAttempt = { data: Schema['Draft']; key: string }
@@ -82,11 +83,12 @@ async function persist(data: Schema['Draft']) {
 
 function showError(e: unknown) {
   conflict.value = e instanceof ApiError && e.body?.code === 'DRAFT_VERSION_CONFLICT'
-  error.value = publication.value ? '暂时未确认发布结果。请重试同一次发布。' : explain(e)
+  error.value = recommendation.value ? '暂时未确认推荐结果。请重试同一次推荐。'
+    : publication.value ? '暂时未确认发布结果。请重试同一次发布。' : explain(e)
 }
 
 async function save(data: Schema['Draft']) {
-  if (busy.value || publication.value || loaded.value?.state === 'pending') return
+  if (busy.value || publication.value || recommendation.value || loaded.value?.state === 'pending') return
   notice.value = ''
   error.value = ''
   busy.value = true
@@ -104,18 +106,34 @@ async function publish(data?: Schema['Draft']) {
   if (busy.value || loaded.value?.state === 'pending') return
   error.value = ''
   notice.value = ''
-  if (data?.kind === 'external') {
-    notice.value = '外链字段检查通过。可保存私有草稿，等待从外链推荐入口提交。'
-    return
-  }
   busy.value = true
   try {
-    if (data && !publication.value) {
-      // Only publication may reuse a confirmed save, and the server checks that version.
+    if (data && !publication.value && !recommendation.value) {
       const result = !pendingSave && saved.value && savedPayload === JSON.stringify(data)
         ? saved.value : await persist(data)
       if (!active) return
-      publication.value = { draftId: result.draftId, version: result.version, key: crypto.randomUUID() }
+      const { title, originalUrl, source, boardId, reason, bodyMarkdown } = data
+      const key = crypto.randomUUID()
+      if (data.kind === 'external') {
+        if (!title || !originalUrl || !source || !boardId || !reason) return
+        recommendation.value = {
+          data: { title, originalUrl, source, boardId, reason, summary: bodyMarkdown, draftId: result.draftId },
+          version: result.version, key,
+        }
+      } else {
+        publication.value = { draftId: result.draftId, version: result.version, key }
+      }
+    }
+    if (recommendation.value) {
+      const { data: payload, key, version } = recommendation.value
+      const request = writeOptions('POST', payload, key)
+      request.headers = { ...request.headers, 'X-Draft-Version': String(version) }
+      const receipt = await apiRequest<Schema['Receipt']>('/recommendations', request)
+      if (active) await router.replace({
+        name: 'receipt', params: { receiptId: receipt.receiptId },
+        query: { draftId: payload.draftId },
+      })
+      return
     }
     const attempt = publication.value
     if (!attempt) return
@@ -124,7 +142,10 @@ async function publish(data?: Schema['Draft']) {
     const result = await apiRequest<Schema['PublishResult']>('/drafts/' + attempt.draftId + '/publication', request)
     if (active) await router.replace({ name: 'post', params: { postId: result.postId } })
   } catch (e) {
-    if (isWriteRejected(e)) publication.value = undefined
+    if (isWriteRejected(e)) {
+      publication.value = undefined
+      recommendation.value = undefined
+    }
     showError(e)
   } finally {
     busy.value = false
@@ -146,7 +167,7 @@ async function publish(data?: Schema['Draft']) {
     </p>
     <template v-else>
       <p v-if="loaded?.state === 'pending'" role="status">稿件待审核，当前仅可查看。</p>
-      <DraftEditor :boards="boards" :initial="loaded?.content" :busy="busy || !!publication"
+      <DraftEditor :boards="boards" :initial="loaded?.content" :busy="busy || !!publication || !!recommendation"
         :read-only="loaded?.state === 'pending'" publish-enabled
         @input="notice = ''" @change="notice = ''" @save="save" @submit="publish" />
       <p v-if="error" role="alert" class="error">
@@ -156,6 +177,7 @@ async function publish(data?: Schema['Draft']) {
         </RouterLink>
       </p>
       <button v-if="error && publication" type="button" :disabled="busy" @click="publish()">重试发布</button>
+      <button v-if="error && recommendation" type="button" :disabled="busy" @click="publish()">重试推荐</button>
       <p v-if="notice" role="status" class="muted">{{ notice }}</p>
     </template>
   </main>

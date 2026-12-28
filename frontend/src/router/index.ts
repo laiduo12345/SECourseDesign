@@ -17,6 +17,8 @@ export const router = createRouter({
     { path: '/register', name: 'register', component: AuthView, props: { register: true } },
     { path: '/inbox', name: 'inbox', component: () => import('../views/InboxView.vue'), meta: { memberOnly: true } },
     { path: '/submit', name: 'submit', component: DraftView, meta: { memberOnly: true } },
+    { path: '/receipts/:receiptId([1-9][0-9]*)', name: 'receipt', component: () => import('../views/ReceiptView.vue'), props: true, meta: { memberOnly: true } },
+    { path: '/admin/intake', name: 'intake-admin', component: () => import('../views/IntakeAdminView.vue'), meta: { memberOnly: true } },
     { path: '/members/:memberId([1-9][0-9]*)', name: 'member', component: () => import('../views/MemberView.vue'), props: true },
     { path: '/drafts', name: 'drafts', component: DraftsView, meta: { memberOnly: true } },
     { path: '/drafts/:draftId([1-9][0-9]*)', name: 'draft', component: DraftView, props: true, meta: { memberOnly: true } },

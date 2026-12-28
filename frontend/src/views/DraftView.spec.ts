@@ -10,9 +10,53 @@ function testRouter() {
     routes: [
       { path: '/', component: { template: '<div />' } },
       { path: '/posts/:postId', name: 'post', component: { template: '<div />' } },
+      { path: '/receipts/:receiptId', name: 'receipt', component: { template: '<div />' } },
     ],
   })
 }
+
+it('saves the external recommendation and retries with the same version, key and summary', async () => {
+  const result = (body: unknown) => new Response(JSON.stringify(body))
+  const requests = vi.fn()
+    .mockResolvedValueOnce(result({ boards: [{ id: '1', name: 'I1' }] }))
+    .mockResolvedValueOnce(result({ draftId: '10', version: 1 }))
+    .mockRejectedValueOnce(new Error('response lost'))
+    .mockResolvedValueOnce(result({ receiptId: '21', outcome: 'pending', candidateId: '3' }))
+  vi.stubGlobal('fetch', requests)
+  const router = testRouter()
+  const view = mount(DraftView, { global: { plugins: [router], stubs: { RouterLink: true } } })
+  try {
+    await flushPromises()
+    await view.get('select').setValue('external')
+    expect(view.get('button[type=submit]').text()).toBe('提交外链推荐')
+    await view.get('input[id$="-title"]').setValue('外链样本')
+    await view.get('select[id$="-boardId"]').setValue('1')
+    await view.get('textarea').setValue('摘要')
+    await view.get('input[id$="-originalUrl"]').setValue('https://example.org/article')
+    await view.get('input[id$="-source"]').setValue('样本来源')
+    await view.get('input[id$="-reason"]').setValue('有参考价值')
+    await view.get('form').trigger('submit')
+    await flushPromises()
+    expect(requests.mock.calls[1][0]).toBe('/api/v1/drafts')
+    expect(JSON.parse(requests.mock.calls[1][1].body).bodyMarkdown).toBe('摘要')
+    const [path, options] = requests.mock.calls[2]
+    expect(path).toBe('/api/v1/recommendations')
+    expect(options.headers.get('X-Draft-Version')).toBe('1')
+    expect(options.headers.get('Idempotency-Key')).toBeTruthy()
+    expect(JSON.parse(options.body)).toEqual({
+      draftId: '10', title: '外链样本', originalUrl: 'https://example.org/article', source: '样本来源',
+      boardId: '1', reason: '有参考价值', summary: '摘要',
+    })
+    expect(view.get('textarea').element.disabled).toBe(true)
+    await view.get('[role=alert] + button').trigger('click')
+    await flushPromises()
+    expect(requests.mock.calls[3]).toEqual(requests.mock.calls[2])
+    expect(router.currentRoute.value.fullPath).toBe('/receipts/21?draftId=10')
+  } finally {
+    view.unmount()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('saves a partial draft through the composer and keeps its version for the next save', async () => {
   const requests = vi.fn()

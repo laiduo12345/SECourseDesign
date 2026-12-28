@@ -70,3 +70,32 @@ it('highlights supported code blocks and renders raw HTML as text', async () => 
   expect(editor.find('.markdown [onclick]').exists()).toBe(false)
   expect(editor.findAll('.markdown a').map(link => link.attributes('href'))).toEqual(['https://example.org'])
 })
+
+it('preserves existing tags when an author edits only the title', async () => {
+  const tags = ['A,B', 'Web，Tech']
+  const editor = mount(DraftEditor, { props: { boards, initial: { kind: 'article', tags } } })
+  try {
+    await editor.get('input[id$="-title"]').setValue('新标题')
+    await editor.get('button[type=button]').trigger('click')
+    expect(editor.emitted('save')?.[0]?.[0]).toMatchObject({ tags })
+    const input = editor.get<HTMLInputElement>('input[id$="-tags"]')
+    await input.setValue(input.element.value + ', Vue，Vue')
+    await editor.get('button[type=button]').trigger('click')
+    expect(editor.emitted('save')?.[1]?.[0]).toMatchObject({ tags: [...tags, 'Vue'] })
+  } finally { editor.unmount() }
+})
+
+it('focuses the earliest invalid field when the URL is malformed and source and reason are empty', async () => {
+  const editor = mount(DraftEditor, {
+    attachTo: document.body,
+    props: { boards, initial: {
+      kind: 'external', title: '推荐', boardId: '1', originalUrl: 'invalid',
+    } },
+  })
+  try {
+    await editor.get('form').trigger('submit')
+    await flushPromises()
+    expect(editor.findAll('[role=alert]')).toHaveLength(3)
+    expect(document.activeElement).toBe(editor.get('input[id$="-originalUrl"]').element)
+  } finally { editor.unmount() }
+})

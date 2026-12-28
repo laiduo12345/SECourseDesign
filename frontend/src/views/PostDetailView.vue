@@ -80,7 +80,11 @@ function http(url: string) {
     <template v-else-if="post">
       <article class="panel article">
         <div class="meta"><span class="kind">{{ kindName[post.summary.kind] }}</span>
-          {{ post.summary.authorName || '社区收录' }} · {{ dateText(post.summary.publishedAt) }}
+          <RouterLink v-if="post.summary.authorId" :to="{ name: 'member', params: { memberId: post.summary.authorId } }">
+            {{ post.summary.authorName || '成员 ' + post.summary.authorId }}
+          </RouterLink>
+          <span v-else>{{ post.summary.authorName || '社区收录' }}</span>
+          · {{ dateText(post.summary.publishedAt) }}
           <span v-if="post.version > 1 && post.summary.updatedAt">编辑于 {{ dateText(post.summary.updatedAt) }}</span>
           <div v-if="session.memberId && session.memberId === post.summary.authorId" class="author-tools">
             <button class="plain" type="button" @click="action = 'edit'">编辑帖子</button>

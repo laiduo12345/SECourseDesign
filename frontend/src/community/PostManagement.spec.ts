@@ -44,6 +44,7 @@ async function setup(member = '7', post = original, role = 'member', grants: str
   const router = createRouter({history:createMemoryHistory(), routes:[
     {path:'/', component:{template:'<main>列表</main>'}},
     {path:'/posts/:postId', component:PostDetailView},
+    {path:'/members/:memberId', name:'member', component:{template:'<main>成员主页</main>'}},
   ]})
   await router.push('/posts/81')
   const view = mount(RouterView, {global:{plugins:[pinia,router],stubs:{Discussion:true,ReportForm:true}}})

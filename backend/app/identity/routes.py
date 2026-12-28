@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends, Request, Response
 
+from ..community.shared import Key
 from ..http import csrf_header, errors, session_cookie
 from . import service
-from .models import Credentials, Register, Session
+from .models import Credentials, Identifier, Profile, ProfileInput, Register, Session
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(session_cookie)])
 public_write = {"security": [{}], "parameters": [csrf_header]}
@@ -57,3 +58,26 @@ def logout(request: Request) -> Response:
     response = Response(status_code=204, headers={"Cache-Control": "no-store"})
     service.logout(request, response)
     return response
+
+
+@router.get(
+    "/members/{memberId}",
+    operation_id="profile",
+    response_model_exclude_none=True,
+    openapi_extra={"security": [{}]},
+    responses=errors(403, 404),
+)
+def profile(request: Request, memberId: Identifier) -> Profile:
+    return service.public_profile(request, memberId)
+
+
+@router.put(
+    "/me/profile",
+    operation_id="editProfile",
+    response_model_exclude_none=True,
+    openapi_extra={"parameters": [csrf_header]},
+    responses=errors(401, 403, 404, 409),
+)
+def edit_profile(request: Request, response: Response, form: ProfileInput, key: Key) -> Profile:
+    response.headers["Cache-Control"] = "no-store"
+    return service.edit_profile(request, form, key)

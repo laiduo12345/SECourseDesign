@@ -45,7 +45,7 @@ async function logout() {
       </RouterLink>
       <nav v-if="session.ready" aria-label="账号">
         <template v-if="session.memberId">
-          <span class="identity">成员 {{ session.memberId }}</span>
+          <RouterLink class="identity" :to="{ name: 'member', params: { memberId: session.memberId } }">我的主页</RouterLink>
           <RouterLink to="/inbox">消息与举报</RouterLink>
           <RouterLink to="/drafts">草稿箱</RouterLink>
           <RouterLink to="/submit" class="primary">投稿</RouterLink>

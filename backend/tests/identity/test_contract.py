@@ -7,7 +7,10 @@ from backend.tests.contract import PREFIX, SPEC, resolve, shape
 
 from .helpers import CREDS, MEMBERS, SESSION, headers, login
 
-CASES = [("/session", "get"), ("/session", "post"), ("/session", "delete"), ("/members", "post")]
+CASES = [
+    ("/session", "get"), ("/session", "post"), ("/session", "delete"), ("/members", "post"),
+    ("/members/{memberId}", "get"), ("/me/profile", "put"),
+]
 
 
 @pytest.mark.parametrize("path,method", CASES)
@@ -20,9 +23,9 @@ def test_exported_contract(app, path, method):
     assert sorted(actual["security"], key=len) == sorted(
         expected.get("security", SPEC["security"]), key=len
     )
-    assert shape(actual.get("parameters", [])) == [
-        shape(resolve(item)) for item in expected.get("parameters", [])
-    ]
+    actual_parameters = shape(actual.get("parameters", []))
+    expected_parameters = [shape(resolve(item)) for item in expected.get("parameters", [])]
+    assert sorted(actual_parameters, key=lambda p: p["name"]) == sorted(expected_parameters, key=lambda p: p["name"])
     assert shape(actual.get("requestBody")) == shape(expected.get("requestBody"))
     assert shape(actual["responses"]) == {
         code: shape(resolve(response)) for code, response in expected["responses"].items()
@@ -31,7 +34,7 @@ def test_exported_contract(app, path, method):
 
 def test_schemas_and_no_test_probe(app, client):
     components = app.openapi()["components"]
-    for name in ("Credentials", "Session", "Error", "Register"):
+    for name in ("Credentials", "Session", "Error", "Register", "ProfileInput", "Profile"):
         assert shape(components["schemas"][name]) == shape(SPEC["components"]["schemas"][name])
     assert (
         components["securitySchemes"]["sessionCookie"]

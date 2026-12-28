@@ -5,6 +5,8 @@ from hashlib import sha256
 from sqlalchemy import Connection, text
 from sqlalchemy.engine import RowMapping
 
+from .models import ProfileInput
+
 
 def digest(token: str) -> str:
     return sha256(token.encode("ascii")).hexdigest()
@@ -79,6 +81,36 @@ def summary(conn: Connection, token: str) -> RowMapping | None:
         )
         .mappings()
         .one_or_none()
+    )
+
+
+def profile(conn: Connection, member: int) -> RowMapping | None:
+    return (
+        conn.execute(
+            text("""
+                SELECT p.nickname, p.avatar_url, p.bio, p.tech_stack,
+                    (SELECT count(*) FROM posts
+                     WHERE author_id = m.id AND publication_state = 'public') AS public_count
+                FROM members m LEFT JOIN profiles p ON p.member_id = m.id
+                WHERE m.id = :member
+            """),
+            {"member": member},
+        )
+        .mappings()
+        .one_or_none()
+    )
+
+
+def save_profile(conn: Connection, member: int, profile: ProfileInput) -> None:
+    conn.execute(
+        text("""
+            INSERT INTO profiles (member_id, nickname, avatar_url, bio, tech_stack)
+            VALUES (:member, :nickname, :avatarUrl, :bio, :techStack)
+            ON CONFLICT (member_id) DO UPDATE SET nickname = EXCLUDED.nickname,
+                avatar_url = EXCLUDED.avatar_url, bio = EXCLUDED.bio, tech_stack = EXCLUDED.tech_stack
+        """),
+        {"member": member, "nickname": profile.nickname, "avatarUrl": profile.avatarUrl or None,
+         "bio": profile.bio or None, "techStack": profile.techStack or None},
     )
 
 

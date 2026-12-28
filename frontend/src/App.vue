@@ -17,8 +17,16 @@ onMounted(() => {
 onUnmounted(() => document.removeEventListener('visibilitychange', refresh))
 watch(() => [session.ready, session.memberId, route.name], () => {
   if (!session.ready) return
-  if (!session.memberId && route.meta.memberOnly) void router.replace('/login')
-  if (session.memberId && ['login', 'register'].includes(String(route.name))) void router.replace('/')
+  if (!session.memberId && route.meta.memberOnly && !leaving.value) {
+    const query = route.path.startsWith('/receipts') ? { resume: route.fullPath } : {}
+    void router.replace({ name: 'login', query })
+  }
+  if (session.memberId && ['login', 'register'].includes(String(route.name))) {
+    const resume = route.query.resume
+    const receipt = typeof resume === 'string' && resume.startsWith('/receipts') &&
+      ['receipts', 'draft-receipts', 'receipt'].includes(String(router.resolve(resume).name))
+    void router.replace(receipt ? resume : '/')
+  }
 })
 
 async function logout() {
@@ -48,6 +56,7 @@ async function logout() {
           <RouterLink class="identity" :to="{ name: 'member', params: { memberId: session.memberId } }">我的主页</RouterLink>
           <RouterLink to="/inbox">消息与举报</RouterLink>
           <RouterLink to="/drafts">草稿箱</RouterLink>
+          <RouterLink v-if="session.roles.includes('admin')" to="/admin/intake">外链管理</RouterLink>
           <RouterLink to="/submit" class="primary">投稿</RouterLink>
           <button class="plain" :disabled="leaving" @click="logout">退出</button>
         </template>
@@ -67,6 +76,6 @@ async function logout() {
     </p>
     <p v-else-if="!session.ready" role="status">正在读取会话…</p>
     <RouterView v-else-if="!route.meta.memberOnly || session.memberId"
-      :key="[route.name, route.params.draftId, session.memberId].join(':')" />
+      :key="[route.name, route.params.draftId, route.params.receiptId, session.memberId].join(':')" />
   </div>
 </template>

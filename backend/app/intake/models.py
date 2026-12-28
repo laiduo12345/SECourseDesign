@@ -32,10 +32,25 @@ class Recommendation(SeedItem):
     draftId: Identifier | SkipJsonSchema[None] = None
 
 
+Outcome = Literal["published", "linked", "pending", "returned", "failed"]
+
+
 class Receipt(BaseModel, extra="forbid"):
     receiptId: Identifier
-    outcome: Literal["published", "linked", "pending", "returned", "failed"]
+    outcome: Outcome
     postId: Identifier | SkipJsonSchema[None] = None
     candidateId: Identifier | SkipJsonSchema[None] = None
     reason: NonEmpty | SkipJsonSchema[None] = None
     mergedInto: Identifier | SkipJsonSchema[None] = None
+
+
+class ReceiptEntry(BaseModel, extra="forbid"):
+    receiptId: Identifier
+    title: NonEmpty
+    outcome: Outcome
+    draftId: Identifier | SkipJsonSchema[None] = None
+
+
+class ReceiptsPage(BaseModel, extra="forbid"):
+    items: list[ReceiptEntry]
+    nextCursor: Identifier | SkipJsonSchema[None] = None

@@ -34,6 +34,8 @@ it('shows private and pending drafts, paginates, and retries deletion with the s
     expect(confirm).toHaveBeenCalledTimes(1)
     expect(view.findAll('.draft-list li')).toHaveLength(1)
     expect(view.text()).toContain('待审核链接')
+    expect(view.text()).toContain('我的推荐回执')
+    expect(view.text()).toContain('查看此稿推荐回执')
     expect(view.find('.draft-list button').exists()).toBe(false)
   } finally {
     view.unmount()

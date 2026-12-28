@@ -1991,6 +1991,50 @@ paths:
           $ref: '#/components/responses/E422'
       tags:
       - 采集与审核
+  /receipts:
+    get:
+      operationId: myReceipts
+      summary: 查询本人的推荐回执
+      description: UC-05。按回执编号倒序列出本人的推荐，可按稿号筛选。管理员也只列出本人的输入。查询详情时重新判定原帖可见性。
+      parameters:
+      - name: draftId
+        in: query
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]*$
+        description: 提交推荐时使用的草稿编号
+        example: '11'
+      - name: cursor
+        in: query
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]*$
+        description: 上一页的末项回执编号
+        example: '310'
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+        description: 每页条数
+        example: 20
+      responses:
+        '200':
+          description: 请求成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptsPage'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '422':
+          $ref: '#/components/responses/E422'
+      tags:
+      - 内容与讨论
   /receipts/{receiptId}:
     get:
       operationId: receipt
@@ -3700,6 +3744,52 @@ components:
         outcome: published
         postId: '68'
       description: 关联和发布由 receiptId 稳定标识。仅在可读时返回 postId。待审核提供 candidateId，退回及失败注明 reason。
+    ReceiptEntry:
+      type: object
+      additionalProperties: false
+      properties:
+        receiptId:
+          type: string
+          pattern: ^[1-9][0-9]*$
+          description: 输入回执编号
+        title:
+          type: string
+          minLength: 1
+          description: 本人推荐时填写的标题
+        outcome:
+          type: string
+          enum: [published, linked, pending, returned, failed]
+          description: 当前处理结果
+        draftId:
+          type: string
+          pattern: ^[1-9][0-9]*$
+          description: 提交时使用的草稿编号
+      required: [receiptId, title, outcome]
+      examples:
+      - receiptId: '301'
+        title: PostgreSQL 慢查询排查实践
+        outcome: pending
+        draftId: '11'
+    ReceiptsPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReceiptEntry'
+          description: 本人的推荐回执
+        nextCursor:
+          type: string
+          pattern: ^[1-9][0-9]*$
+          description: 下一页游标，沿用原筛选条件
+      required: [items]
+      examples:
+      - items:
+        - receiptId: '301'
+          title: PostgreSQL 慢查询排查实践
+          outcome: pending
+          draftId: '11'
     IntakeDecision:
       oneOf:
       - type: object

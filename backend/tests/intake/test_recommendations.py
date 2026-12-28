@@ -23,8 +23,8 @@ from .helpers import (
 def test_contract_and_missing_dependency(app, author, db):
     assert_contract(
         app,
-        ["/recommendations", "/receipts/{receiptId}"],
-        ["Recommendation", "Receipt"],
+        ["/recommendations", "/receipts", "/receipts/{receiptId}"],
+        ["Recommendation", "Receipt", "ReceiptEntry", "ReceiptsPage"],
     )
     response = submit(author)
     check_response(response, "/recommendations", 503)
@@ -119,6 +119,37 @@ def test_invisible_original_never_leaks_or_republishes(
     assert recommend(author) == original
     assert recommend(other) == {"receiptId": "2", "outcome": "linked"}
     assert counts(db) == (1, 1, 1, 0, 0, 2, 1, 2)
+
+
+def test_recover_own_receipts_after_lost_response(app, author, other, policy, batch):
+    path = "/api/v1/receipts"
+    with client_for(app) as guest:
+        error(guest.get(path), 401, "SESSION_EXPIRED")
+    first = recommend(author)
+    draft_path, item = draft(author, SIMILAR)
+    pending = recommend(author, item, "lost", version=1)
+    assert author.get(draft_path).json()["state"] == "pending"
+    entry = {
+        "receiptId": pending["receiptId"],
+        "title": SIMILAR["title"],
+        "outcome": "pending",
+        "draftId": item["draftId"],
+    }
+    response = author.get(path, params={"limit": 1})
+    assert response.headers["cache-control"] == "no-store"
+    page = check_response(response, "/receipts", 200)
+    assert page == {"items": [entry], "nextCursor": entry["receiptId"]}
+    assert author.get(path, params={"cursor": page["nextCursor"]}).json() == {
+        "items": [{"receiptId": first["receiptId"], "title": ITEM["title"], "outcome": "published"}]
+    }
+    filtered = {"draftId": item["draftId"]}
+    assert author.get(path, params=filtered).json() == {"items": [entry]}
+    # The second member has admin privileges but can only enumerate their own inputs.
+    assert other.get(path, params=filtered).json() == {"items": []}
+    assert other.get(path).json() == {"items": []}
+    assert other.get(RECEIPTS + entry["receiptId"]).json() == pending
+    for query in ({"cursor": "0"}, {"draftId": "9" * 20}, {"limit": 101}):
+        check_response(author.get(path, params=query), "/receipts", 422)
 
 
 def test_draft_version_content_and_publication(author, other, policy, db):
@@ -255,6 +286,9 @@ def test_current_outcome_from_review_fixture(author, other, policy, db, outcome)
             values,
         )
     assert other.get(RECEIPTS + "2").json() == expected
+    assert other.get("/api/v1/receipts").json()["items"] == [
+        {"receiptId": "2", "title": SIMILAR["title"], "outcome": outcome}
+    ]
     assert recommend(other, SIMILAR) == expected
     assert (
         db.scalar(text("SELECT initial_outcome FROM intake_records WHERE id=2"))

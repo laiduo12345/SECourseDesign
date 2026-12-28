@@ -65,7 +65,10 @@ onMounted(() => void load())
 
 <template>
   <main class="panel composer">
-    <RouterLink to="/submit">新建稿件</RouterLink>
+    <div class="draft-links">
+      <RouterLink to="/submit">新建稿件</RouterLink>
+      <RouterLink to="/receipts">我的推荐回执</RouterLink>
+    </div>
     <h1>我的草稿箱</h1>
     <p v-if="loading" role="status">正在加载草稿…</p>
     <p v-if="error" role="alert" class="error">
@@ -83,6 +86,9 @@ onMounted(() => void load())
             {{ kindName[draft.content.kind] }} · {{ draft.state === 'pending' ? '待审核' : '私有草稿' }}
             · {{ dateText(draft.updatedAt) }}
           </p>
+          <RouterLink v-if="draft.content.kind === 'external'" :to="'/receipts/drafts/' + draft.draftId">
+            查看此稿推荐回执
+          </RouterLink>
         </div>
         <button v-if="draft.state === 'draft'" type="button" :disabled="loading || !!deleting"
           @click="remove(draft)">
@@ -95,6 +101,7 @@ onMounted(() => void load())
 </template>
 
 <style scoped>
+.draft-links { display: flex; gap: 18px; flex-wrap: wrap }
 .draft-list { list-style: none; padding: 0 }
 .draft-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
   gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }

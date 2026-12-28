@@ -46,13 +46,37 @@ def test_profile_counts_only_public_contributions(client, db):
     db.execute(
         text("""
             INSERT INTO posts (author_id, board_id, kind, title, body_markdown, publication_state, published_at)
-            SELECT :owner, (SELECT id FROM boards LIMIT 1), 'article', state, state, state,
+            SELECT :owner, (SELECT id FROM boards LIMIT 1),
+                CASE WHEN state = 'pending' THEN 'external' ELSE 'article' END,
+                state, state, state,
                 CASE WHEN state IN ('public','hidden','deleted') THEN now() END
             FROM unnest(ARRAY['public','draft','pending','hidden','deleted']) AS state
         """),
         {"owner": int(owner)},
     )
+    resource = db.scalar(text("INSERT INTO resources DEFAULT VALUES RETURNING id"))
+    db.execute(
+        text("""
+            INSERT INTO resource_versions(resource_id, revision, fingerprint, title, summary)
+            VALUES (:resource, 1, 'approved', '原文', '公开摘要'),
+                   (:resource, 2, 'review', '原文', '待审摘要')
+        """),
+        {"resource": resource},
+    )
+    db.execute(
+        text("""
+            INSERT INTO posts (author_id, board_id, kind, title, body_markdown,
+                               publication_state, published_at, resource_id, public_revision)
+            VALUES (:owner, (SELECT id FROM boards LIMIT 1), 'external', '公开推荐', '私有笔记',
+                    'public', now(), :resource, 1)
+        """),
+        {"owner": int(owner), "resource": resource},
+    )
     db.commit()
-    assert client.get(f"/api/v1/members/{owner}").json()["publicCount"] == 1
-    assert [item["title"] for item in client.get("/api/v1/posts", params={"authorId": owner}).json()["items"]] == ["public"]
+    assert client.get(f"/api/v1/members/{owner}").json()["publicCount"] == 2
+    page = client.get("/api/v1/posts", params={"authorId": owner, "entry": "latest"})
+    assert {(item["title"], item["excerpt"]) for item in page.json()["items"]} == {
+        ("public", "public"), ("公开推荐", "公开摘要")
+    }
+    assert "私有笔记" not in page.text and "待审摘要" not in page.text
     error(client.get("/api/v1/members/999999"), 404, "NOT_FOUND")

@@ -19,7 +19,7 @@ async function member(browser) {
     await page.locator('form button').click()
     await page.waitForURL(origin + target)
   }
-  await page.getByText('退出', {exact:true}).waitFor()
+  await page.getByRole('button', {name:'账号菜单'}).waitFor()
   return page
 }
 
@@ -61,23 +61,25 @@ async function verify(browser) {
   await twice(a, '/answers', {body: '同一次操作重用请求键，服务端返回已保存的回执。'})
   await twice(b, '/answers', {body: '建立唯一约束，并把业务写入和回执保存放进同一事务。'})
   const discussion = owner.locator('section[aria-label="讨论"]')
-  const rows = discussion.locator('article')
+  const rows = discussion.locator('#comments article')
+  const answers = discussion.locator('#answers article')
   await owner.goto(origin + path)
   await owner.reload()
-  await rows.nth(3).waitFor()
-  assert.equal(await rows.count(), 4)
+  await answers.nth(1).waitFor()
+  assert.equal(await rows.count(), 2)
+  assert.equal(await answers.count(), 2)
   assert((await rows.nth(1).innerText()).includes(payload))
   assert((await rows.nth(1).boundingBox()).x > (await rows.first().boundingBox()).x)
   assert.equal(await discussion.locator('script,img').count(), 0)
   assert.equal(await owner.evaluate(() => window.ran), undefined)
   assert.equal(await discussion.getByText('采纳此答案').count(), 2)
-  for (const index of [2, 3]) {
-    const row = rows.nth(index)
-    assert.match(await row.innerText(), new RegExp('答案 ' + (index - 1)))
+  for (const index of [0, 1]) {
+    const row = answers.nth(index)
+    assert.match(await row.innerText(), new RegExp('答案 ' + (index + 1)))
     await row.getByText('采纳此答案').click()
     await row.locator('mark').waitFor()
     assert.equal(await discussion.locator('mark').count(), 1)
-    if (index === 2) await owner.screenshot({path:'first-answer.png', fullPage:true})
+    if (index === 0) await owner.screenshot({path:'first-answer.png', fullPage:true})
   }
   await owner.screenshot({path:'discussion.png', fullPage:true})
   console.log('PASS registration, login, refresh, tree, escaping, replay, adoption and switch')
@@ -94,11 +96,12 @@ async function verify(browser) {
     console.log('PASS API offline returns JSON 503')
   }
   await owner.reload()
-  await rows.nth(3).locator('mark').waitFor()
+  await answers.nth(1).locator('mark').waitFor()
   assert.equal(await discussion.locator('mark').count(), 1)
   const missing = await owner.request.get(origin + '/api/v1/missing')
   assert.equal(missing.status(), 404)
   assert.match(missing.headers()['content-type'], /json/)
+  await owner.getByRole('button', {name:'账号菜单'}).click()
   await owner.getByText('退出', {exact:true}).click()
   await owner.getByText('登录', {exact:true}).waitFor()
   assert(!(await (await owner.request.get(origin + '/api/v1/session')).json()).memberId)

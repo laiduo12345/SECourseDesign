@@ -25,21 +25,42 @@ I1 成员推荐及种子导入，I2 订阅采集 · UC-05、09、10、23 · [ER-
 1. `https://Example.org/A?id=7&utm_source=feed#demo` 规范化为 `https://example.org/A?id=7`。仅协议和主机转小写，移除锚点及 `utm_*`，保留路径大小写和业务参数。`/a` 或 `id=8` 仍是不同地址。
 2. 本次输入已存在时返回同一回执引用。否则对 `resource_addresses.normalized_url` 尝试插入，冲突时在下一条语句锁住已有行并重读归属。持锁后再次检查输入键。成员并发操作先锁成员，涉及多个地址时按规范地址排序。关联候选与稿件前按编号加锁并复验，若预读归属已变则回滚重试。
 3. 已归属主地址或别名时返回 linked。隐藏、下架或已删除的原帖继续占用地址，回执省略不可读的 `postId`。同源更新按指纹追加 `resource_versions`，保持已公开版本引用，直到审核允许切换。
-4. 已有待审候选则挂接本次输入。全新地址比较候选资料与已有原文。不同地址并发首次入库时，建议以可串行化事务覆盖相似性查询与发布，序列化冲突回滚后用同一输入键重算。仅地址唯一约束无法保证两次跨地址扫描彼此可见。
+4. 命中待审候选时挂接本次输入。全新地址先获取事务锁 `pg_advisory_xact_lock(78, 1)`，在 `READ COMMITTED` 下用下一条语句重新查重，持锁到提交。地址唯一约束只处理同址冲突。此锁让不同地址的最终比较串行，避免同时漏掉相似原文。
 5. 需复核时写候选、匹配依据及送审快照，原外链草稿转 pending。其余合规条目建立原文、主地址和版本，调用 `community.publish`。原文、公开帖、输入回执和审计使用同一事务。
+
+### 地址与相似度边界
+
+`normalize_url(raw_url)` 接收带主机名的绝对 HTTP(S) 地址。显式端口须为 1 到 65535 的十进制整数。地址中不能有空白、ASCII 控制字符或反斜杠。输入不合法时抛出 `ValueError`，由调用方作为输入错误处理。
+
+1. 只把协议和主机名转小写（保留用户信息、端口和 IPv6 方括号语法）。
+2. 去除 `#` 锚点和所有 `utm_*` 查询参数（键名按百分号解码后不区分大小写匹配）。
+3. 保留路径大小写、业务参数、查询参数原有顺序和原有百分号编码。不重排、不自行追加排序键。
+4. 没有查询参数时不保留尾部 `?`。重复处理返回同一结果。
 
 ```text
 compare(a, b)
   useSummary = both original summaries are present
   x, y = title plus summary when useSummary, otherwise title only
-  lowercase English letters and remove whitespace and punctuation from both
+  lowercase letters and remove whitespace and punctuation from both
   if min(length(x), length(y)) < 2
       return match only when x is nonempty and x equals y
   A, B = distinct adjacent character pairs of x and y
   return 5 × size(intersection(A,B)) >= 4 × size(union(A,B))
 ```
 
-任一已有条目命中即送人审。即使没有命中，新源、人工策略源或资料存疑也应送审。单次比较对两段文本总长度为线性开销。首版逐条比对，记录候选量和耗时。后续索引须用全量比对结果验证召回率。
+任一已有条目命中即送人审。即使没有命中，新源、人工策略源或资料存疑也应送审。单次比较对两段文本总长度为线性开销。索引优化须用全量比对结果验证召回率。
+
+推荐理由不参与相似度计算。比较前先将文本转为小写，去除空白和 Unicode 标点，再取相邻字符二元组的集合。
+
+| 左 | 右 | 交集/并集 | 判定 |
+| --- | --- | --- | --- |
+| `ABCDE` | `ABCDEF` | 4/5 = 0.80 | 达到阈值，需送审 |
+| `ABCDE` | `ABCDEFG` | 4/6 ≈ 0.67 | 不送审 |
+| `AAAA` | `AAAA` | 1/1 | 重复片段只计一次 |
+| `A` | `A` | 1/1 | 相同非空单字符匹配 |
+| 空串 | 空串 / 非空 | 0 | 不匹配 |
+| `ABC` + 摘要 `DEF` | `ABC` + 摘要 `XYZ` | 2/8 | 双方有摘要都在比较范围内 |
+| `ABCDE` + 摘要 `K` | `ABCDEF` + 摘要 `K` | 4/7 | 摘要参与后不达阈值 |
 
 ## 审核状态与批次恢复
 

@@ -154,8 +154,8 @@ async function submit(kind: 'comments' | 'answers' | 'adoption', answerNo?: numb
           :key="item.commentId" :class="{child: idx > 0}">
           <div class="meta">
             <DiscussionAuthor :id="item.authorId" :name="item.authorName" :owner="owner" />
+            <span :aria-label="'评论编号 ' + item.commentId">#{{ item.commentId }}</span>
             <span v-if="idx" class="to">回复 {{ item.parentName }} <span>#{{ item.parentId }}</span></span>
-            <span>#{{ item.commentId }}</span>
             <time v-if="item.createdAt" :title="dateText(item.createdAt)" :datetime="item.createdAt">{{ shortDate(item.createdAt) }}</time>
           </div>
           <p>{{ item.body }}</p>
@@ -204,7 +204,7 @@ h2 span { font-size: 13px; color: var(--muted); padding: 1px 8px; border-radius:
 h2 .locate { font-size: 13px; font-weight: 500; margin-left: auto; color: #097048 }
 article { padding: 16px 0 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere }
 .meta { flex-wrap: wrap; gap: 6px 10px }
-.to { overflow-wrap: anywhere; color: var(--text) }
+.to { overflow-wrap: anywhere; color: var(--text); padding: 1px 6px; border-radius: 5px; background: var(--subtle) }
 .to span { color: var(--muted) }
 .meta time { margin-left: auto; white-space: nowrap }
 .meta mark { margin-left: 0 }

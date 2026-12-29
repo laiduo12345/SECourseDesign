@@ -10,6 +10,12 @@ const session = useSession()
 const router = useRouter()
 const route = useRoute()
 const leaving = ref(false)
+const recovery = ref<HTMLDialogElement>()
+watch(() => session.suspended, paused => {
+  // Cover any existing modal too, without dismissing its unsaved editor.
+  if (paused) recovery.value?.showModal()
+  else recovery.value?.close()
+}, { flush: 'post' })
 const library = computed(() => route.name === 'home' && route.query.entry === 'library')
 const searchHost = ref<HTMLElement>()
 provide('searchHost', searchHost)
@@ -64,7 +70,7 @@ async function logout() {
 </script>
 
 <template>
-  <header class="site-header">
+  <header v-show="!session.suspended" class="site-header">
     <div class="wrap bar">
       <RouterLink class="brand" to="/" aria-label="DevForum 首页">
         <svg viewBox="0 0 36 36" width="27" height="27" aria-hidden="true">
@@ -102,7 +108,15 @@ async function logout() {
       </nav>
     </div>
   </header>
-  <div class="wrap">
+  <dialog v-if="session.suspended" ref="recovery" aria-labelledby="recover-title" @cancel.prevent>
+    <h2 id="recover-title">暂时无法确认登录状态</h2>
+    <p>当前页面已暂停。未提交的输入仅保留在此标签页，请勿刷新或关闭。</p>
+    <p v-if="session.failure" role="alert" class="error">{{ session.failure }}</p>
+    <button class="primary" :disabled="!session.failure" @click="session.restore">
+      {{ session.failure ? '重试并继续' : '正在重新连接…' }}
+    </button>
+  </dialog>
+  <div class="wrap" v-show="!session.suspended" :inert="session.suspended">
     <div class="notice" role="status" v-if="session.notice">
       {{ session.notice }}<button class="plain" aria-label="关闭提示" @click="session.notice = ''">×</button>
     </div>
@@ -110,7 +124,13 @@ async function logout() {
       {{ session.failure }} <button @click="session.restore">重试</button>
     </p>
     <p v-else-if="!session.ready" role="status">正在读取会话…</p>
-    <RouterView v-else-if="!route.meta.memberOnly || session.memberId"
+    <RouterView v-if="(session.ready || session.suspended) && (!route.meta.memberOnly || session.memberId)"
       :key="[route.name, route.params.draftId, route.params.receiptId, session.memberId].join(':')" />
   </div>
 </template>
+
+<style scoped>
+dialog { width: min(430px, 92vw); padding: 26px; border: 0; border-radius: 16px; color: var(--ink) }
+dialog::backdrop { background: #eff3fa }
+dialog p { margin: 14px 0; line-height: 1.7 }
+</style>

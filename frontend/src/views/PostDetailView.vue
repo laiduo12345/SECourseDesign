@@ -65,6 +65,9 @@ function revisit() {
     void load()
   }
 }
+watch(() => session.suspended, (paused, previous) => {
+  if (previous && !paused && session.ready && session.memberId) revisit()
+})
 function cancel(refresh: boolean) {
   action.value = undefined
   if (refresh || deferredRefresh) void load()
@@ -152,10 +155,12 @@ function http(url: string) {
         <ReportForm v-if="session.memberId" ref="report" :key="session.memberId + ':' + post.summary.id" :post-id="post.summary.id" />
         <Discussion :can-report="!!session.memberId" @report="id => report?.open(id)" class="discussion"
           :post-id="post.summary.id" :request="apiRequest" :locked="post.summary.locked"
+          :intent="route.hash" @resumed="router.replace({path:route.path, query:route.query})"
           :question="post.summary.kind === 'question'" :can-write="!!session.memberId && !post.summary.locked"
           :is-author="!!session.memberId && session.memberId === post.summary.authorId && !post.summary.locked">
-          <template #guest>
-            <p class="notice"><span><RouterLink :to="{path:'/login',query:{resume:route.fullPath}}">登录</RouterLink> 后可{{ post.summary.kind === 'question' ? '提交答案或' : '' }}发表评论</span></p>
+          <template #guest="{ hash, label }">
+            <RouterLink class="participate" :class="{ inline: label === '回复' }"
+              :to="{path:'/login',query:{resume:route.fullPath.split('#')[0] + hash}}">登录后{{ label }}</RouterLink>
           </template>
         </Discussion>
       </div>
@@ -166,6 +171,8 @@ function http(url: string) {
 </template>
 
 <style scoped>
+.participate { display: block; text-align: center; color: var(--blue); background: var(--soft); border-radius: 9px; padding: 12px; font-weight: 600 }
+.participate.inline { font-size: 14px; background: none; font-weight: 500; padding: 4px 0 }
 .detail-nav, .post-tools, .author-tools { display: flex; align-items: center; gap: 16px; font-size: 14px }
 .detail-nav { margin-bottom: 14px }
 .detail-nav a:not(.jump) { padding-left: 16px; border-left: 1px solid var(--line); color: var(--muted) }

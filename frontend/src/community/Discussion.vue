@@ -9,15 +9,23 @@ import { useDiscussionInputs } from './discussionInputs'
 const props = defineProps<{
   postId: string
   question: boolean
+  intent?: string
   canReport?: boolean
   locked?: boolean
   canWrite: boolean
   isAuthor: boolean
   request: <T>(path: string, options?: RequestInit) => Promise<T>
 }>()
-const emit = defineEmits<{ report: [commentId: string] }>()
+const emit = defineEmits<{ report: [commentId: string]; resumed: [] }>()
 const inputs = useDiscussionInputs(props.postId)
 const { parent, comment, replies, answer, keys, answerPage, commentPage, expanded } = inputs
+// Carry position only. Never put a draft or a member identifier into the login URL.
+const intent = props.canWrite && props.intent?.match(/^#write-(answer|comment|reply)-([1-9]\d{0,5})(?:-([1-9]\d{0,18})-([1-9]\d{0,5})-([1-9]\d{0,18}))?$/)
+if (intent) {
+  if (intent[1] === 'answer') answerPage.value = Number(intent[2])
+  else commentPage.value = Number(intent[2])
+  if (intent[1] === 'reply' && intent[3]) expanded.value[intent[3]] = Number(intent[4])
+}
 const { answers, threads, answerTotal, commentTotal, adoptedPage, fetchingAnswers, fetchingComments,
   answerFailed, commentFailed, loading, loadAnswers, loadComments, locateAnswer, loadReplies, collapse } =
   useDiscussionPages(props, inputs)
@@ -35,6 +43,21 @@ async function cancelReply(id: string) {
 const busy = ref(false)
 const error = ref('')
 let generation = 0
+if (intent) {
+  const stop = watch(loading, async pending => {
+    if (pending) return
+    stop()
+    const target = intent[1] === 'reply' ? intent[5] : undefined
+    if (target && document.getElementById('reply-button-' + target)) await reply(target)
+    const id = target ? 'reply-text-' + target : 'write-' + intent[1]
+    const editor = document.getElementById(id)
+    if (!editor) error.value = '原讨论位置已变化，请核对后再参与。'
+    const node = editor ?? document.getElementById('comments')
+    node?.focus({preventScroll:true})
+    node?.scrollIntoView?.({block:'center'})
+    emit('resumed')
+  }, {flush:'post'})
+}
 // A retry can only belong to the latest unconfirmed adoption intent.
 let pendingAdoption: { answerNo: number, key: string } | undefined
 
@@ -138,9 +161,9 @@ async function submit(kind: 'comments' | 'answers' | 'adoption', answerNo?: numb
       </article>
       <PageNav v-if="!answerFailed" label="答案" :page="answerPage" :size="ANSWERS" :total="answerTotal"
         :busy="busy || fetchingAnswers" @go="loadAnswers($event, true)" />
-      <slot v-if="!canWrite && !locked" name="guest" />
+      <slot v-if="!canWrite && !locked" name="guest" label="写答案" :hash="'#write-answer-' + answerPage" />
       <form v-if="canWrite" @submit.prevent="submit('answers')">
-        <textarea v-model="answer" aria-label="答案内容" :disabled="busy" placeholder="写下你的解决方案…" required rows="4" />
+        <textarea id="write-answer" v-model="answer" aria-label="答案内容" :disabled="busy" placeholder="写下你的解决方案…" required rows="4" />
         <button class="primary" :disabled="busy || fetchingAnswers || !answer.trim()">提交答案</button>
       </form>
     </section>
@@ -160,7 +183,9 @@ async function submit(kind: 'comments' | 'answers' | 'adoption', answerNo?: numb
             <time v-if="item.createdAt" :datetime="item.createdAt">{{ dateText(item.createdAt) }}</time>
           </div>
           <p>{{ item.body }}</p>
-          <div v-if="canWrite || canReport" class="comment-actions">
+          <div v-if="canWrite || canReport || !locked" class="comment-actions">
+            <slot v-if="!canWrite && !locked" name="guest" label="回复"
+              :hash="['#write-reply', commentPage, t.root.commentId, expanded[t.root.commentId] || 1, item.commentId].join('-')" />
             <button v-if="canWrite" :id="'reply-button-' + item.commentId" class="plain" :disabled="busy || fetchingComments || t.loading"
               :aria-expanded="parent === item.commentId" @click="reply(item.commentId)">回复</button>
             <button v-if="canReport" class="plain" @click="emit('report',item.commentId)">举报回复</button>
@@ -184,9 +209,9 @@ async function submit(kind: 'comments' | 'answers' | 'adoption', answerNo?: numb
       </div>
       <PageNav v-if="!commentFailed" label="主评论" :page="commentPage" :size="ROOTS" :total="commentTotal"
         :busy="busy || fetchingComments" @go="loadComments($event, true)" />
-      <slot v-if="!canWrite && !locked && !question" name="guest" />
+      <slot v-if="!canWrite && !locked" name="guest" label="发表评论" :hash="'#write-comment-' + commentPage" />
       <form v-if="canWrite" @submit.prevent="submit('comments')">
-        <textarea v-model="comment" aria-label="评论内容" :disabled="busy || !!parent" required rows="3"
+        <textarea id="write-comment" v-model="comment" aria-label="评论内容" :disabled="busy || !!parent" required rows="3"
           :placeholder="parent ? '正在回复 #' + parent + '，取消回复后可发表评论' : '分享你的想法…'" />
         <button v-if="parent" type="button" :disabled="busy" @click="cancelReply(parent)">取消回复 #{{ parent }}</button>
         <button class="primary" :disabled="busy || fetchingComments || !!parent || !comment.trim()">发表评论</button>

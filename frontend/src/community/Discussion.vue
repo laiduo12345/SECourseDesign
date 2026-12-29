@@ -20,7 +20,7 @@ const emit = defineEmits<{ report: [commentId: string]; resumed: [] }>()
 const inputs = useDiscussionInputs(props.postId)
 const { parent, comment, replies, answer, keys, answerPage, commentPage, expanded } = inputs
 // Carry position only. Never put a draft or a member identifier into the login URL.
-const intent = props.canWrite && props.intent?.match(/^#write-(answer|comment|reply)-([1-9]\d{0,5})(?:-([1-9]\d{0,18})-([1-9]\d{0,5})-([1-9]\d{0,18}))?$/)
+const intent = (props.canWrite || props.locked) && props.intent?.match(/^#write-(answer|comment|reply)-([1-9]\d{0,5})(?:-([1-9]\d{0,18})-([1-9]\d{0,5})-([1-9]\d{0,18}))?$/)
 if (intent) {
   if (intent[1] === 'answer') answerPage.value = Number(intent[2])
   else commentPage.value = Number(intent[2])
@@ -40,6 +40,13 @@ async function cancelReply(id: string) {
   await nextTick()
   document.getElementById('reply-button-' + id)?.focus()
 }
+const feedback = ref<HTMLElement>()
+const moved = ref(false)
+function showDiscussion() {
+  const node = document.getElementById('comments')
+  node?.focus({preventScroll:true})
+  node?.scrollIntoView?.({block:'start'})
+}
 const busy = ref(false)
 const error = ref('')
 let generation = 0
@@ -51,8 +58,12 @@ if (intent) {
     if (target && document.getElementById('reply-button-' + target)) await reply(target)
     const id = target ? 'reply-text-' + target : 'write-' + intent[1]
     const editor = document.getElementById(id)
-    if (!editor) error.value = '原讨论位置已变化，请核对后再参与。'
-    const node = editor ?? document.getElementById('comments')
+    if (!editor && !props.locked) {
+      moved.value = true
+      await nextTick()
+    }
+    if (generation !== 0) return
+    const node = editor ?? feedback.value
     node?.focus({preventScroll:true})
     node?.scrollIntoView?.({block:'center'})
     emit('resumed')
@@ -140,7 +151,10 @@ async function submit(kind: 'comments' | 'answers' | 'adoption', answerNo?: numb
 <template>
   <section aria-label="讨论" :aria-busy="busy || loading">
     <p v-if="error" class="notice error" role="alert">{{ error }}</p>
-    <p v-if="locked" class="notice">帖子已锁定，暂时无法参与讨论。</p>
+    <p v-if="locked || moved" ref="feedback" class="notice" tabindex="-1" role="status">
+      {{ locked ? '帖子已锁定，暂时无法参与讨论。' : '原回复已不可见或已移至其他页面，请重新选择。' }}
+      <button class="plain" @click="showDiscussion">查看当前讨论</button>
+    </p>
     <section v-if="question" id="answers" class="panel" tabindex="-1">
       <h2>独立答案 <span v-if="!answerFailed">{{ answerTotal }}</span>
         <button v-if="adoptedPage" class="plain locate" :disabled="busy || fetchingAnswers" @click="locateAnswer">查看已采纳答案 ↓</button>

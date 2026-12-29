@@ -80,3 +80,17 @@ it.each([['answer-2','write-answer'],['comment-3','write-comment'],['reply-2-9-3
       expect(request.mock.calls.some(([path])=>path.includes('page='+intent.split('-')[1]))).toBe(true)
     } finally { view.unmount() }
   })
+
+it.each([true,false])('focuses an explanation when a reply cannot be resumed (locked=%s)',async locked=>{
+  const view=mount(Discussion,{attachTo:document.body, props:{
+    question:true,canWrite:!locked,locked,isAuthor:false,postId:'1',intent:'#write-reply-1-9-1-12',
+    request:vi.fn(async()=>({items:[]})) as any,
+  }})
+  try {
+    await flushPromises()
+    expect(document.activeElement?.textContent).toContain(locked?'帖子已锁定':'原回复已不可见')
+    expect(view.find('#reply-text-12').exists()).toBe(false)
+    await view.get('.notice button').trigger('click')
+    expect(document.activeElement?.id).toBe('comments')
+  } finally {view.unmount()}
+})

@@ -230,14 +230,19 @@ async function publish(data?: Schema['Draft'], summary?: string) {
         </template>
       </DraftEditor>
     </template>
-    <dialog ref="dialog" aria-labelledby="leave-title" @cancel.prevent="finish(false)">
+    <dialog ref="dialog" aria-labelledby="leave-title" aria-describedby="leave-message" @cancel.prevent="finish(false)">
       <h2 id="leave-title">离开编辑页？</h2>
-      <p v-if="publication || recommendation">上次提交的结果还未确认，建议留在此页重试。</p>
-      <p v-else>还有内容未保存。保存后可从草稿箱继续编辑，公开摘要仅随外链推荐提交。</p>
+      <p id="leave-message">
+        <template v-if="publication || recommendation">上次提交的结果还未确认，建议留在此页重试。</template>
+        <template v-else-if="editor?.unsavedExtras">{{ editor.unsavedExtras }}不会随当前草稿保存。保存后会留在本页，方便你处理这些内容。</template>
+        <template v-else>还有内容未保存。保存到草稿箱后，可以随时继续编辑。</template>
+      </p>
       <div>
         <button type="button" class="plain discard" @click="finish(true)">放弃并离开</button>
         <button type="button" autofocus @click="finish(false)">继续编辑</button>
-        <button v-if="!publication && !recommendation" type="button" class="primary" @click="saveAndLeave">保存并离开</button>
+        <button v-if="!publication && !recommendation" type="button" class="primary" @click="saveAndLeave">
+          {{ editor?.unsavedExtras ? '保存当前草稿' : '保存并离开' }}
+        </button>
       </div>
     </dialog>
   </main>

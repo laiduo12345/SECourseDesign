@@ -68,7 +68,15 @@ function markSaved() {
     source: external.value ? form.source : '', reason: external.value ? form.reason : '',
   })
 }
-defineExpose({ dirty, markSaved, prepareSave: () => prepare('save') })
+const unsavedExtras = computed(() => {
+  const fields = []
+  if (form.summary) fields.push('外链公开摘要')
+  if (external.value ? form.bodyMarkdown : form.privateNotes || form.originalUrl || form.source || form.reason) {
+    fields.push('切换稿件类型前填写的内容')
+  }
+  return fields.join('和')
+})
+defineExpose({ dirty, unsavedExtras, markSaved, prepareSave: () => prepare('save') })
 
 watch(() => props.initial, draft => {
   Object.assign(form, {

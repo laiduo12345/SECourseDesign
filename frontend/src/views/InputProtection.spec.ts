@@ -54,6 +54,27 @@ it('blocks accidental loss, can cancel, retains failed writes and leaves only af
   } finally { wrapper.unmount() }
 })
 
+it('explains that a public summary is not saved and keeps it in the editor', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.open=true }
+  HTMLDialogElement.prototype.close = function () { this.open=false }
+  const request = vi.fn().mockResolvedValueOnce(response(catalog))
+    .mockResolvedValueOnce(response({draftId:'12',version:1}))
+  vi.stubGlobal('fetch',request)
+  const {wrapper,router} = await setup()
+  try {
+    await wrapper.get('select').setValue('external')
+    await wrapper.get('[id$="-summary"]').setValue('只在推荐时提交')
+    const leaving = router.push('/')
+    await flushPromises()
+    expect(wrapper.get('dialog .primary').text()).toBe('保存当前草稿')
+    await wrapper.get('dialog .primary').trigger('click')
+    await leaving
+    expect(router.currentRoute.value.path).toBe('/submit')
+    expect(wrapper.get<HTMLTextAreaElement>('[id$="-summary"]').element.value).toBe('只在推荐时提交')
+    expect(request.mock.calls[1][1].body).not.toContain('只在推荐时提交')
+  } finally { wrapper.unmount() }
+})
+
 it('restores inputs across a visibility recheck but never transfers them to a different post',async()=>{
   vi.spyOn(document,'hidden','get').mockReturnValue(false)
   vi.stubGlobal('fetch',async (url:string) => {

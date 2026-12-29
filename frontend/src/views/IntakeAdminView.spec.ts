@@ -6,6 +6,8 @@ import IntakeAdminView from './IntakeAdminView.vue'
 import { useSession } from '../session'
 
 function openAdmin(roles: string[]) {
+  HTMLDialogElement.prototype.showModal = function(){this.open=true}
+  HTMLDialogElement.prototype.close = function(){this.open=false}
   const pinia = createPinia()
   const session = useSession(pinia)
   session.roles = roles
@@ -52,6 +54,7 @@ it('imports a batch and reloads both candidate and receipt after a link decision
   try {
     await flushPromises()
     expect(view.get('.candidate').text()).toContain('来源作者')
+    await view.get('nav button:last-child').trigger('click')
     const batch = view.get('form')
     await batch.get('textarea').setValue('项目前期收录')
     await batch.get('input:not([type])').setValue('种子样本')
@@ -68,7 +71,8 @@ it('imports a batch and reloads both candidate and receipt after a link decision
     })
     expect(view.get('[aria-labelledby=batch-results]').text()).toContain('待审核')
 
-    await view.get('button[aria-label="裁定候选 #3"]').trigger('click')
+    await view.get('nav button:first-child').trigger('click')
+    await view.get('#intake-decide-3').trigger('click')
     const decision = view.get('form[aria-labelledby=decision-heading]')
     await decision.get('select').setValue('link')
     await decision.trigger('submit')
@@ -78,13 +82,16 @@ it('imports a batch and reloads both candidate and receipt after a link decision
     expect(decision.get('[role=alert]').text()).toContain('请输入裁定理由')
     await decision.get('textarea').setValue('核对为同一原文')
     await decision.trigger('submit')
+    expect(view.get('dialog').element.open).toBe(true)
+    await view.get('dialog .primary').trigger('click')
     await flushPromises()
     expect(requests.mock.calls.slice(-3).map(([url]) => url)).toEqual([
       '/api/v1/candidates/3/decision', '/api/v1/candidates?status=pending', '/api/v1/receipts/21',
     ])
     expect(view.text()).toContain('当前没有待审核候选')
-    expect(view.get('[aria-labelledby=batch-results]').text()).toContain('已关联已有原文')
     expect(view.get('[aria-labelledby=decision-results]').text()).toContain('已关联已有原文')
+    await view.get('nav button:last-child').trigger('click')
+    expect(view.get('[aria-labelledby=batch-results]').text()).toContain('已关联已有原文')
   } finally {
     view.unmount()
     vi.unstubAllGlobals()
@@ -115,11 +122,13 @@ it.each([
   const view = openAdmin(['admin'])
   try {
     await flushPromises()
-    await view.get('button[aria-label="裁定候选 #5"]').trigger('click')
+    await view.get('#intake-decide-5').trigger('click')
     const decision = view.get('form[aria-labelledby=decision-heading]')
     await decision.get('select').setValue(action)
     await decision.get('textarea').setValue('人工复核结果')
     await decision.trigger('submit')
+    expect(view.get('dialog').element.open).toBe(true)
+    await view.get('dialog .primary').trigger('click')
     await flushPromises()
     const call = requests.mock.calls.find(([path]) => path === '/api/v1/candidates/5/decision')
     expect(call?.[0]).toBe('/api/v1/candidates/5/decision')
@@ -160,7 +169,9 @@ it('clears snapshots and an open decision on 403 even if an older import returns
   })
   try {
     await view.get('#intake-decide-3').trigger('click')
+    await view.get('nav button:last-child').trigger('click')
     await view.get('form').trigger('submit')
+    await view.get('nav button:first-child').trigger('click')
     revoked = true
     await view.get(refreshButton).trigger('click')
     await flushPromises()
@@ -189,12 +200,14 @@ it('refreshes after import and ignores the pre-import response even when it arri
   })
   try {
     await view.get(refreshButton).trigger('click')
+    await view.get('nav button:last-child').trigger('click')
     await view.get('form').trigger('submit')
     await flushPromises()
     complete(await answer({ items: [] }))
     await flushPromises()
     expect(reads).toBe(3)
     expect(view.get('[aria-labelledby=batch-results]').text()).toContain('待审核')
+    await view.get('nav button:first-child').trigger('click')
     expect(view.get('.candidate').text()).toContain(sample.title)
   } finally {
     view.unmount()
@@ -236,6 +249,7 @@ it('retains only the original retry when a lost decision removes a candidate', a
     await form.get('select').setValue('return')
     await form.get('textarea').setValue(result.reason)
     await form.trigger('submit')
+    await view.get('dialog .primary').trigger('click')
     await flushPromises()
     await view.get(refreshButton).trigger('click')
     await flushPromises()
@@ -254,4 +268,72 @@ it('retains only the original retry when a lost decision removes a candidate', a
     view.unmount()
     vi.unstubAllGlobals()
   }
+})
+
+
+it('keeps candidate drafts separate and confirms the chosen match without writing on cancel',async()=>{
+  const list = [
+    {...sample,candidateId:'6',title:'候选甲',boardId:'1',originalUrl:'https://example.org/a',
+      matches:[{resourceId:'12',title:'参考资料',similarity:0.87}]},
+    {...sample,candidateId:'1',title:'候选乙',originalUrl:'javascript:alert(1)'},
+  ]
+  const handler=vi.fn(async()=>answer({items:list}))
+  const view=await setupQueue(handler)
+  try {
+    await view.get('#intake-decide-6').trigger('click')
+    expect(view.get<HTMLSelectElement>('.review select').element.value).toBe('')
+    expect(view.get('.review').text()).toContain('测试板块')
+    await view.get('.compare button').trigger('click')
+    await view.get('.review textarea').setValue('依据甲')
+    await view.get('#intake-decide-1').trigger('click')
+    expect(view.get<HTMLTextAreaElement>('.review textarea').element.value).toBe('')
+    expect(view.find('.review a').exists()).toBe(false)
+    await view.get('#intake-decide-6').trigger('click')
+    await view.get('.review').trigger('submit')
+    expect(view.get('dialog').text()).toContain('候选 #6 · 候选甲')
+    expect(view.get('dialog').text()).toContain('关联原文 #12')
+    expect(view.get('dialog').text()).toContain('依据甲')
+    await view.get('dialog [autofocus]').trigger('click')
+    expect(handler).toHaveBeenCalledOnce()
+  } finally {view.unmount(); vi.unstubAllGlobals()}
+})
+
+it('refreshes the active cursor and retains reasons when moving through the queue',async()=>{
+  const handler=vi.fn(async (path:string)=>path===queuePath
+    ? answer({items:[sample],nextCursor:'3'})
+    : answer({items:[{...sample,candidateId:'2',title:'下一页候选'}]}))
+  const view=await setupQueue(handler)
+  try {
+    await view.get('.review textarea').setValue('第一条的理由')
+    await view.get('.pages button').trigger('click')
+    await flushPromises()
+    expect(view.get('#decision-heading').text()).toBe('下一页候选')
+    await view.get('.review select').setValue('return')
+    await view.get('.review textarea').setValue('第二条的理由')
+    await view.get(refreshButton).trigger('click')
+    await flushPromises()
+    expect(handler.mock.calls.at(-1)?.[0]).toBe(queuePath+'&cursor=3')
+    expect(view.get<HTMLTextAreaElement>('.review textarea').element.value).toBe('第二条的理由')
+    expect(view.get<HTMLSelectElement>('.review select').element.value).toBe('return')
+    await view.get('.pages button').trigger('click')
+    await flushPromises()
+    expect(view.get<HTMLTextAreaElement>('.review textarea').element.value).toBe('第一条的理由')
+  } finally {view.unmount();vi.unstubAllGlobals()}
+})
+
+it('keeps an unconfirmed desktop decision visible if the viewport narrows',async()=>{
+  const view=await setupQueue(async path=>{
+    if (path===queuePath) return answer({items:[sample]})
+    throw new Error('offline')
+  })
+  try {
+    // Desktop renders the first detail without an explicit selection.
+    await view.get('.review select').setValue('return')
+    await view.get('.review textarea').setValue('需补充资料')
+    await view.get(formSelector).trigger('submit')
+    await view.get('dialog .primary').trigger('click')
+    await flushPromises()
+    expect(view.get('.workspace').classes()).toContain('opened')
+    expect(view.get('.review [type=submit]').text()).toBe('重试裁定')
+  } finally {view.unmount();vi.unstubAllGlobals()}
 })

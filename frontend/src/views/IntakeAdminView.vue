@@ -27,12 +27,35 @@ const batchError = ref('')
 const batchAttempt = ref<WriteAttempt<Schema['SeedBatch']>>()
 const batchResults = ref<Receipt[]>([])
 const candidates = ref<Candidate[]>([])
+const activeCursor = ref('')
 const nextCursor = ref<string>()
 const queueBusy = ref(false)
 const queueError = ref('')
 const selected = ref<Candidate>()
 const selectionNotice = ref('')
-const action = ref<Schema['IntakeDecision']['action']>('approve')
+const importing = ref(false)
+const opened = ref(false)
+const confirmation = ref<HTMLDialogElement>()
+const actions = {approve:'通过并发布', link:'关联已有原文', return:'退回'}
+type Choice = keyof typeof actions | ''
+const drafts = new Map<string,{action:Choice;target:string;reason:string}>()
+const action = ref<Choice>('')
+const sources = ref<Schema['Catalog']['sources']>([])
+function board(id?:string) {
+  return boards.value.find(b => b.id === id)?.name || (id ? '板块 #' + id : '未指定板块')
+}
+function origin(url?:string) {
+  try {
+    const value = new URL(url || '')
+    if (['http:','https:'].includes(value.protocol)) return value.host
+  } catch { /* Keep malformed input as text only. */ }
+}
+function link(id:string) {
+  action.value = 'link'
+  target.value = id
+  invalidField.value = undefined
+  reasonInput.value?.focus()
+}
 const reason = ref('')
 const target = ref('')
 const targetInput = ref<HTMLInputElement>()
@@ -66,10 +89,20 @@ function rejectAccess(e: unknown, version: number) {
 function reconcileSelection() {
   // A lost decision response can itself explain why the candidate disappeared.
   // Keep that exact request available for idempotent replay, never a new decision.
-  if (!selected.value || decisionAttempt.value) return
+  if (decisionAttempt.value) return
+  confirmation.value?.close()
+  if (!selected.value) {
+    if (candidates.value.length && !decisionResults.value.length) choose(candidates.value[0])
+    return
+  }
   const id = selected.value.candidateId
+  remember()
   selected.value = candidates.value.find(item => item.candidateId === id)
-  if (!selected.value) selectionNotice.value = '候选 #' + id + ' 已不在当前待审列表，请重新选择。'
+  if (!selected.value) {
+    // A new arrival can move an unresolved item onto another cursor page.
+    opened.value = false
+    selectionNotice.value = '候选 #' + id + ' 已不在当前待审列表，请重新选择。'
+  }
 }
 
 async function loadBoards() {
@@ -77,13 +110,16 @@ async function loadBoards() {
   catalogError.value = ''
   try {
     const catalog = await apiRequest<Schema['Catalog']>('/catalog')
-    if (hasAccess(version)) boards.value = catalog.boards
+    if (hasAccess(version)) {
+      boards.value = catalog.boards
+      sources.value = catalog.sources ?? []
+    }
   } catch (e) {
     if (hasAccess(version)) catalogError.value = explain(e)
   }
 }
 
-async function loadQueue(cursor?: string) {
+async function loadQueue(cursor = activeCursor.value): Promise<void> {
   if (!admin.value) return
   const version = accessVersion
   const request = ++queueRequest
@@ -94,7 +130,18 @@ async function loadQueue(cursor?: string) {
   try {
     const page = await apiRequest<Schema['CandidatesPage']>('/candidates?' + query)
     if (!hasAccess(version) || request !== queueRequest) return
-    candidates.value = page.items.filter(item => item.status === 'pending')
+    const pending = page.items.filter(item => item.status === 'pending')
+    if (cursor && !pending.length && !decisionAttempt.value) {
+      await loadQueue('')
+      return
+    }
+    if (cursor !== activeCursor.value && !decisionAttempt.value) {
+      remember()
+      selected.value = undefined
+      opened.value = false
+    }
+    activeCursor.value = cursor
+    candidates.value = pending
     nextCursor.value = page.nextCursor
     reconcileSelection()
   } catch (e) {
@@ -111,6 +158,10 @@ watch(admin, granted => {
     void loadQueue()
     return
   }
+  drafts.clear()
+  confirmation.value?.close()
+  sources.value = []
+  importing.value = opened.value = false
   rows.value = [newRow()]
   boards.value = []
   catalogError.value = queueError.value = batchError.value = decisionError.value = receiptError.value = ''
@@ -120,6 +171,7 @@ watch(admin, granted => {
   batchAttempt.value = undefined
   batchResults.value = []
   candidates.value = []
+  activeCursor.value = ''
   nextCursor.value = undefined
   selected.value = undefined
   decisionAttempt.value = undefined
@@ -158,20 +210,36 @@ async function importBatch() {
   }
 }
 
-async function openDecision(candidate: Candidate) {
+function remember() {
+  if (selected.value) drafts.set(selected.value.candidateId, {
+    action:action.value,reason:reason.value,target:target.value,
+  })
+}
+function choose(candidate: Candidate) {
+  remember()
   selectionNotice.value = ''
+  const prior = drafts.get(candidate.candidateId)
   selected.value = candidate
-  action.value = 'approve'
-  reason.value = ''
-  target.value = ''
+  action.value = prior?.action ?? ''
+  reason.value = prior?.reason ?? ''
+  target.value = prior?.target ?? ''
   invalidField.value = undefined
   decisionError.value = ''
+}
+
+async function openDecision(candidate: Candidate) {
+  if (decisionAttempt.value || queueBusy.value || decisionBusy.value) return
+  choose(candidate)
+  opened.value = true
   await nextTick()
-  decisionHeading.value?.focus()
+  decisionHeading.value?.focus({preventScroll:true})
+  decisionHeading.value?.scrollIntoView?.({block:'nearest'})
 }
 
 async function cancelDecision() {
   const id = selected.value?.candidateId
+  remember()
+  opened.value = false
   selected.value = undefined
   await nextTick()
   document.getElementById('intake-decide-' + id)?.focus()
@@ -204,10 +272,11 @@ async function refreshReceipts() {
   }
 }
 
-async function decide() {
+async function decide(confirmed = false) {
   const candidate = selected.value
   if (!admin.value || !candidate || decisionBusy.value || queueBusy.value || receiptBusy.value) return
   if (!decisionAttempt.value) {
+    if (!action.value || queueError.value) return
     invalidField.value = action.value === 'link' && !/^[1-9][0-9]*$/.test(target.value) ? 'target'
       : !reason.value ? 'reason' : undefined
     if (invalidField.value) {
@@ -216,6 +285,11 @@ async function decide() {
       else reasonInput.value?.focus()
       return
     }
+    if (!confirmed) {
+      confirmation.value?.showModal()
+      return
+    }
+    confirmation.value?.close()
     const data = action.value === 'link'
       ? { action: action.value, reason: reason.value, resourceId: target.value }
       : { action: action.value, reason: reason.value }
@@ -223,6 +297,8 @@ async function decide() {
   }
   const version = accessVersion
   const { data, key } = decisionAttempt.value
+  // Keep the only valid retry accessible if the viewport becomes narrow.
+  opened.value = true
   decisionBusy.value = true
   decisionError.value = ''
   try {
@@ -230,6 +306,8 @@ async function decide() {
       '/candidates/' + candidate.candidateId + '/decision', writeOptions('POST', data, key),
     )
     if (!hasAccess(version)) return
+    drafts.delete(candidate.candidateId)
+    opened.value = false
     decisionResults.value = [result]
     const batchIds = batchResults.value.filter(receipt => receipt.candidateId === candidate.candidateId)
       .map(receipt => receipt.receiptId)
@@ -246,8 +324,8 @@ async function decide() {
     if (isWriteRejected(e)) {
       decisionAttempt.value = undefined
       reconcileSelection()
-      if (e instanceof ApiError && e.status === 409) await loadQueue()
-      if (!hasAccess(version)) return
+      if (e instanceof ApiError && [404,409].includes(e.status)) await loadQueue()
+      if (!hasAccess(version) || selected.value?.candidateId !== candidate.candidateId) return
     }
     decisionError.value = decisionAttempt.value ? '暂时未确认裁定结果，请重试同一次裁定。' : explain(e)
   } finally {
@@ -257,18 +335,22 @@ async function decide() {
 </script>
 
 <template>
-  <main class="panel composer intake">
-    <h1>外链管理</h1>
+  <main class="intake">
+    <header><h1>外链审核</h1><RouterLink v-if="admin" to="/inbox#governance">举报管理 →</RouterLink></header>
     <p v-if="!admin" class="error" role="alert">
       此页面仅管理员可访问。
       <button v-if="denied && session.roles.includes('admin')" type="button" @click="denied = false">重新加载</button>
     </p>
     <template v-else>
-      <section aria-labelledby="seed-heading">
+      <nav aria-label="外链管理">
+        <button :aria-pressed="!importing" @click="importing=false">待审核</button>
+        <button :aria-pressed="importing" :disabled="!!decisionAttempt || decisionBusy" @click="importing=true">批量收录</button>
+      </nav>
+      <p v-if="catalogError" class="error" role="alert">
+        板块加载失败。{{ catalogError }} <button type="button" @click="loadBoards">重试板块加载</button>
+      </p>
+      <section v-if="importing" class="panel seed" aria-labelledby="seed-heading">
         <h2 id="seed-heading">批量收录</h2>
-        <p v-if="catalogError" class="error" role="alert">
-          板块加载失败。{{ catalogError }} <button type="button" @click="loadBoards">重试板块加载</button>
-        </p>
         <form @submit.prevent="importBatch">
           <label>遴选理由
             <textarea v-model.trim="batchReason" rows="2" required :disabled="!!batchAttempt"></textarea>
@@ -303,44 +385,70 @@ async function decide() {
         </section>
       </section>
 
-      <section aria-labelledby="queue-heading">
-        <h2 id="queue-heading">待审核候选</h2>
-        <div class="actions">
-          <button type="button" :disabled="queueBusy || decisionBusy" @click="loadQueue()">刷新队列</button>
-          <button v-if="nextCursor" type="button" :disabled="queueBusy || !!selected || decisionBusy"
-            @click="loadQueue(nextCursor)">下一页</button>
-        </div>
-        <p v-if="queueBusy" role="status">正在读取候选…</p>
-        <p v-else-if="queueError" class="error" role="alert">{{ queueError }}</p>
-        <p v-else-if="!candidates.length" role="status">当前没有待审核候选。</p>
-        <p v-if="selectionNotice" role="status">{{ selectionNotice }}</p>
-        <article v-for="candidate in candidates" :key="candidate.candidateId" class="candidate">
-          <h3>{{ candidate.title || '未填写标题' }} · #{{ candidate.candidateId }}</h3>
-          <p v-if="candidate.summary">{{ candidate.summary }}</p>
-          <p v-if="candidate.originalUrl">原文地址 {{ candidate.originalUrl }}</p>
-          <p v-if="candidate.boardId">板块 #{{ candidate.boardId }}</p>
-          <p v-if="candidate.sourceId">内容源 #{{ candidate.sourceId }}</p>
-          <p v-if="candidate.attribution">署名 {{ candidate.attribution }}</p>
-          <p v-if="candidate.submittedReason">推荐理由 {{ candidate.submittedReason }}</p>
-          <p>送审原因 {{ candidate.reason }}</p>
-          <ul v-if="candidate.matches.length" aria-label="相似原文">
-            <li v-for="match in candidate.matches" :key="match.resourceId">
-              {{ match.title }} · 原文 #{{ match.resourceId }} · 相似度 {{ (match.similarity * 100).toFixed(1) }}%
-            </li>
+      <template v-else>
+        <p v-if="selectionNotice" class="notice" role="status">{{ selectionNotice }}</p>
+        <p v-if="queueError" class="error" role="alert">{{ queueError }} <button @click="loadQueue()">重新加载</button></p>
+        <section v-if="decisionResults.length" class="panel receipts" aria-labelledby="decision-results">
+          <h3 id="decision-results" ref="resultHeading" tabindex="-1">裁定结果</h3>
+          <ul role="status">
+            <li v-for="receipt in decisionResults" :key="receipt.receiptId"><ReceiptSummary :receipt="receipt" /></li>
           </ul>
-          <p v-else class="muted">没有相似原文。</p>
-          <button :id="'intake-decide-' + candidate.candidateId" type="button" :disabled="!!selected || decisionBusy || queueBusy"
-            :aria-label="'裁定候选 #' + candidate.candidateId" @click="openDecision(candidate)">裁定</button>
-        </article>
-        <form v-if="selected" class="candidate" aria-labelledby="decision-heading" novalidate @submit.prevent="decide">
-          <h3 id="decision-heading" ref="decisionHeading" tabindex="-1">裁定候选 #{{ selected.candidateId }}</h3>
-          <label>裁定动作
-            <select v-model="action" :disabled="!!decisionAttempt" @change="invalidField = undefined">
-              <option value="approve">通过</option>
-              <option value="link">关联已有原文</option>
-              <option value="return">退回</option>
-            </select>
-          </label>
+          <button type="button" :disabled="receiptBusy || decisionBusy" @click="refreshReceipts">刷新相关回执</button>
+          <p v-if="receiptError" class="error" role="alert">{{ receiptError }}</p>
+        </section>
+        <div class="workspace" :class="{ opened }">
+          <section class="panel queue" aria-labelledby="queue-heading">
+            <div class="actions">
+              <h2 id="queue-heading">待审核候选</h2>
+              <button class="plain" type="button" :disabled="queueBusy || decisionBusy" @click="loadQueue()">刷新队列</button>
+            </div>
+            <p v-if="queueBusy" role="status" class="message">正在读取候选…</p>
+            <p v-else-if="!candidates.length && !queueError" role="status" class="message">当前没有待审核候选。</p>
+            <button v-for="item in candidates" :key="item.candidateId" class="candidate"
+              :id="'intake-decide-' + item.candidateId" type="button" :disabled="!!decisionAttempt || decisionBusy || queueBusy"
+              :aria-current="selected?.candidateId === item.candidateId"
+              :aria-label="'裁定候选 #' + item.candidateId + ' ' + (item.title || '未填写标题')" @click="openDecision(item)">
+              <small>#{{ item.candidateId }} · {{ board(item.boardId) }}</small>
+              <strong>{{ item.title || '未填写标题' }}</strong>
+              <span>{{ origin(item.originalUrl) || item.attribution || '未提供有效网址' }}</span>
+              <em v-if="item.matches.length">{{ item.matches.length }} 篇相似原文</em>
+            </button>
+            <div v-if="activeCursor || nextCursor" class="actions pages">
+              <button v-if="activeCursor" :disabled="queueBusy || !!decisionAttempt || decisionBusy" @click="loadQueue('')">回到首批</button>
+              <button v-if="nextCursor" :disabled="queueBusy || !!decisionAttempt || decisionBusy" @click="loadQueue(nextCursor)">下一页 →</button>
+            </div>
+          </section>
+
+          <form v-if="selected" class="panel review" aria-labelledby="decision-heading" novalidate @submit.prevent="decide()">
+            <button type="button" class="back plain" :disabled="!!decisionAttempt" @click="cancelDecision">← 返回队列</button>
+            <div class="meta">候选 #{{ selected.candidateId }} · {{ board(selected.boardId) }}
+              <span v-if="selected.sourceId">{{ sources.find(s=>s.id===selected?.sourceId)?.name || '内容源 #' + selected.sourceId }}</span>
+            </div>
+            <h2 id="decision-heading" ref="decisionHeading" tabindex="-1">{{ selected.title || '未填写标题' }}</h2>
+            <a v-if="origin(selected.originalUrl)" :href="selected.originalUrl" target="_blank" rel="noopener noreferrer nofollow">
+              {{ origin(selected.originalUrl) }} · 阅读原文 ↗
+            </a>
+            <p v-if="selected.originalUrl" class="url">{{ selected.originalUrl }}</p>
+            <p v-if="selected.attribution">署名　{{ selected.attribution }}</p>
+            <p v-if="selected.summary">{{ selected.summary }}</p>
+            <p v-if="selected.submittedReason">推荐理由　{{ selected.submittedReason }}</p>
+            <div class="compare">
+              <strong>送审原因</strong>　{{ selected.reason }}
+              <ul v-if="selected.matches.length" aria-label="相似原文">
+                <li v-for="match in selected.matches" :key="match.resourceId">
+                  <div>{{ match.title }}<small>原文 #{{ match.resourceId }} · 相似度 {{ (match.similarity * 100).toFixed(1) }}%</small></div>
+                  <button type="button" :aria-pressed="action==='link' && target===match.resourceId" :disabled="!!decisionAttempt"
+                    @click="link(match.resourceId)">{{ action==='link' && target===match.resourceId ? '已选择' : '选择关联' }}</button>
+                </li>
+              </ul>
+              <p v-else class="muted">没有相似原文。</p>
+            </div>
+            <label>裁定动作
+              <select v-model="action" required :disabled="!!decisionAttempt" @change="invalidField = undefined">
+                <option disabled value="">请选择裁定动作</option>
+                <option v-for="(label, value) in actions" :key="value" :value="value">{{ label }}</option>
+              </select>
+            </label>
           <label v-if="action === 'link'">关联的原文编号
             <input ref="targetInput" v-model.trim="target" list="intake-match-ids" inputmode="numeric"
               required :disabled="!!decisionAttempt" :aria-invalid="invalidField === 'target'"
@@ -354,47 +462,88 @@ async function decide() {
             </datalist>
           </label>
           <label>裁定理由
-            <textarea ref="reasonInput" v-model.trim="reason" required rows="2" :disabled="!!decisionAttempt"
+            <textarea ref="reasonInput" v-model.trim="reason" required rows="3" :disabled="!!decisionAttempt"
               :aria-invalid="invalidField === 'reason'"
               :aria-describedby="invalidField === 'reason' ? 'intake-reason-error' : undefined"
               @input="invalidField = undefined"></textarea>
             <span v-if="invalidField === 'reason'" id="intake-reason-error" class="error" role="alert">请输入裁定理由。</span>
           </label>
           <div class="actions">
-            <button class="primary" type="submit" :disabled="decisionBusy || queueBusy || receiptBusy">
-              {{ decisionAttempt ? '重试裁定' : '确认裁定' }}
+            <button class="primary" type="submit" :disabled="!action || decisionBusy || queueBusy || receiptBusy || (!!queueError && !decisionAttempt)">
+              {{ decisionAttempt ? '重试裁定' : '核对裁定' }}
             </button>
-            <button type="button" :disabled="!!decisionAttempt" @click="cancelDecision">取消</button>
+            <button type="button" :disabled="!!decisionAttempt" @click="cancelDecision">返回队列</button>
           </div>
-          <p v-if="decisionBusy" role="status">正在裁定…</p>
-          <p v-if="decisionError" class="error" role="alert">{{ decisionError }}</p>
-        </form>
-        <section v-if="decisionResults.length" aria-labelledby="decision-results">
-          <h3 id="decision-results" ref="resultHeading" tabindex="-1">裁定结果</h3>
-          <ul role="status">
-            <li v-for="receipt in decisionResults" :key="receipt.receiptId"><ReceiptSummary :receipt="receipt" /></li>
-          </ul>
-          <button type="button" :disabled="receiptBusy || decisionBusy" @click="refreshReceipts">刷新相关回执</button>
-          <p v-if="receiptError" class="error" role="alert">{{ receiptError }}</p>
-        </section>
-      </section>
+            <p v-if="decisionBusy" role="status">正在裁定…</p>
+            <p v-if="decisionError" class="error" role="alert">{{ decisionError }}</p>
+          </form>
+          <p v-else-if="candidates.length" class="panel message choose">请选择左侧候选查看详情</p>
+        </div>
+        <dialog ref="confirmation" aria-labelledby="check-decision">
+          <template v-if="selected && action">
+            <h2 id="check-decision">确认{{ actions[action] }}？</h2>
+            <strong>候选 #{{ selected.candidateId }} · {{ selected.title || '未填写标题' }}</strong>
+            <p>{{ origin(selected.originalUrl) || selected.attribution }} · {{ board(selected.boardId) }}</p>
+            <p v-if="action==='link'">关联原文 #{{ target }}　{{ selected.matches.find(m=>m.resourceId===target)?.title }}</p>
+            <blockquote>{{ reason }}</blockquote>
+            <div class="actions">
+              <button autofocus @click="confirmation?.close()">取消</button>
+              <button class="primary" :disabled="queueBusy || decisionBusy || receiptBusy" @click="decide(true)">确认裁定</button>
+            </div>
+          </template>
+        </dialog>
+      </template>
     </template>
   </main>
 </template>
 
 <style scoped>
-.intake { overflow-wrap: anywhere; max-width: 1160px; background: transparent; border: none; box-shadow: none; padding: 0; display: grid; gap: 20px; align-items: start }
-.intake h1 { grid-column: 1 / -1; margin: 0 }
-.intake > section { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; background: white; padding: clamp(14px, 2vw, 24px); border-radius: 14px; border: 1px solid var(--line) }
-.candidate { font-size: 14px }
-.candidate h3 { font-size: 16px }
-.candidate ul { margin: 0; padding-left: 19px }
-.candidate > button { justify-self: start; color: var(--blue) }
-form.candidate { background: #f7faff; border-color: #c0d3fb }
-@media(min-width: 1000px) { .intake { grid-template-columns: repeat(2,minmax(0,1fr)) } }
-.seed-row, .candidate { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px }
-.actions { display: flex; flex-wrap: wrap; gap: 8px }
-@media (min-width: 640px) {
-  .seed-row { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.intake { max-width: 1080px; margin: 24px auto 64px; overflow-wrap: anywhere }
+header, nav, .actions, .compare li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
+header, .queue .actions, .compare li { justify-content: space-between }
+header a, .plain { font-size: 14px; color: var(--blue) }
+nav { border-bottom: 1px solid var(--line); margin: 14px 0 20px; gap: 26px }
+nav button { background: none; color: var(--muted); border: 0; border-bottom: 3px solid transparent; border-radius: 0; font-weight: 600; padding: 10px 0 }
+nav button[aria-pressed=true] { color: var(--blue); border-color: var(--blue) }
+.workspace { display: grid; grid-template-columns: minmax(280px, 34%) minmax(0,1fr); gap: 20px; align-items: start }
+.queue { overflow: auto; max-height: calc(100dvh - 115px) }
+.queue h2 { font-size: 16px }
+.queue .actions { padding: 16px 20px }
+.candidate { display: grid; gap: 5px; text-align: left; width: 100%; padding: 16px 20px; border-radius: 0; border: 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+.candidate:hover, .candidate[aria-current=true] { background: var(--soft); box-shadow: inset 3px 0 var(--blue) }
+.candidate[aria-current=true] strong { color: var(--blue) }
+.candidate:focus-visible { outline-offset: -4px }
+small, .url, .candidate span { color: var(--muted); font-size: 13px; display: block }
+em { justify-self: start; color: #885113; background: #fff3db; padding: 2px 8px; font-size: 12px; border-radius: 6px; font-style: normal }
+.review, .seed, .receipts { padding: clamp(16px, 2.3vw, 28px) }
+.review { font-size: 14px; color: var(--text) }
+.review h2 { margin: 7px 0; font-size: 21px; color: var(--ink) }
+.review p { margin-top: 7px }
+.review .meta { color: var(--blue); font-weight: 600 }
+.compare { background: #f4f7fb; padding: 14px 16px; border-radius: 10px; margin: 16px 0 }
+.compare ul { margin: 0; padding: 0; max-height: 30dvh; overflow: auto }
+.compare li { padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--line) }
+.compare li div { flex: 1 1 155px }
+.compare button { padding: 6px 10px; color: var(--blue) }
+.compare button[aria-pressed=true] { background: var(--blue); color: white }
+label { display: grid; gap: 6px; font-weight: 600 }
+.review label { margin-block: 14px }
+textarea, select, input { font-weight: 400; width: 100% }
+.review .actions, dialog .actions { justify-content: end }
+.seed, .seed form { display: grid; gap: 16px }
+.seed-row { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px }
+.receipts { margin-bottom: 18px }
+dialog { width: min(460px, 92vw); border-radius: 14px; padding: 24px; border: 0; color: var(--ink); overflow-wrap: anywhere }
+dialog::backdrop { background: #12243b66 }
+dialog h2 { margin-bottom: 12px }
+dialog blockquote { margin: 16px 0; padding: 12px; background: var(--subtle); max-height: 28dvh; overflow: auto }
+.back { display: none }
+@media (min-width: 640px) { .seed-row { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+@media (max-width:760px) {
+  .workspace { display: block }
+  .queue { max-height: none }
+  .opened .queue, .workspace:not(.opened) .review, .choose { display: none }
+  .back { display: block; margin-bottom: 14px }
+  .review h2 { font-size: 19px }
 }
 </style>

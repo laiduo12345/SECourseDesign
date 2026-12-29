@@ -4,6 +4,8 @@ function createInputs() {
   return {
     comment: ref(''), answer: ref(''), parent: ref<string>(),
     replies: ref<Record<string, string>>({}),
+    answerPage: ref(1), commentPage: ref(1),
+    expanded: ref<Record<string, number>>({}),
     keys: new Map<string, string>(),
   }
 }

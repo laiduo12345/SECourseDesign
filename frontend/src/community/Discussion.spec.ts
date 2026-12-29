@@ -5,7 +5,7 @@ import Discussion from './Discussion.vue'
 
 it('escapes comments and reloads current adoption after a stale receipt', async () => {
   const request = vi.fn(async (path: string) => {
-    if (path.endsWith('/comments')) return {items: [
+    if (path.split('?')[0].endsWith('/comments')) return {items: [
       {commentId:'1', body:'<img src=x onerror=alert(1)>', authorId:'3'},
       {commentId:'2', parentId:'1', body:'reply', authorId:'2'}
     ]}
@@ -25,7 +25,7 @@ it('escapes comments and reloads current adoption after a stale receipt', async 
   await flushPromises()
   expect(wrapper.findAll('mark')).toHaveLength(1)
   expect(wrapper.get('#answer-2 mark').text()).toBe('已采纳')
-  expect(request.mock.calls.filter(([path]) => path.endsWith('/answers'))).toHaveLength(2)
+  expect(request.mock.calls.filter(([path]) => path.split('?')[0].endsWith('/answers'))).toHaveLength(2)
   await wrapper.setProps({postId:'2', question:false})
   await flushPromises()
   expect(wrapper.text()).not.toContain('独立答案')
@@ -39,7 +39,8 @@ it('keeps top-level and inline inputs separate, including when a long thread is 
   }))
   const request = async (_path:string, options?: RequestInit) => {
     if (options) writes.push(JSON.parse(String(options.body)))
-    return { items }
+    const root = {...items[0], replyCount:4}
+    return { items:[root, ...items.slice(1, _path.includes('threadId=') ? 5 : 3)], total:1 }
   }
   const wrapper = mount(Discussion, { attachTo:document.body, props: {
     question:false, canWrite:true, isAuthor:false, postId:'1', request:request as any
@@ -49,6 +50,7 @@ it('keeps top-level and inline inputs separate, including when a long thread is 
     expect(wrapper.findAll('#comments article')).toHaveLength(3)
     await wrapper.get('#comments > form textarea').setValue('另发一条评论')
     await wrapper.get('.thread .more').trigger('click')
+    await flushPromises()
     expect(wrapper.findAll('.thread .child')).toHaveLength(4)
     await wrapper.get('#reply-button-5').trigger('click')
     expect(document.activeElement).toBe(wrapper.get('#reply-text-5').element)

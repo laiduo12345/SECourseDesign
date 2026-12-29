@@ -1000,12 +1000,14 @@ HTTP/1.1 204 No Content
 
 `GET /api/v1/posts/{postId}/comments`　·　允许匿名访问，登录后按会话权限处理
 
-UC-06。先核对原帖和回复可见性。
+UC-06。未指定 page 时按编号平铺。页码模式按可见主评论分页，每组附前两条可见回复。父评论隐藏时可见子评论独立成组。指定 threadId 时返回主评论和当前页的楼内回复，保留直接父编号。
 
 ### 请求参数
 
 | 参数 | 位置 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- | --- |
+| `page` | 查询 | integer | 否 | 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据，最小值 1，最大值 2147483647 |
+| `threadId` | 查询 | string | 否 | 当前帖的主评论编号，需与 page 同用，正整数的十进制字符串 |
 | `postId` | 路径 | string | 是 | 帖子编号，正整数的十进制字符串 |
 | `cursor` | 查询 | string | 否 | 上一页返回的游标，最短长度 1 |
 | `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
@@ -1015,7 +1017,7 @@ UC-06。先核对原帖和回复可见性。
 ### 请求示例
 
 ```http
-GET /api/v1/posts/51/comments?limit=20 HTTP/1.1
+GET /api/v1/posts/51/comments?page=1&threadId=101&limit=20 HTTP/1.1
 Host: community.example.org
 ```
 
@@ -1023,7 +1025,9 @@ Host: community.example.org
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `total` | integer | 否 | 页码模式下主评论总数，指定 threadId 时是该楼回复总数，最小值 0 |
 | `items` | Comment[] | 是 | 条目列表 |
+| `items[].replyCount` | integer | 否 | 页码模式下主评论的可见楼内回复数，含多级回复，最小值 0 |
 | `items[].commentId` | string | 是 | 评论或回复编号，正整数的十进制字符串 |
 | `items[].authorId` | string | 是 | 作者编号，正整数的十进制字符串 |
 | `items[].body` | string | 是 | 正文，最短长度 1 |
@@ -1098,6 +1102,7 @@ Content-Type: application/json
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `replyCount` | integer | 否 | 页码模式下主评论的可见楼内回复数，含多级回复，最小值 0 |
 | `commentId` | string | 是 | 评论或回复编号，正整数的十进制字符串 |
 | `authorId` | string | 是 | 作者编号，正整数的十进制字符串 |
 | `body` | string | 是 | 正文，最短长度 1 |
@@ -1132,12 +1137,13 @@ Content-Type: application/json
 
 `GET /api/v1/posts/{postId}/answers`　·　允许匿名访问，登录后按会话权限处理
 
-UC-06。先核对原帖和回复可见性。
+UC-06。按答案编号排序。页码模式返回当前已采纳答案所在页，游标模式保留采纳变更校验。
 
 ### 请求参数
 
 | 参数 | 位置 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- | --- |
+| `page` | 查询 | integer | 否 | 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据，最小值 1，最大值 2147483647 |
 | `postId` | 路径 | string | 是 | 帖子编号，正整数的十进制字符串 |
 | `cursor` | 查询 | string | 否 | 上一页返回的游标，最短长度 1 |
 | `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
@@ -1147,7 +1153,7 @@ UC-06。先核对原帖和回复可见性。
 ### 请求示例
 
 ```http
-GET /api/v1/posts/52/answers?limit=20 HTTP/1.1
+GET /api/v1/posts/52/answers?page=1&limit=20 HTTP/1.1
 Host: community.example.org
 ```
 
@@ -1155,6 +1161,8 @@ Host: community.example.org
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `total` | integer | 否 | 页码模式下的答案总数，最小值 0 |
+| `adoptedPage` | integer | 否 | 页码模式下已采纳答案所在页，无采纳时省略，最小值 1 |
 | `items` | Answer[] | 是 | 条目列表 |
 | `items[].answerNo` | integer | 是 | 题内答案序号，最小值 1 |
 | `items[].authorId` | string | 是 | 作者编号，正整数的十进制字符串 |

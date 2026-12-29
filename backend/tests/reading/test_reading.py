@@ -81,6 +81,21 @@ def test_contract(app, client):
         assert client.get(POSTS, params=params).status_code == 422
 
 
+def test_numbered_pages_and_visible_count(data):
+    def read(**params):
+        return check_response(data.get(POSTS, params=params), "/posts", 200)
+
+    assert "total" not in read(limit=1)
+    middle = read(page=2, limit=1, q="命中")
+    assert middle["total"] == 3 and [p["id"] for p in middle["items"]] == ["2"]
+    assert ids(data, cursor=middle["nextCursor"], limit=1, q="命中") == ["1"]
+    last = read(page=123, limit=1, boardId=1)
+    assert last["total"] == 2 and last["items"][0]["id"] == "1"
+    assert read(page=1, q="私有词") == {"total": 0, "items": []}
+    for params in [{"page": 0}, {"page": 1, "cursor": middle["nextCursor"]}]:
+        assert data.get(POSTS, params=params).status_code == 422
+
+
 def test_catalog_visibility_and_literal_search(data):
     catalog = check_response(data.get("/api/v1/catalog"), "/catalog", 200)
     assert {t["name"] for t in catalog["tags"]} == {"命中一", "命中二"}

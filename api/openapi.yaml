@@ -213,6 +213,14 @@ paths:
           - rank
           default: latest
         description: 常规与知识库列表默认 latest，精选首页按榜单位置展示。
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        description: 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据。
+        example: 1
       - name: cursor
         in: query
         schema:
@@ -3480,6 +3488,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        total:
+          type: integer
+          minimum: 0
+          description: 指定 page 时返回当前筛选条件下可读的帖子总数
         items:
           type: array
           items:

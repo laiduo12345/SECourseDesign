@@ -10,7 +10,7 @@ import { position } from './posts'
 
 const item = (id:string) => ({id,kind:'article',title:'标题'+id,tags:[],boardId:'1',publishedAt:'2026-01-01T00:00:00Z'})
 const response = (body:unknown, status = 200) => ({ok:status===200,status,json:async()=>body})
-const page = (id:string, nextCursor?:string) => response({items:[item(id)],nextCursor})
+const page = (id:string, total = 1) => response({items:[item(id)],total})
 function deferred() {
   let resolve!: (data: unknown) => void
   const promise = new Promise(r => { resolve = r })
@@ -30,17 +30,19 @@ async function setup(request: ReturnType<typeof vi.fn>, path='/') {
 }
 afterEach(() => {vi.unstubAllGlobals();position.url=''})
 
-it('submits a cursor once and discards its result after a search', async () => {
+it('requests a page once and discards its result after a search', async () => {
   const slow = deferred()
-  const request = vi.fn().mockResolvedValueOnce(page('1','A')).mockReturnValueOnce(slow.promise).mockResolvedValueOnce(page('3'))
+  const request = vi.fn().mockResolvedValueOnce(page('1',40)).mockReturnValueOnce(slow.promise).mockResolvedValueOnce(page('3'))
   const {wrapper} = await setup(request)
-  const more = wrapper.get('.message button')
+  const more = wrapper.get('[aria-label="下一页"]')
   await Promise.all([more.trigger('click'),more.trigger('click')])
-  expect(request.mock.calls.filter(([path])=>path.includes('cursor=A'))).toHaveLength(1)
+  await flushPromises()
+  expect(request.mock.calls.filter(([path])=>path.includes('page=2'))).toHaveLength(1)
   await wrapper.get('input[type=search]').setValue('new')
   await wrapper.get('form.search').trigger('submit')
   await flushPromises()
   expect(request.mock.lastCall?.[0]).toContain('q=new')
+  expect(request.mock.lastCall?.[0]).toContain('page=1')
   expect(request.mock.lastCall?.[0]).not.toContain('cursor')
   slow.resolve(page('2'))
   await flushPromises()
@@ -49,7 +51,7 @@ it('submits a cursor once and discards its result after a search', async () => {
 })
 
 it('uses a changed filter from the first page, retries an error and shows empty results',async()=>{
-  const request=vi.fn().mockResolvedValueOnce(page('1','A')).mockRejectedValueOnce(new Error()).mockResolvedValueOnce(response({items:[]}))
+  const request=vi.fn().mockResolvedValueOnce(page('1',40)).mockRejectedValueOnce(new Error()).mockResolvedValueOnce(response({items:[]}))
   const {wrapper}=await setup(request)
   await wrapper.get('input[type=search]').setValue('postgres')
   expect(wrapper.get('.message').text()).not.toContain('下一页')
@@ -88,7 +90,7 @@ it('renders code but excludes raw HTML, images and unsafe link protocols',()=>{
 })
 
 it('uses ranking only on the featured list and clears incompatible filters when changing tabs', async () => {
-  const request = vi.fn().mockResolvedValue(page('1','A'))
+  const request = vi.fn().mockResolvedValue(page('1',40))
   const { wrapper,router } = await setup(request,'/?tag=SQL&source=test&kind=external')
   const select = async (name:string) => {
     await wrapper.findAll('.tabs button').find(b => b.text() === name)!.trigger('click')
@@ -109,11 +111,17 @@ it('uses ranking only on the featured list and clears incompatible filters when 
 })
 
 it('uses the library API entry and leaves no invented votes or page totals', async () => {
-  const request = vi.fn().mockResolvedValue(page('1','A'))
+  const request = vi.fn().mockResolvedValue(page('1',40))
   const { wrapper } = await setup(request,'/?entry=library')
   expect(request.mock.calls[0][0]).toContain('entry=library')
   expect(wrapper.get('h1').text()).toBe('知识库')
   expect(wrapper.find('.votes').exists()).toBe(false)
-  expect(wrapper.get('.message').text()).toContain('加载更多')
+  expect(wrapper.get('.message').text()).toContain('共 40 条')
+  await wrapper.get('[aria-label="第 3 页"]').trigger('click')
+  await flushPromises()
+  expect(request.mock.lastCall?.[0]).toContain('page=3')
+  await wrapper.get('[aria-label="每页条数"]').setValue('20')
+  await flushPromises()
+  expect(request.mock.lastCall?.[0]).toContain('page=1&limit=20')
   wrapper.unmount()
 })

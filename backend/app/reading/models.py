@@ -53,6 +53,7 @@ class PostSummary(BaseModel, extra="forbid"):
 
 class PostPage(BaseModel, extra="forbid"):
     items: list[PostSummary]
+    total: Count | Absent = None
     nextCursor: NonEmpty | Absent = None
 
 

@@ -1431,6 +1431,8 @@ export interface components {
          *     }
          */
         PostPage: {
+            /** @description 指定 page 时返回当前筛选条件下可读的帖子总数 */
+            total?: number;
             /** @description 条目列表 */
             items: components["schemas"]["PostSummary"][];
             /** @description 下一页游标，沿用原筛选条件 */
@@ -3616,6 +3618,11 @@ export interface operations {
                 source?: string;
                 /** @description 常规与知识库列表默认 latest，精选首页按榜单位置展示。 */
                 sort?: "latest" | "updated" | "rank";
+                /**
+                 * @description 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据。
+                 * @example 1
+                 */
+                page?: number;
                 /** @description 上一页返回的游标 */
                 cursor?: string;
                 /**

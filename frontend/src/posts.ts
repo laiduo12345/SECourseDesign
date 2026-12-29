@@ -27,5 +27,5 @@ export const qualities: Record<string, string> = {normal:'普通', candidate:'�
 export const defaultFilters = {entry:'latest', q:'', boardId:'', tag:'', kind:'', sort:'latest', quality:'', source:'', authorId:''}
 export type Filters = typeof defaultFilters
 
-// Store only navigation metadata. Re-read every page on return to avoid stale visibility.
-export const position = { url: '', pages: 1, scroll: 0, focus: '' }
+// Keep only navigation metadata. The URL identifies the single page to re-read.
+export const position = { url: '', member: '', scroll: 0, focus: '' }

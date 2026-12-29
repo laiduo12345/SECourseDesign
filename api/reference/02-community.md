@@ -46,6 +46,7 @@ UC-07、15。只返回可读内容，先筛选再排序分页。关注入口要�
 | `quality` | 查询 | string | 否 | 推荐状态，可选值 `normal`、`candidate`、`featured`、`downranked` |
 | `source` | 查询 | string | 否 | 来源名称，最短长度 1 |
 | `sort` | 查询 | string | 否 | 常规与知识库列表默认 latest，精选首页按榜单位置展示，可选值 `latest`、`updated`、`rank`，默认值 latest |
+| `page` | 查询 | integer | 否 | 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据，最小值 1，最大值 2147483647 |
 | `cursor` | 查询 | string | 否 | 上一页返回的游标，最短长度 1 |
 | `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
 | `authorId` | 查询 | string | 否 | 作者编号，正整数的十进制字符串 |
@@ -55,7 +56,7 @@ UC-07、15。只返回可读内容，先筛选再排序分页。关注入口要�
 ### 请求示例
 
 ```http
-GET /api/v1/posts?entry=latest&q=PostgreSQL&boardId=3&limit=20&authorId=12 HTTP/1.1
+GET /api/v1/posts?entry=latest&q=PostgreSQL&boardId=3&page=1&limit=20&authorId=12 HTTP/1.1
 Host: community.example.org
 ```
 
@@ -63,6 +64,7 @@ Host: community.example.org
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `total` | integer | 否 | 指定 page 时返回当前筛选条件下可读的帖子总数，最小值 0 |
 | `items` | PostSummary[] | 是 | 条目列表 |
 | `items[].id` | string | 是 | 原帖编号，正整数的十进制字符串 |
 | `items[].title` | string | 是 | 标题，最短长度 1 |

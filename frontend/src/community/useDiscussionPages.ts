@@ -1,5 +1,5 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from 'vue'
-import type { ApiRequest, Schema } from '../api/client'
+import { ApiError, type ApiRequest, type Schema } from '../api/client'
 
 type Comment = Schema['Comment']
 type Thread = { root: Comment; preview: Comment[]; rows?: Comment[]; loading?: boolean; failed?: boolean }
@@ -41,8 +41,16 @@ export function useDiscussionPages(
     answerFailed.value = false
     answerPage.value = n
     try {
-      const page = await read<Schema['AnswersPage']>('answers', n, ANSWERS)
+      let page = await read<Schema['AnswersPage']>('answers', n, ANSWERS)
       if (token !== answerToken) return
+      // Another member may have changed the accepted answer since the first read.
+      // Follow the new position once, without looping on concurrent changes.
+      if (locate && page.adoptedPage && page.adoptedPage !== n && !page.items.some(item => item.adopted)) {
+        n = page.adoptedPage
+        answerPage.value = n
+        page = await read<Schema['AnswersPage']>('answers', n, ANSWERS)
+        if (token !== answerToken) return
+      }
       answers.value = page.items
       answerTotal.value = page.total ?? page.items.length
       answerPage.value = clamp(n, answerTotal.value, ANSWERS)
@@ -67,7 +75,7 @@ export function useDiscussionPages(
   }
 
   function checkTarget() {
-    if (!parent.value || threads.value.some(t => t.loading || t.failed)) return
+    if (!parent.value || threads.value.some(t => t.loading)) return
     const found = threads.value.some(t => t.root.commentId === parent.value ||
       (t.rows ?? t.preview).some(row => row.commentId === parent.value))
     if (!found) parent.value = undefined
@@ -85,16 +93,26 @@ export function useDiscussionPages(
       if (token !== commentToken) return
       const [root, ...rows] = page.items
       if (root?.commentId !== id) throw new Error('Invalid thread')
+      expanded.value[id] = clamp(n, page.total ?? rows.length, REPLIES)
+      if (expanded.value[id] === 1) t.preview = rows.slice(0, 2)
+      else if (root.replyCount !== t.root.replyCount) t.preview = []
       t.root = root
       t.rows = rows
-      expanded.value[id] = clamp(n, page.total ?? rows.length, REPLIES)
-      if (rows.length <= 2 && n === 1) t.preview = rows
       if (move) {
         await nextTick()
         if (token === commentToken) focus('thread-' + id)
       }
-    } catch {
+    } catch (cause) {
       if (token !== commentToken) return
+      if (cause instanceof ApiError && [403, 404].includes(cause.status)) {
+        // A hidden root can also change the grouping of its visible children.
+        // Drop stale targets before re-reading just this page, with no auto-expansion.
+        threads.value = []
+        expanded.value = {}
+        parent.value = undefined
+        await loadComments(commentPage.value)
+        return
+      }
       t.failed = true
       t.rows = undefined
     } finally {

@@ -2,6 +2,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import Discussion from './Discussion.vue'
+import { ApiError } from '../api/client'
 
 function view(request: (path: string, options?: RequestInit) => Promise<unknown>) {
   return mount(Discussion, {props: {
@@ -81,6 +82,50 @@ it('reads one page per section, locates adoption on demand and retries only comm
   expect(calls.at(-1)).toContain('answers?page=2&limit=5')
   expect(wrapper.find('#answer-1').exists()).toBe(false)
   expect(wrapper.get('#answer-6 mark').text()).toBe('已采纳')
+})
+
+it('removes an unavailable thread and its active reply before rechecking visibility', async () => {
+  let reads = 0
+  let answers = 0
+  let finish!: (result: unknown) => void
+  const wrapper = view(async path => {
+    if (path.includes('/answers?')) {
+      answers++
+      return {items:[answer(1,false)]}
+    }
+    if (path.includes('threadId=')) throw new ApiError(404, null)
+    if (++reads > 1) return new Promise(resolve => { finish = resolve })
+    return {items:[{commentId:'1', authorId:'3', body:'消失的评论',replyCount:4}],total:1}
+  })
+  await flushPromises()
+  await wrapper.get('#comments > form textarea').setValue('主评论草稿')
+  await wrapper.get('#reply-button-1').trigger('click')
+  await wrapper.get('#reply-text-1').setValue('原回复')
+  await wrapper.get('.thread .more').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('#thread-1').exists()).toBe(false)
+  expect(wrapper.find('#reply-text-1').exists()).toBe(false)
+  finish({items:[],total:0})
+  await flushPromises()
+  expect(reads).toBe(2)
+  expect(answers).toBe(1)
+  expect(wrapper.get<HTMLTextAreaElement>('#comments > form textarea').element.value).toBe('主评论草稿')
+  expect(wrapper.get('#comments > form textarea').attributes('disabled')).toBeUndefined()
+})
+
+it('follows a changed adoption once when the requested page no longer contains it', async () => {
+  const seen: number[] = []
+  const wrapper = view(async path => {
+    if (path.includes('/comments?')) return { items:[] }
+    const n = Number(new URL(path,'https://example.test').searchParams.get('page'))
+    seen.push(n)
+    return {items:[answer((n-1)*5+1,n===3)],total:11,adoptedPage:n===1 ? 2 : 3}
+  })
+  await flushPromises()
+  await wrapper.get('.locate').trigger('click')
+  await flushPromises()
+  expect(seen).toEqual([1,2,3])
+  expect(wrapper.get('#answer-11 mark').text()).toBe('已采纳')
 })
 
 it('ignores an old post response after switching to a new question', async () => {

@@ -1,19 +1,14 @@
-# DevForum 首演候选验收 · v0.1.0-alpha.1
+# 双账号投稿、检索与重启恢复
 
-**[#72](https://github.com/laiduo12345/SECourseDesign/issues/72) 的 5 项验收条件均已通过。** 本机在 360 和 1280 像素宽度下分别从空库运行，重建后均读回同一份私稿，发布重试后均只新增一篇帖子。本页记录首演候选版本，未创建标签。
+[#72](https://github.com/laiduo12345/SECourseDesign/issues/72) 的两组实测均从空库开始。作者重新登录后读回同一份私稿，读者在发布前不可见，发布重试只产生一篇帖子。
 
-[结果与环境明细](evidence/results.json) · [本机复现命令](rerun.md) · [环境脚本](../../../../deploy/i1_demo.py) · [浏览器脚本](../../../../deploy/i1_browser.py)
+[结果与环境明细](evidence/results.json) · [本机复现命令](#复现方法) · [环境脚本](../../../../deploy/i1_demo.py) · [浏览器脚本](../../../../deploy/i1_browser.py)
 
 ## 测试范围
 
-| 项目 | 本机记录 |
-| --- | --- |
-| 应用提交 | [`7a99e34dffbb3a0168443a453f106e8ecf3ec7cf`](https://github.com/laiduo12345/SECourseDesign/commit/7a99e34dffbb3a0168443a453f106e8ecf3ec7cf)，从 Git 归档构建。执行脚本来自本地测试分支，脚本内容摘要单列在结果文件中 |
-| 正式记录 | 2026-12-28 21:45:49 至 21:47:09（北京时间），Windows、Docker Engine 29.9.2、Compose 5.6.1 |
-| 浏览器 | Chromium 153.0.8010.12，无头模式，360 × 900 和 1280 × 900。Python 3.13.7、Playwright 1.64.1、cryptography 46.0.5 |
-| 数据 | PostgreSQL 18.7，样本 `i1-db-sample-2026.12-v1`。每轮新建空卷，分别验证装载前成员、帖子、板块计数均为 0，装载后样本自检通过 |
-| 运行镜像 ID 前 12 位 | Web `908bec9c5f35`、API `7353f118ed54`、数据库 `6ffe8a1f493d`。完整 ID 见结果文件各轮 `persistence` |
-| 候选提交的 CI | [I1 application](https://github.com/laiduo12345/SECourseDesign/actions/runs/52303123209) 与 [DevForum verification](https://github.com/laiduo12345/SECourseDesign/actions/runs/52303123392) 均成功。本地新增的浏览器脚本单独执行 |
+应用提交 [7a99e34](https://github.com/laiduo12345/SECourseDesign/commit/7a99e34dffbb3a0168443a453f106e8ecf3ec7cf)，从 Git 归档构建。Windows、Docker Engine 29.9.2、Compose 5.6.1、PostgreSQL 18.7、Chromium 153 无头模式。每轮新建空卷，装载 `i1-db-sample-2026.12-v1` 并校验。脚本摘要、镜像和环境明细见 [results.json](evidence/results.json)。
+
+受测提交的两项 CI 检查 [I1 application](https://github.com/laiduo12345/SECourseDesign/actions/runs/52303123209) 与 [DevForum verification](https://github.com/laiduo12345/SECourseDesign/actions/runs/52303123392) 均成功。浏览器脚本独立于 CI 执行。
 
 ## 演示步骤和实测结果
 
@@ -29,26 +24,38 @@
 | 6. 乙按关键词和标签查找 | 仅命中 1 篇，打开 `/posts/9`。逐字核对最终 Markdown 和代码块缩进、换行 | [检索](evidence/360-reader-search.png) · [原帖](evidence/360-reader-detail.png) | [检索](evidence/1280-reader-search.png) · [原帖](evidence/1280-reader-detail.png) |
 | 7. 甲退出后重放 | 退出前旧会话可读取另一份完整私稿。退出后重放原发布请求和尝试发布该私稿均返回 401。公开帖数从发布前的 5 变为 6，重放后仍为 6，另一稿仍私有 | [结果](evidence/results.json) | [结果](evidence/results.json) |
 
-## 持久化前后对照
+## 结果与限制
 
-两轮数据库独立，使用不同关键词。每个新库的首份测试稿均为 9 号，发布时沿用稿号。下表内容摘要为完整草稿字段按键排序后计算的 SHA-256 前 12 位，完整值见 JSON。
+两轮分别核对容器重建、数据库进程重启和草稿完整响应。重启前后草稿摘要一致，发布流水和回执各增加一条。两轮均无阻塞项，脚本结束后自动清理测试卷。
 
-| 视口 | 关键词及标签 | 版本与状态 | 重建前摘要 | 重建后摘要 |
-| --- | --- | --- | --- | --- |
-| 360 | `trace34276306` · `log34276306` | 1，私稿 | `3f25aa54b38a` | `3f25aa54b38a` |
-| 1280 | `tracede04bb71` · `logde04bb71` | 1，私稿 | `67cd999bc0d6` | `67cd999bc0d6` |
+使用 Chromium 模拟视口和临时自签名证书，未覆盖实体手机及其他内核。响应丢失由测试工具在服务端提交后模拟。数据库保留原卷，不涵盖备份恢复。外链、问答与压测见[测试报告](../../story-acceptance.md)。
 
-| 视口 | PostgreSQL 启动时间变化（UTC） | API 容器变化 | Web 容器变化 |
-| --- | --- | --- | --- |
-| 360 | 13:45:57 → 13:46:12 | `f7c1d08babc1` → `d4a4a47ae80d` | `6c2106dea817` → `a79dcbe341b0` |
-| 1280 | 13:46:33 → 13:46:49 | `691e0f2e88c5` → `e58367ee4825` | `58faec44d030` → `8878a79c4ef2` |
+## 复现方法
 
-## 复测结果与验收范围
+使用 Git、Python 3.11 及以上、支持 `!override` 的 Docker Compose 与 Linux 容器。在仓库根目录执行 PowerShell 命令。应用取自指定提交，脚本取自工作树。
 
-| 分类 | 结论 |
-| --- | --- |
-| 失败与复测 | 预检发现 Playwright 默认浏览器版本未安装。使用 `I1_CHROMIUM` 指向本机已有的 Chromium 153 后，调试轮和正式轮均通过两种宽度。没有发现应用验收失败。正式结果仅采用本页链接的第二轮证据 |
-| 阻塞项 | 无。两种宽度均完成全部步骤，测试卷已清理 |
-| 未测项 | 未进行实体手机或不同浏览器内核的测试。本次只复跑首演所需的账号、私稿、发布、检索和恢复路径 |
-| 已知限制 | 浏览器使用模拟视口，测试上下文信任临时自签证书。首次响应在后端提交后由浏览器测试工具丢弃，未注入物理网络故障。重启保留同一数据卷，不覆盖数据卷丢失后的备份恢复 |
-| 完整 I1 增量 | 外链、问答、压测等按各自 Issue 记录另行验收。首演通过的范围不包含完整 I1 的发布放行。候选版本与标签审批见[迭代计划](../../../iterations.md) |
+```powershell
+$ref = '7a99e34dffbb3a0168443a453f106e8ecf3ec7cf'
+git cat-file -t $ref
+docker compose version
+python -m venv .venv
+$env:I1_CHROMIUM = $null
+.\.venv\Scripts\python.exe -m pip install playwright==1.64.1 cryptography==46.0.5
+.\.venv\Scripts\python.exe -m playwright install chromium --only-shell
+$out = "../I1-72-rerun-$(Get-Date -Format yyyyMMdd-HHmmss)"
+.\.venv\Scripts\python.exe -m deploy.i1_demo --ref $ref --out $out
+if ($LASTEXITCODE -ne 0) { throw '复跑未全部通过，请保留当前结果和失败步骤' }
+Get-Content -Encoding UTF8 -Raw "$out/results.json" | ConvertFrom-Json | Select-Object commit,passed,cleanup
+```
+
+已有独立 Chromium 时可跳过浏览器安装，在执行脚本前设置 `$env:I1_CHROMIUM` 为其绝对路径。Linux 或 macOS 在安装同一套依赖后使用虚拟环境的 `python -m deploy.i1_demo --ref 7a99e34dffbb3a0168443a453f106e8ecf3ec7cf --out ../I1-72-rerun`。每次使用新输出目录。
+
+脚本使用独立网络、随机本机端口和专用卷，正常结束后清理。若被强制中断，按启动日志中的随机项目名核对 `docker compose ls -a`，仅清理该项目的资源。
+
+## 核对结果
+
+- 查看 `results.json`，核对完整提交号、样本版本、两个 `width`、各轮与总计的 `passed` 以及 `cleanup`。镜像标识记录在 `persistence` 中。重新构建的镜像 ID 可能与首跑不同，同一次重建前后必须一致。
+- 对照 `author-saved` 与 `author-restored` 截图。每轮内的稿号、版本、草稿状态和内容摘要应一致，数据库启动时间改变，API 和 Web 容器编号均改变。两轮间关键词、容器编号和内容摘要会不同。
+- 对照 `reader-private`、`missing-board`、`response-lost`、`reader-search`、`reader-detail`。记录仅一篇原帖、缩进与换行完整、发布流水和回执各增加一条、退出后两次请求均为 401。保留失败记录，复测使用新目录。
+
+保留失败与复测记录，说明阻塞项、未测项和限制。证据不得包含令牌、口令、私钥或 Cookie。

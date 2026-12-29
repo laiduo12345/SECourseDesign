@@ -2,7 +2,7 @@
 
 [系统架构与模块职责](../design/architecture.md) · [需求追溯矩阵](../requirements-traceability-v1.md)
 
-六项决策随 [#42](https://github.com/laiduo12345/SECourseDesign/pull/42) 提交，检索与权限的修订见[评审记录](../design/review.md)。每份记录说明选了什么、为什么这样选，以及为此放弃了什么。业务判据如有调整，应同步更新[需求变更记录](../requirements-changes.md)。
+每项决策列出方案、选择理由与放弃的备选项。修订依据见[评审单](../design/review.md)。
 
 | 编号 | 主题 | 主要选择 |
 | --- | --- | --- |

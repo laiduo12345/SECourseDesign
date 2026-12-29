@@ -29,12 +29,12 @@ npm run dev
 
 详情路由名为 `post`，参数为字符串 `postId`。讨论组件挂载在正文下方，问答帖包含独立答案与采纳区。编辑器预览和阅读页均可使用 `src/components/MarkdownBody.vue` 的 `source` 参数。原始 HTML 和图片不会执行或加载，链接限制为 HTTP(S)。
 
-在 Chromium 上通过 HTTPS 验证 1280 和 360 像素宽度。按板块、标签和关键词命中 25 条同刻发布的样本，连续加载两页无重复。键盘进入最后一条后返回，两档滚动位置分别恢复为 4047 和 5178 像素。将独立公开样本改为隐藏后刷新，页面显示不可用且旧正文已清空。截图见 [I1 验收目录](../docs/testing/i1/)。
+讨论区使用 `Discussion.vue`，按账号与帖子编号重新挂载。传入 `postId`、`question`、`canWrite`、`isAuthor` 和 `request`。采纳变化会使原游标返回 `422 STALE_CURSOR`。清空分页后重读一次，仍发生变化则提示重试。采纳标记以重新查询的答案列表为准。
 
-## 作者修订与删除（#74）
+## 作者修订与删除
 
 详情页仅向原作者提供编辑和删除入口。`PostManagement.vue` 和投稿页共用 `PostFields.vue` 的标题、正文输入。版主只能在本人同时管辖的两个板块间转移帖子，管理员可选择全部板块。服务端在提交时复查权限。外链帖可只修改标题和标签，正文留空时保留原内容。
 
 编辑和删除使用打开弹窗时的 `Post.version`。切换标签页不会刷新正在编辑的表单。同一请求在响应丢失后重试，沿用原 `X-Post-Version` 和 `Idempotency-Key`。若其他窗口已修订，页面保留本次输入，等待作者确认刷新，避免直接覆盖。删除后回到原列表并重新查询，从直链进入时返回首页。
 
-运行 `npm test -- src/community/PostManagement.spec.ts` 验证权限、取消、冲突、重试和导航。浏览器复验使用 HTTPS、两个独立账号和游客，在 1280 与 360 像素宽度检查[编辑表单](../docs/testing/i1/74-edit-360.png)、[版本冲突](../docs/testing/i1/74-conflict-1280.png)和[删除确认](../docs/testing/i1/74-delete-360.png)。修订后，原帖地址不变，旧标题独有词命中 0 条，新标题独有词命中原帖 1 条。确认删除返回 204，最新、板块和搜索均无该帖，原地址返回 404。
+运行 `npm test -- src/community/PostManagement.spec.ts` 验证权限、取消、冲突、重试和导航。浏览器实测见[测试报告](../docs/testing/story-acceptance.md#浏览器与数据库回归)。

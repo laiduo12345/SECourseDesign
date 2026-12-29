@@ -78,6 +78,9 @@ def test_closure_and_restoration(actors, db):
     get(reader, case, 403)
     get(reader, "/reports", 403)
     assert get(mod, "/reports")["items"][0]["evidence"] == "广告原文"
+    pending = get(mod, "/reports?closed=false")
+    assert pending["pendingCount"] == 1 and pending["closedCount"] == 0
+    assert get(mod, "/reports?closed=true")["items"] == []
 
     def close(client):
         return client.post(
@@ -90,6 +93,10 @@ def test_closure_and_restoration(actors, db):
         responses = list(pool.map(close, [mod, other]))
     assert sorted(r.status_code for r in responses) == [200, 409]
     decision = next(r.json() for r in responses if r.status_code == 200)
+    assert get(mod, "/reports?closed=false")["items"] == []
+    closed = get(mod, "/reports?closed=true")
+    assert closed["closedCount"] == 1 and closed["pendingCount"] == 0
+    assert closed["items"][0]["report"]["decision"]["decisionId"] == decision["decisionId"]
     assert get(owner, case) == dict(report, status="closed", resolution="回复已隐藏")
     assert get(owner, url)["items"] == []
     for client in (reader, owner):
@@ -112,6 +119,21 @@ def test_closure_and_restoration(actors, db):
             )
             == 2
         )
+
+
+def test_report_counts_ignore_cursor_and_respect_moderator_boards(actors, db):
+    owner, reader, mod, other = actors
+    pid = question(owner)
+    for body in ("第一条", "第二条"):
+        comment = send(reader, f"/posts/{pid}/comments", dict(body=body), code=201)
+        send(owner, "/reports", dict(commentId=comment["commentId"], category="广告", description=body), code=201)
+    first = get(mod, "/reports?closed=false&limit=1")
+    second = get(mod, "/reports?closed=false&limit=1&cursor=" + first["nextCursor"])
+    assert first["pendingCount"] == second["pendingCount"] == 2
+    assert first["items"][0]["report"] != second["items"][0]["report"]
+    with db.begin():
+        db.execute(text("UPDATE board_grants SET board_id=2 WHERE member_id=4"))
+    assert get(other, "/reports?closed=false") == dict(items=[], pendingCount=0, closedCount=0)
 
 
 def test_scope_and_stale_decision(actors, db):

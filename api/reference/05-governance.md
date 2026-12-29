@@ -188,6 +188,7 @@ UC-17。按板块权限、优先级筛选。
 | `df_session` | Cookie | string | 是 | 登录时签发的会话令牌 |
 | `boardId` | 查询 | string | 否 | 板块编号，正整数的十进制字符串 |
 | `status` | 查询 | string | 否 | 当前处理状态，可选值 `accepted`、`verifying`、`escalated`、`closed` |
+| `closed` | 查询 | boolean | 否 | 按是否结案筛选，省略时包含全部状态 |
 | `cursor` | 查询 | string | 否 | 上一页返回的游标，最短长度 1 |
 | `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
 | `from` | 查询 | string (date-time) | 否 | 起始时间 |
@@ -198,7 +199,7 @@ UC-17。按板块权限、优先级筛选。
 ### 请求示例
 
 ```http
-GET /api/v1/reports?boardId=3&limit=20&from=2026-12-17T09%3A15%3A00Z&to=2026-12-17T11%3A00%3A00Z HTTP/1.1
+GET /api/v1/reports?boardId=3&closed=false&limit=20&from=2026-12-17T09%3A15%3A00Z&to=2026-12-17T11%3A00%3A00Z HTTP/1.1
 Host: community.example.org
 Cookie: df_session=demo-session
 ```
@@ -207,6 +208,8 @@ Cookie: df_session=demo-session
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `pendingCount` | integer | 否 | 当前权限与筛选范围内未结案件数，不受 closed 与游标影响，最小值 0 |
+| `closedCount` | integer | 否 | 当前权限与筛选范围内已结案件数，不受 closed 与游标影响，最小值 0 |
 | `items` | object[] | 是 | 条目列表 |
 | `items[].report` | ReportResult | 是 | 举报案件 |
 | `items[].report.reportId` | string | 是 | 举报案件编号，正整数的十进制字符串 |

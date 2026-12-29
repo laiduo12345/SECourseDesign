@@ -3059,6 +3059,10 @@ export interface components {
          *     }
          */
         ReportsPage: {
+            /** @description 当前权限与筛选范围内未结案件数，不受 closed 与游标影响 */
+            pendingCount?: number;
+            /** @description 当前权限与筛选范围内已结案件数，不受 closed 与游标影响 */
+            closedCount?: number;
             /** @description 条目列表 */
             items: {
                 /** @description 举报案件 */
@@ -4267,6 +4271,11 @@ export interface operations {
                 boardId?: string;
                 /** @description 当前处理状态 */
                 status?: "accepted" | "verifying" | "escalated" | "closed";
+                /**
+                 * @description 按是否结案筛选，省略时包含全部状态
+                 * @example false
+                 */
+                closed?: boolean;
                 /** @description 上一页返回的游标 */
                 cursor?: string;
                 /**

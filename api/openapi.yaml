@@ -859,6 +859,12 @@ paths:
           - escalated
           - closed
         description: 当前处理状态
+      - name: closed
+        in: query
+        schema:
+          type: boolean
+        description: 按是否结案筛选，省略时包含全部状态
+        example: false
       - name: cursor
         in: query
         schema:
@@ -5754,6 +5760,14 @@ components:
       type: object
       additionalProperties: false
       properties:
+        pendingCount:
+          type: integer
+          minimum: 0
+          description: 当前权限与筛选范围内未结案件数，不受 closed 与游标影响
+        closedCount:
+          type: integer
+          minimum: 0
+          description: 当前权限与筛选范围内已结案件数，不受 closed 与游标影响
         items:
           type: array
           items:

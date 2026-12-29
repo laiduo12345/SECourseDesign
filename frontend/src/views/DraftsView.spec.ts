@@ -3,6 +3,9 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import DraftsView from './DraftsView.vue'
 
+HTMLDialogElement.prototype.showModal = function () { this.open = true }
+HTMLDialogElement.prototype.close = function () { this.open = false }
+
 it('shows private and pending drafts, paginates, and retries deletion with the same version and key', async () => {
   const draft = { draftId: '10', version: 3, state: 'draft', updatedAt: '2026-01-01', content: { kind: 'article' } }
   const pending = { ...draft, draftId: '11', state: 'pending', content: { kind: 'external', title: '待审核链接' } }
@@ -12,7 +15,7 @@ it('shows private and pending drafts, paginates, and retries deletion with the s
     .mockRejectedValueOnce(new Error('response lost'))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
   vi.stubGlobal('fetch', requests)
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  const confirm = vi.spyOn(HTMLDialogElement.prototype, 'showModal')
   const view = mount(DraftsView, {
     global: { stubs: { RouterLink: { props: ['to'], template: '<a><slot /></a>' } } },
   })
@@ -26,6 +29,8 @@ it('shows private and pending drafts, paginates, and retries deletion with the s
     expect(view.findAll('.draft-list li')).toHaveLength(2)
     expect(view.findAll('.draft-list button')).toHaveLength(1)
     await view.get('.draft-list button').trigger('click')
+    expect(requests).toHaveBeenCalledTimes(2)
+    await view.get('dialog .primary').trigger('click')
     await flushPromises()
     expect(requests.mock.calls[2]?.[1].headers.get('X-Draft-Version')).toBe('3')
     await view.get('.draft-list button').trigger('click')
@@ -54,18 +59,21 @@ it('requires a new confirmation and key after a delete conflicts with a newer dr
     .mockResolvedValueOnce(page(2))
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
   vi.stubGlobal('fetch', requests)
-  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true).mockReturnValueOnce(false).mockReturnValue(true)
+  const confirm = vi.spyOn(HTMLDialogElement.prototype, 'showModal')
   const view = mount(DraftsView, { global: { stubs: { RouterLink: true } } })
   try {
     await flushPromises()
     await view.get('.draft-list button').trigger('click')
+    await view.get('dialog .primary').trigger('click')
     await flushPromises()
     await view.get('[role=alert] button').trigger('click')
     await flushPromises()
     await view.get('.draft-list button').trigger('click')
     expect(confirm).toHaveBeenCalledTimes(2)
+    await view.get('dialog button').trigger('click')
     expect(requests).toHaveBeenCalledTimes(3)
     await view.get('.draft-list button').trigger('click')
+    await view.get('dialog .primary').trigger('click')
     await flushPromises()
     const old = requests.mock.calls[1][1].headers
     const next = requests.mock.calls[3][1].headers

@@ -154,7 +154,7 @@ async function publish(data?: Schema['Draft'], summary?: string) {
 </script>
 
 <template>
-  <main class="panel composer">
+  <main class="composer draft-page">
     <RouterLink to="/drafts">← 草稿箱</RouterLink>
     <RouterLink class="receipts" :to="draftId && loaded?.content.kind === 'external'
       ? '/receipts/drafts/' + draftId : '/receipts'">
@@ -173,20 +173,26 @@ async function publish(data?: Schema['Draft'], summary?: string) {
       <p v-if="loaded?.state === 'pending'" role="status">稿件待审核，当前仅可查看。</p>
       <DraftEditor :boards="boards" :initial="loaded?.content" :busy="busy || !!publication || !!recommendation"
         :read-only="loaded?.state === 'pending'" publish-enabled
-        @input="notice = ''" @change="notice = ''" @save="save" @submit="publish" />
-      <p v-if="error" role="alert" class="error">
-        {{ error }}
-        <RouterLink v-if="conflict && saved" :to="'/drafts/' + saved.draftId" target="_blank" rel="noopener">
-          在新窗口查看最新草稿
-        </RouterLink>
-      </p>
-      <button v-if="error && publication" type="button" :disabled="busy" @click="publish()">重试发布</button>
-      <button v-if="error && recommendation" type="button" :disabled="busy" @click="publish()">重试推荐</button>
-      <p v-if="notice" role="status" class="muted">{{ notice }}</p>
+        @input="notice = ''" @change="notice = ''" @save="save" @submit="publish">
+        <template #feedback>
+          <p v-if="error" role="alert" class="error">
+            {{ error }}
+            <RouterLink v-if="conflict && saved" :to="'/drafts/' + saved.draftId" target="_blank" rel="noopener">
+              在新窗口查看最新草稿
+            </RouterLink>
+          </p>
+          <button v-if="error && publication" type="button" :disabled="busy" @click="publish()">重试发布</button>
+          <button v-if="error && recommendation" type="button" :disabled="busy" @click="publish()">重试推荐</button>
+          <p v-if="notice" role="status" class="saved">{{ notice }}</p>
+        </template>
+      </DraftEditor>
     </template>
   </main>
 </template>
 
 <style scoped>
 .receipts { margin-left: 18px }
+.draft-page { max-width: none; padding: 0; font-size: 14px }
+.draft-page > p { margin: 12px 0 }
+.saved { color: #087047; margin-bottom: 6px }
 </style>

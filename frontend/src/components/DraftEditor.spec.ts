@@ -47,7 +47,7 @@ it('saves partial content and focuses invalid fields without clearing inputs', a
   try {
     await editor.get('textarea').setValue('    partial draft')
     await editor.get('input[placeholder]').setValue('Vue，Markdown')
-    await editor.get('button[type=button]').trigger('click')
+    await editor.get('.draft-actions button[type=button]').trigger('click')
     expect(editor.emitted('save')?.[0]?.[0]).toMatchObject({
       kind: 'article', title: undefined, boardId: undefined,
       bodyMarkdown: '    partial draft', tags: ['Vue', 'Markdown'],
@@ -71,7 +71,7 @@ it('requires external fields on submit and only emits them for external drafts',
   expect(editor.findAll('[role=alert]')).toHaveLength(3)
   await editor.get('input[inputmode=url]').setValue('https://example.org/post')
   await editor.get('select').setValue('discussion')
-  await editor.get('button[type=button]').trigger('click')
+  await editor.get('.draft-actions button[type=button]').trigger('click')
   expect(editor.emitted('save')?.[0]?.[0]).not.toHaveProperty('originalUrl')
   expect(editor.find('input[inputmode=url]').exists()).toBe(false)
 })
@@ -97,11 +97,11 @@ it('preserves existing tags when an author edits only the title', async () => {
   const editor = mount(DraftEditor, { props: { boards, initial: { kind: 'article', tags } } })
   try {
     await editor.get('input[id$="-title"]').setValue('新标题')
-    await editor.get('button[type=button]').trigger('click')
+    await editor.get('.draft-actions button[type=button]').trigger('click')
     expect(editor.emitted('save')?.[0]?.[0]).toMatchObject({ tags })
     const input = editor.get<HTMLInputElement>('input[id$="-tags"]')
     await input.setValue(input.element.value + ', Vue，Vue')
-    await editor.get('button[type=button]').trigger('click')
+    await editor.get('.draft-actions button[type=button]').trigger('click')
     expect(editor.emitted('save')?.[1]?.[0]).toMatchObject({ tags: [...tags, 'Vue'] })
   } finally { editor.unmount() }
 })
@@ -118,5 +118,24 @@ it('focuses the earliest invalid field when the URL is malformed and source and 
     await flushPromises()
     expect(editor.findAll('[role=alert]')).toHaveLength(3)
     expect(document.activeElement).toBe(editor.get('input[id$="-originalUrl"]').element)
+  } finally { editor.unmount() }
+})
+
+
+it('formats selected text, keeps the selection, and omits private notes from the preview', async () => {
+  const editor = mount(DraftEditor, {attachTo:document.body, props:{boards}})
+  try {
+    const field = editor.get('textarea')
+    await field.setValue('选择我')
+    field.element.setSelectionRange(0,2)
+    await editor.get('.formatting button:nth-child(2)').trigger('click')
+    expect(field.element.value).toBe('**选择**我')
+    expect(editor.get('.markdown strong').text()).toBe('选择')
+    expect(document.activeElement).toBe(field.element)
+    await editor.get('select').setValue('external')
+    await editor.get('textarea').setValue('不可公开')
+    await editor.get('[id$="-summary"]').setValue('公开摘要')
+    expect(editor.get('.draft-preview').text()).toContain('公开摘要')
+    expect(editor.get('.draft-preview').text()).not.toContain('不可公开')
   } finally { editor.unmount() }
 })

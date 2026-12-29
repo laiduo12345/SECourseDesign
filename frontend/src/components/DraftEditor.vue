@@ -134,67 +134,123 @@ const fields = [
   { name: 'source', label: '来源' },
   { name: 'reason', label: '推荐理由' },
 ] as const
+// Place both selectors together without changing the title-first validation order.
+const displayFields = [fields[1], fields[0], ...fields.slice(2)]
 
 function fieldError(name: typeof fields[number]['name']) {
   return name === 'tags' ? undefined : errors[name]
 }
+
+function format(left: string, right: string, example: string) {
+  const field = document.getElementById(formId + '-bodyMarkdown') as HTMLTextAreaElement
+  const start = field.selectionStart
+  const text = field.value.slice(start, field.selectionEnd) || example
+  field.setRangeText(left + text + right)
+  field.dispatchEvent(new Event('input', {bubbles:true}))
+  field.focus()
+  field.setSelectionRange(start + left.length, start + left.length + text.length)
+}
 </script>
 
 <template>
-  <form novalidate @submit.prevent="emitDraft('submit')" @input="clearErrors">
-    <label>
-      稿件类型
-      <select v-model="form.kind" :disabled="busy || readOnly" @change="clearErrors">
-        <option v-for="(label, kind) in kindName" :key="kind" :value="kind">{{ label }}</option>
-      </select>
-    </label>
-    <template v-for="field in fields" :key="field.name">
-      <label v-if="external || !['originalUrl', 'source', 'reason'].includes(field.name)">
-        {{ external && field.name === 'bodyMarkdown' ? '私有笔记（仅自己可见）' : field.label }}
-        <select v-if="field.name === 'boardId'" :id="formId + '-boardId'" v-model="form.boardId"
-          :disabled="busy || readOnly" :aria-invalid="Boolean(errors.boardId)"
-          :aria-describedby="errors.boardId ? formId + '-boardId-error' : undefined">
-          <option value="">请选择板块</option>
-          <option v-if="form.boardId && !boards.some(board => board.id === form.boardId)" :value="form.boardId">
-            已选板块 #{{ form.boardId }}
-          </option>
-          <option v-for="board in boards" :key="board.id" :value="board.id">{{ board.name }}</option>
+  <form class="editor" novalidate @submit.prevent="emitDraft('submit')" @input="clearErrors">
+    <div class="fields panel">
+      <label>
+        稿件类型
+        <select v-model="form.kind" :disabled="busy || readOnly" @change="clearErrors">
+          <option v-for="(label, kind) in kindName" :key="kind" :value="kind">{{ label }}</option>
         </select>
-        <textarea v-else-if="field.name === 'bodyMarkdown'" :id="formId + '-bodyMarkdown'"
-          v-model="draftBody" :rows="external ? 3 : 10" :disabled="busy || readOnly" :aria-invalid="Boolean(errors.bodyMarkdown)"
-          :aria-describedby="errors.bodyMarkdown ? formId + '-bodyMarkdown-error' : undefined"
-          :placeholder="external ? '随草稿保存，不进入公开摘要或审核快照' : '用 Markdown 记录思路和代码'"></textarea>
-        <input v-else :id="formId + '-' + field.name" v-model="form[field.name]" :disabled="busy || readOnly"
-          :inputmode="field.name === 'originalUrl' ? 'url' : undefined"
-          :placeholder="field.name === 'tags' ? '用逗号分隔，标签内的逗号写作 \\,' : undefined"
-          :aria-invalid="Boolean(fieldError(field.name))"
-          :aria-describedby="fieldError(field.name) ? formId + '-' + field.name + '-error' : undefined" />
-        <span v-if="fieldError(field.name)" :id="formId + '-' + field.name + '-error'" class="error" role="alert">
-          {{ fieldError(field.name) }}
-        </span>
       </label>
-    </template>
-    <label v-if="external && !readOnly">公开摘要（选填）
-      <textarea :id="formId + '-summary'" v-model="form.summary" :disabled="busy" rows="4"
-        placeholder="概述原文中可公开引用的内容" :aria-describedby="formId + '-summary-hint'"></textarea>
-      <span class="muted" :id="formId + '-summary-hint'">仅随本次推荐提交，审核员和发布后的读者可见。保存草稿不含此项。</span>
-    </label>
-    <section v-if="!external && form.bodyMarkdown.trim()" class="draft-preview" aria-label="Markdown 预览">
-      <h2>Markdown 预览</h2>
-      <MarkdownBody :source="form.bodyMarkdown" />
+      <template v-for="field in displayFields" :key="field.name">
+        <div class="field" :class="field.name" v-if="external || !['originalUrl', 'source', 'reason'].includes(field.name)">
+          <label :for="formId + '-' + field.name">{{ external && field.name === 'bodyMarkdown' ? '私有笔记（仅自己可见）' : field.label }}</label>
+          <div v-if="field.name === 'bodyMarkdown' && !external && !readOnly" class="formatting" role="group" aria-label="Markdown 格式">
+            <button type="button" :disabled="busy" @click="format('## ', '', '小标题')">标题</button>
+            <button type="button" :disabled="busy" @click="format('**', '**', '加粗文字')"><b>加粗</b></button>
+            <button type="button" :disabled="busy" @click="format('[', '](https://)', '链接文字')">链接</button>
+            <button type="button" :disabled="busy" @click="format('\n```\n', '\n```\n', '代码')">代码块</button>
+          </div>
+          <select v-if="field.name === 'boardId'" :id="formId + '-boardId'" v-model="form.boardId"
+            :disabled="busy || readOnly" :aria-invalid="Boolean(errors.boardId)"
+            :aria-describedby="errors.boardId ? formId + '-boardId-error' : undefined">
+            <option value="">请选择板块</option>
+            <option v-if="form.boardId && !boards.some(board => board.id === form.boardId)" :value="form.boardId">
+              已选板块 #{{ form.boardId }}
+            </option>
+            <option v-for="board in boards" :key="board.id" :value="board.id">{{ board.name }}</option>
+          </select>
+          <textarea v-else-if="field.name === 'bodyMarkdown'" :id="formId + '-bodyMarkdown'"
+            v-model="draftBody" :rows="external ? 3 : 10" :disabled="busy || readOnly" :aria-invalid="Boolean(errors.bodyMarkdown)"
+            :aria-describedby="errors.bodyMarkdown ? formId + '-bodyMarkdown-error' : undefined"
+            :placeholder="external ? '随草稿保存，不进入公开摘要或审核快照' : '用 Markdown 记录思路和代码'"></textarea>
+          <input v-else :id="formId + '-' + field.name" v-model="form[field.name]" :disabled="busy || readOnly"
+            :inputmode="field.name === 'originalUrl' ? 'url' : undefined"
+            :placeholder="field.name === 'tags' ? '用逗号分隔，标签内的逗号写作 \\,' : undefined"
+            :aria-invalid="Boolean(fieldError(field.name))"
+            :aria-describedby="fieldError(field.name) ? formId + '-' + field.name + '-error' : undefined" />
+          <span v-if="fieldError(field.name)" :id="formId + '-' + field.name + '-error'" class="error" role="alert">
+            {{ fieldError(field.name) }}
+          </span>
+        </div>
+      </template>
+      <label v-if="external && !readOnly">公开摘要（选填）
+        <textarea :id="formId + '-summary'" v-model="form.summary" :disabled="busy" rows="4"
+          placeholder="概述原文中可公开引用的内容" :aria-describedby="formId + '-summary-hint'"></textarea>
+        <span class="muted" :id="formId + '-summary-hint'">仅随本次推荐提交，审核员和发布后的读者可见。保存草稿不含此项。</span>
+      </label>
+    </div>
+    <section class="panel draft-preview" :aria-label="external ? '外链预览' : 'Markdown 预览'">
+      <h2>{{ external ? '外链推荐预览' : 'Markdown 预览' }}</h2>
+      <span class="kind" :class="form.kind">{{ kindName[form.kind] }}</span>
+      <h3>{{ form.title.trim() || '未命名稿件' }}</h3>
+      <div class="tags" v-if="form.tags.trim() && !external">
+        <span v-for="tag in readTags(form.tags)" :key="tag"># {{ tag }}</span>
+      </div>
+      <template v-if="external">
+        <p class="muted">{{ form.source }} {{ form.originalUrl }}</p>
+        <p v-if="form.reason">{{ form.reason }}</p>
+        <p v-if="form.summary">{{ form.summary }}</p>
+        <p class="muted">私有笔记仅保存在草稿中。</p>
+      </template>
+      <MarkdownBody v-else-if="form.bodyMarkdown.trim()" :source="form.bodyMarkdown" />
+      <p v-else class="muted">输入正文后，在这里查看排版。</p>
     </section>
-    <div v-if="!readOnly" class="draft-actions">
-      <button type="button" class="primary" :disabled="busy" @click="emitDraft('save')">保存草稿</button>
-      <button type="submit" :disabled="busy">
-        {{ publishEnabled ? (external ? '提交外链推荐' : '发布帖子') : '检查发布条件' }}
-      </button>
+    <div v-if="!readOnly" class="editor-footer">
+      <slot name="feedback" />
+      <div class="draft-actions">
+        <button type="button" :disabled="busy" @click="emitDraft('save')">保存草稿</button>
+        <button type="submit" class="primary" :disabled="busy">
+          {{ publishEnabled ? (external ? '提交外链推荐' : '发布帖子') : '检查发布条件' }}
+        </button>
+      </div>
     </div>
   </form>
 </template>
 
 <style scoped>
-label, input, select, textarea { min-width: 0 }
-.draft-preview { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px }
-.draft-preview h2 { margin: 0 0 12px; font-size: 1.1rem }
-.draft-actions { display: flex; flex-wrap: wrap; gap: 10px }
+.editor { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start }
+.fields, .draft-preview { padding: clamp(15px, 2vw, 24px); min-width: 0 }
+.fields { display: grid; gap: 15px; grid-template-columns: repeat(2,minmax(0, 1fr)) }
+.field { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr) }
+.fields > * { grid-column: 1 / -1; min-width: 0 }
+.fields > :first-child { grid-column: 1; grid-row: 1 }
+.fields > .boardId { grid-column: 2; grid-row: 1; align-self: start }
+.fields > label { align-self: start }
+.fields .muted, .error { font-size: 13px; font-weight: 400 }
+.formatting { display: flex; flex-wrap: wrap; padding: 2px; border-radius: 8px; background: var(--subtle) }
+.formatting button { padding: 6px 10px; font-size: 13px; background: transparent; border: 0 }
+.formatting button:hover { background: white }
+.draft-preview { position: sticky; top: calc(var(--header) + 18px); max-height: calc(100dvh - var(--header) - 48px); overflow: auto; overflow-wrap: anywhere }
+.draft-preview h2 { font-size: 16px; border-bottom: 1px solid var(--line); padding-bottom: 14px; margin-bottom: 18px }
+.draft-preview h3 { font-size: 21px; margin-top: 6px }
+.draft-preview p { margin-top: 14px; white-space: pre-wrap }
+.editor-footer { grid-column: 1; position: sticky; bottom: 0; background: #f4f6fa; padding: 10px 0 max(10px, env(safe-area-inset-bottom)); margin-top: -12px }
+.draft-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px }
+@media (max-width: 860px) {
+  .editor { grid-template-columns: minmax(0,1fr) }
+  .draft-preview { position: static; max-height: 48dvh; grid-row: 3 }
+  .editor-footer { grid-row: 2 }
+  .fields { gap: 12px }
+  .formatting button { padding: 7px }
+}
 </style>

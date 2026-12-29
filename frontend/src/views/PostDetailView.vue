@@ -55,11 +55,15 @@ async function load(afterEdit = false) {
     error.value = missing.value ? '帖子已不可用或无权访问。' : explain(e)
   }
 }
+let resume: { id: string; top: number } | undefined
 function revisit() {
   if (document.hidden) return
   // Keep the author's input and original version together across tab switches.
   if (action.value) deferredRefresh = true
-  else void load()
+  else {
+    if (post.value) resume = { id: post.value.summary.id, top: window.scrollY }
+    void load()
+  }
 }
 function cancel(refresh: boolean) {
   action.value = undefined
@@ -85,9 +89,7 @@ function back() {
   if (window.history.state?.fromPosts) router.back()
   else void router.push('/')
 }
-function jumpToDiscussion() {
-  document.getElementById(post.value?.summary.kind === 'question' ? 'answers' : 'comments')?.scrollIntoView()
-}
+const sidebar = ref<InstanceType<typeof PostSidebar>>()
 function http(url: string) {
   try { return ['https:', 'http:'].includes(new URL(url).protocol) } catch { return false }
 }
@@ -101,7 +103,8 @@ function http(url: string) {
         <RouterLink v-if="boards[post.summary.boardId]" :to="{path:'/',query:{boardId:post.summary.boardId}}">
           {{ boards[post.summary.boardId] }}
         </RouterLink>
-        <a class="jump" :href="post.summary.kind === 'question' ? '#answers' : '#comments'" @click.prevent="jumpToDiscussion">
+        <a class="jump" :href="post.summary.kind === 'question' ? '#answers' : '#comments'"
+          @click.prevent="sidebar?.jump(post.summary.kind === 'question' ? 'answers' : 'comments')">
           {{ post.summary.kind === 'question' ? '查看答案' : '查看评论' }} ↓
         </a>
       </template>
@@ -156,7 +159,7 @@ function http(url: string) {
           </template>
         </Discussion>
       </div>
-      <PostSidebar :post="post.summary" />
+      <PostSidebar ref="sidebar" :post="post.summary" :resume="resume?.id === post.summary.id ? resume.top : undefined" @restored="resume = undefined" />
     </div>
     <p v-else class="message" role="status">正在加载帖子…</p>
   </main>
@@ -178,4 +181,5 @@ function http(url: string) {
 .author-tools .remove { color: var(--danger) }
 .author-tools button:hover { text-decoration: underline }
 @media(max-width: 800px) { .jump { display: block } .detail-nav { gap: 10px } }
+.article :deep(.markdown :is(h1, h2, h3):focus-visible) { outline: none; color: var(--blue); box-shadow: -3px 0 var(--blue); padding-left: 10px }
 </style>

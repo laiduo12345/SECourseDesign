@@ -40,23 +40,37 @@ def unread(db, member):
 
 @router.get("/inbox", operation_id="inbox", responses=errors(401, 403))
 def inbox(
-    request: Request, archived: bool = False, cursor: Cursor = None, limit: Limit = 20
+    request: Request,
+    archived: bool = False,
+    unreadOnly: bool = False,
+    cursor: Cursor = None,
+    limit: Limit = 20,
 ):
     with request.app.state.engine.begin() as db:
         member = require_member(db, request)
+        params = dict(m=member, archived=archived, only=unreadOnly, cursor=cursor, n=limit + 1)
         rows = (
             db.execute(
-                text("""SELECT i.event_key AS "eventKey", e.kind,
-            d.action, e.object_key AS "objectKey", i.delivered_at AS "deliveredAt",
+                text("""WITH page AS (SELECT i.event_key AS "eventKey", e.kind,
+            d.action, CASE WHEN e.kind!='closed' OR r.reporter_id=:m
+                THEN e.object_key END AS "objectKey", i.delivered_at AS "deliveredAt",
             i.read_at IS NOT NULL AS read, i.archived_at IS NOT NULL AS archived
             FROM inbox_items i JOIN notification_events e USING(event_key)
             LEFT JOIN moderation_decisions d ON d.kind='close' AND e.kind='closed' AND e.event_key=concat('closed/',d.report_id)
+            LEFT JOIN reports r ON r.id=d.report_id
             WHERE i.member_id=:m AND (i.archived_at IS NOT NULL)=:archived
+            AND (NOT :only OR i.read_at IS NULL)
             AND (CAST(:cursor AS text) IS NULL OR (i.delivered_at,i.event_key) <
                 (SELECT delivered_at,event_key FROM inbox_items
                  WHERE member_id=:m AND event_key=:cursor))
-            ORDER BY i.delivered_at DESC,i.event_key DESC LIMIT :n"""),
-                dict(m=member, archived=archived, cursor=cursor, n=limit + 1),
+            ORDER BY i.delivered_at DESC,i.event_key DESC LIMIT :n)
+            SELECT page.*, p.id AS pid, p.title FROM page
+            LEFT JOIN adoptions a ON page.kind='adoption'
+              AND a.id=CAST(substring(page."objectKey" FROM '^([1-9][0-9]{0,17})$') AS bigint)
+            LEFT JOIN posts p ON p.publication_state='public' AND p.id=coalesce(a.question_id,
+                CAST(substring(page."objectKey" FROM '^post/([1-9][0-9]{0,17})$') AS bigint))
+            ORDER BY page."deliveredAt" DESC,page."eventKey" DESC"""),
+                params,
             )
             .mappings()
             .all()
@@ -67,15 +81,27 @@ def inbox(
             if row.kind == "accepted":
                 msg = f"案件 #{row.objectKey.split('/')[-1]} 已受理。"
             elif row.kind == "closed":
-                msg = f"案件 #{row.objectKey.split('/')[-1]} 已结案：" + {
+                label = f"案件 #{row.objectKey.split('/')[-1]}" if row.objectKey else "相关举报"
+                msg = label + "已结案：" + {
                     "dismiss": "举报不成立",
                     "hide_comment": "回复已隐藏",
                     "hide_post": "帖子已隐藏",
                 }.get(row.action, "已处理")
             item = dict(row, message=msg)
             item.pop("action")
+            item.pop("pid")
+            item.pop("title")
+            if not row.objectKey:
+                item.pop("objectKey")
+            if row.pid:
+                item.update(postId=str(row.pid), postTitle=row.title)
             items.append(item)
-        result = dict(items=items, unread=unread(db, member))
+        total = db.scalar(
+            text("""SELECT count(*) FROM inbox_items WHERE member_id=:m
+            AND (archived_at IS NOT NULL)=:archived AND (NOT :only OR read_at IS NULL)"""),
+            params,
+        )
+        result = dict(items=items, unread=unread(db, member), total=total)
         if len(rows) > limit:
             result["nextCursor"] = items[-1]["eventKey"]
         return result

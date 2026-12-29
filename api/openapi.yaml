@@ -1003,6 +1003,13 @@ paths:
           default: false
         description: 是否归档
         example: false
+      - name: unreadOnly
+        in: query
+        schema:
+          type: boolean
+          default: false
+        description: 在游标分页前仅保留未读消息
+        example: false
       - name: cursor
         in: query
         schema:
@@ -4224,6 +4231,13 @@ components:
                 type: string
                 minLength: 1
                 description: 对应业务对象标识
+              postId:
+                type: string
+                pattern: '^[1-9][0-9]*$'
+                description: 当前公开帖子编号，不可见时省略
+              postTitle:
+                type: string
+                description: 消息对应的当前公开帖子标题，不可见时省略
               message:
                 type: string
                 minLength: 1
@@ -4243,6 +4257,10 @@ components:
           type: integer
           minimum: 0
           description: 未读消息总数
+        total:
+          type: integer
+          minimum: 0
+          description: 当前筛选下的消息总数，不受游标影响
       required:
       - items
       - unread

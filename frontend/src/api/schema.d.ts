@@ -1932,6 +1932,10 @@ export interface components {
                 archived: boolean;
                 /** @description 对应业务对象标识 */
                 objectKey?: string;
+                /** @description 当前公开帖子编号，不可见时省略 */
+                postId?: string;
+                /** @description 消息对应的当前公开帖子标题，不可见时省略 */
+                postTitle?: string;
                 /** @description 可向用户展示的说明 */
                 message?: string;
             }[];
@@ -1939,6 +1943,8 @@ export interface components {
             nextCursor?: string;
             /** @description 未读消息总数 */
             unread: number;
+            /** @description 当前筛选下的消息总数，不受游标影响 */
+            total?: number;
         };
         /**
          * @example {
@@ -4447,6 +4453,11 @@ export interface operations {
                  * @example false
                  */
                 archived?: boolean;
+                /**
+                 * @description 在游标分页前仅保留未读消息
+                 * @example false
+                 */
+                unreadOnly?: boolean;
                 /** @description 上一页返回的游标 */
                 cursor?: string;
                 /**

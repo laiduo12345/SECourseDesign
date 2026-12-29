@@ -26,6 +26,7 @@ UC-20。接收人取自会话，查看归档需显式选择。
 | --- | --- | --- | --- | --- |
 | `df_session` | Cookie | string | 是 | 登录时签发的会话令牌 |
 | `archived` | 查询 | boolean | 否 | 是否归档，默认值 False |
+| `unreadOnly` | 查询 | boolean | 否 | 在游标分页前仅保留未读消息，默认值 False |
 | `cursor` | 查询 | string | 否 | 上一页返回的游标，最短长度 1 |
 | `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
 
@@ -34,7 +35,7 @@ UC-20。接收人取自会话，查看归档需显式选择。
 ### 请求示例
 
 ```http
-GET /api/v1/inbox?archived=false&limit=20 HTTP/1.1
+GET /api/v1/inbox?archived=false&unreadOnly=false&limit=20 HTTP/1.1
 Host: community.example.org
 Cookie: df_session=demo-session
 ```
@@ -50,9 +51,12 @@ Cookie: df_session=demo-session
 | `items[].read` | boolean | 是 | 是否已读 |
 | `items[].archived` | boolean | 是 | 是否归档 |
 | `items[].objectKey` | string | 否 | 对应业务对象标识，最短长度 1 |
+| `items[].postId` | string | 否 | 当前公开帖子编号，不可见时省略，正整数的十进制字符串 |
+| `items[].postTitle` | string | 否 | 消息对应的当前公开帖子标题，不可见时省略 |
 | `items[].message` | string | 否 | 可向用户展示的说明，最短长度 1 |
 | `nextCursor` | string | 否 | 下一页游标，沿用原筛选条件，最短长度 1 |
 | `unread` | integer | 是 | 未读消息总数，最小值 0 |
+| `total` | integer | 否 | 当前筛选下的消息总数，不受游标影响，最小值 0 |
 
 **响应示例**
 

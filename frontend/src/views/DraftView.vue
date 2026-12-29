@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, apiRequest, explain, isWriteRejected, writeOptions, type Schema } from '../api/client'
 import DraftEditor from '../components/DraftEditor.vue'
@@ -39,9 +39,11 @@ async function saveAndLeave() {
   if (data) await save(data)
   finish(Boolean(data && !error.value && !editor.value?.dirty))
 }
+const needsConfirmation = computed(() => Boolean(editor.value?.dirty || publication.value || recommendation.value))
 const removeGuard = router.beforeEach((to, from) => {
-  if (submitted || to.path === from.path || !editor.value?.dirty) return true
+  if (submitted || to.path === from.path) return true
   if (busy.value || resolveLeave) return false
+  if (!needsConfirmation.value) return true
   return new Promise<boolean>(resolve => {
     resolveLeave = resolve
     dialog.value?.showModal()
@@ -53,7 +55,7 @@ function beforeUnload(e: BeforeUnloadEvent) {
     e.returnValue = true
   }
 }
-watch(() => editor.value?.dirty, dirty => {
+watch(needsConfirmation, dirty => {
   if (dirty) window.addEventListener('beforeunload', beforeUnload)
   else window.removeEventListener('beforeunload', beforeUnload)
 })

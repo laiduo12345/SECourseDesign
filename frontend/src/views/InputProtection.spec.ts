@@ -4,6 +4,7 @@ import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
 import { afterEach, it, vi, expect } from 'vitest'
 import { useSession } from '../session'
+import App from '../App.vue'
 import DraftView from './DraftView.vue'
 import PostDetailView from './PostDetailView.vue'
 
@@ -26,6 +27,45 @@ async function setup(path = '/submit') {
   return {wrapper,router}
 }
 afterEach(() => { vi.unstubAllGlobals() })
+
+it('checks drafts before ending the session and lets the member cancel logout', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.open=true }
+  HTMLDialogElement.prototype.close = function () { this.open=false }
+  const state = createPinia()
+  const session = useSession(state)
+  session.ready = true
+  session.memberId = '2'
+  vi.spyOn(session,'restore').mockResolvedValue()
+  const logout = vi.spyOn(session,'logout').mockResolvedValue()
+  vi.stubGlobal('fetch', async (url:string) => response(url.endsWith('/catalog') ? catalog : { unread:0 }))
+  const router = createRouter({ history:createMemoryHistory(), routes:[
+    {path:'/',name:'home',component:{template:'<main>首页</main>'}},
+    {path:'/submit',name:'submit',component:DraftView,meta:{memberOnly:true}},
+    ...['login','register','drafts','receipts','inbox','members/2'].map(path => ({
+      path:'/'+path, component:{template:'<main />'},
+    })),
+  ]})
+  await router.push('/submit')
+  const wrapper = mount(App,{global:{plugins:[state,router]}})
+  try {
+    await flushPromises()
+    await wrapper.get('textarea').setValue('不能丢失的内容')
+    for (const selector of ['[autofocus]', '.discard']) {
+      await wrapper.get('.account-trigger').trigger('click')
+      await wrapper.get('#account-links button').trigger('click')
+      await flushPromises()
+      expect(logout).not.toHaveBeenCalled()
+      expect(wrapper.get('dialog').element.open).toBe(true)
+      await wrapper.get('dialog ' + selector).trigger('click')
+      await flushPromises()
+      if (selector === '[autofocus]') {
+        expect(logout).not.toHaveBeenCalled()
+        expect(wrapper.get('textarea').element.value).toBe('不能丢失的内容')
+      }
+    }
+    expect(logout).toHaveBeenCalledOnce()
+  } finally { wrapper.unmount(); vi.restoreAllMocks() }
+})
 
 it('blocks accidental loss, can cancel, retains failed writes and leaves only after a confirmed save', async () => {
   HTMLDialogElement.prototype.showModal = function () { this.open=true }

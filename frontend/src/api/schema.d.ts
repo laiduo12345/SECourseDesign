@@ -2233,6 +2233,10 @@ export interface components {
          *     }
          */
         Comment: {
+            /** @description 作者的公开昵称，缺失时使用成员编号 */
+            authorName?: string;
+            /** @description 可见父评论的作者显示名，隐藏或不存在时省略 */
+            parentName?: string;
             /** @description 页码模式下主评论的可见楼内回复数，含多级回复 */
             replyCount?: number;
             /** @description 评论或回复编号 */
@@ -2268,6 +2272,8 @@ export interface components {
          *     }
          */
         Answer: {
+            /** @description 作者的公开昵称，缺失时使用成员编号 */
+            authorName?: string;
             /** @description 题内答案序号 */
             answerNo: number;
             /** @description 作者编号 */

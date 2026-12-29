@@ -8,7 +8,7 @@ import PostManagement from '../community/PostManagement.vue'
 import Discussion from '../community/Discussion.vue'
 import { provideDiscussionInputs } from '../community/discussionInputs'
 import MarkdownBody from '../components/MarkdownBody.vue'
-import { dateText, kindName } from '../posts'
+import { dateText, kindName, shortDate } from '../posts'
 import Avatar from '../components/Avatar.vue'
 import PostStatus from '../components/PostStatus.vue'
 import PostSidebar from '../components/PostSidebar.vue'
@@ -140,8 +140,8 @@ function http(url: string) {
               {{ post.summary.authorName || '成员 ' + post.summary.authorId }}
             </RouterLink>
             <span v-else>{{ post.summary.authorName || '社区收录' }}</span>
-            <time :datetime="post.summary.publishedAt">{{ dateText(post.summary.publishedAt) }}</time>
-            <span v-if="post.version > 1 && post.summary.updatedAt">编辑于 {{ dateText(post.summary.updatedAt) }}</span>
+            <time :title="dateText(post.summary.publishedAt)" :datetime="post.summary.publishedAt">{{ shortDate(post.summary.publishedAt) }}</time>
+            <time v-if="post.version > 1 && post.summary.updatedAt" :title="dateText(post.summary.updatedAt)" :datetime="post.summary.updatedAt">编辑于 {{ shortDate(post.summary.updatedAt) }}</time>
           </div>
           <div v-if="post.summary.tags.length" class="tags">
             <RouterLink v-for="tag in post.summary.tags" :key="tag" :to="{path:'/',query:{tag}}"># {{ tag }}</RouterLink>
@@ -166,7 +166,7 @@ function http(url: string) {
           </div>
         </article>
         <ReportForm v-if="session.memberId" ref="report" :key="session.memberId + ':' + post.summary.id" :post-id="post.summary.id" />
-        <Discussion :can-report="!!session.memberId" @report="id => report?.open(id)" class="discussion"
+        <Discussion :owner="post.summary.authorId" :can-report="!!session.memberId" @report="id => report?.open(id)" class="discussion"
           :post-id="post.summary.id" :request="apiRequest" :locked="post.summary.locked"
           :intent="route.hash" @resumed="router.replace({path:route.path, query:route.query})"
           :question="post.summary.kind === 'question'" :can-write="!!session.memberId && !post.summary.locked"

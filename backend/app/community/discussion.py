@@ -52,6 +52,8 @@ class CommentInput(AnswerInput):
 class Comment(BaseModel, extra="forbid"):
     commentId: Identifier
     authorId: Identifier
+    authorName: NonEmpty | SkipJsonSchema[None] = None
+    parentName: NonEmpty | SkipJsonSchema[None] = None
     body: NonEmpty
     parentId: Identifier | SkipJsonSchema[None] = None
     createdAt: datetime
@@ -61,6 +63,7 @@ class Comment(BaseModel, extra="forbid"):
 class Answer(BaseModel, extra="forbid"):
     answerNo: AnswerNo
     authorId: Identifier
+    authorName: NonEmpty | SkipJsonSchema[None] = None
     body: NonEmpty
     adopted: bool
     createdAt: datetime
@@ -88,14 +91,24 @@ def require_question(post):
         raise Rejected(422, "INVALID_INPUT", "仅问答可作答或采纳。")
 
 
-COMMENTS = """SELECT id AS seq, id::text AS "commentId", parent_id::text AS "parentId",
-    author_id::text AS "authorId", body, created_at AS "createdAt"
-    FROM comments WHERE post_id=:id AND NOT hidden"""
+COMMENTS = """SELECT c.id AS seq, c.id::text AS "commentId", c.parent_id::text AS "parentId",
+    c.author_id::text AS "authorId", c.body, c.created_at AS "createdAt",
+    nullif(pr.nickname,'') AS "authorName",
+    CASE WHEN parent.id IS NOT NULL THEN
+        coalesce(nullif(pp.nickname,''), concat('成员 ',parent.author_id))
+    END AS "parentName"
+    FROM comments c
+    LEFT JOIN profiles pr ON pr.member_id=c.author_id
+    LEFT JOIN comments parent ON parent.id=c.parent_id AND parent.post_id=c.post_id AND NOT parent.hidden
+    LEFT JOIN profiles pp ON pp.member_id=parent.author_id
+    WHERE c.post_id=:id AND NOT c.hidden"""
 ANSWERS = """SELECT a.answer_no AS seq, a.answer_no AS "answerNo",
     a.author_id::text AS "authorId", a.body, a.created_at AS "createdAt",
+    nullif(pr.nickname,'') AS "authorName",
     EXISTS (SELECT FROM adoptions d WHERE d.question_id=a.question_id
         AND d.answer_no=a.answer_no AND d.ended_at IS NULL) AS adopted
-    FROM answers a WHERE a.question_id=:id"""
+    FROM answers a LEFT JOIN profiles pr ON pr.member_id=a.author_id
+    WHERE a.question_id=:id"""
 
 
 def public_item(row):
@@ -337,6 +350,7 @@ def reply(postId: Identifier, data: CommentInput, request: Request, key: Key):
     operation_id="addAnswer",
     status_code=201,
     response_model=Answer,
+    response_model_exclude_none=True,
     responses=errors(401, 403, 404, 409, 429),
     openapi_extra=protected_write,
 )

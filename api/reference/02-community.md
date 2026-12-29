@@ -1027,6 +1027,8 @@ Host: community.example.org
 | --- | --- | --- | --- |
 | `total` | integer | 否 | 页码模式下主评论总数，指定 threadId 时是该楼回复总数，最小值 0 |
 | `items` | Comment[] | 是 | 条目列表 |
+| `items[].authorName` | string | 否 | 作者的公开昵称，缺失时使用成员编号，最短长度 1 |
+| `items[].parentName` | string | 否 | 可见父评论的作者显示名，隐藏或不存在时省略，最短长度 1 |
 | `items[].replyCount` | integer | 否 | 页码模式下主评论的可见楼内回复数，含多级回复，最小值 0 |
 | `items[].commentId` | string | 是 | 评论或回复编号，正整数的十进制字符串 |
 | `items[].authorId` | string | 是 | 作者编号，正整数的十进制字符串 |
@@ -1102,6 +1104,8 @@ Content-Type: application/json
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `authorName` | string | 否 | 作者的公开昵称，缺失时使用成员编号，最短长度 1 |
+| `parentName` | string | 否 | 可见父评论的作者显示名，隐藏或不存在时省略，最短长度 1 |
 | `replyCount` | integer | 否 | 页码模式下主评论的可见楼内回复数，含多级回复，最小值 0 |
 | `commentId` | string | 是 | 评论或回复编号，正整数的十进制字符串 |
 | `authorId` | string | 是 | 作者编号，正整数的十进制字符串 |
@@ -1164,6 +1168,7 @@ Host: community.example.org
 | `total` | integer | 否 | 页码模式下的答案总数，最小值 0 |
 | `adoptedPage` | integer | 否 | 页码模式下已采纳答案所在页，无采纳时省略，最小值 1 |
 | `items` | Answer[] | 是 | 条目列表 |
+| `items[].authorName` | string | 否 | 作者的公开昵称，缺失时使用成员编号，最短长度 1 |
 | `items[].answerNo` | integer | 是 | 题内答案序号，最小值 1 |
 | `items[].authorId` | string | 是 | 作者编号，正整数的十进制字符串 |
 | `items[].body` | string | 是 | 正文，最短长度 1 |
@@ -1237,6 +1242,7 @@ Content-Type: application/json
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `authorName` | string | 否 | 作者的公开昵称，缺失时使用成员编号，最短长度 1 |
 | `answerNo` | integer | 是 | 题内答案序号，最小值 1 |
 | `authorId` | string | 是 | 作者编号，正整数的十进制字符串 |
 | `body` | string | 是 | 正文，最短长度 1 |

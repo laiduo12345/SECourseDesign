@@ -55,6 +55,25 @@ def test_discussion(engine):
                 page(db, 1, query, None, 20)
 
 
+def test_public_discussion_names_follow_visibility(engine):
+    with engine.begin() as db:
+        publish(db, 1, 1, "q", version=1)
+        db.exec_driver_sql("INSERT INTO profiles(member_id,nickname) VALUES (2,'苏禾')")
+        root = contribute(db, 2, 1, "root", CommentInput(body="提问"))
+        assert root["authorName"] == "苏禾"
+        child = CommentInput(body="追问", parentId=root["commentId"])
+        reply = contribute(db, 3, 1, "reply", child)
+        assert reply["parentName"] == "苏禾" and "authorName" not in reply
+        assert page(db, 1, COMMENTS, root["commentId"], 1)["items"] == [reply]
+        answer = contribute(db, 2, 1, "answer", AnswerInput(body="解答"))
+        assert answer["authorName"] == "苏禾"
+        assert page(db, 1, ANSWERS, None, 1, 1)["items"] == [answer]
+        db.execute(text("UPDATE comments SET hidden=true WHERE id=:id"), {"id": int(root["commentId"])})
+        promoted = page(db, 1, COMMENTS, None, 1, 1)["items"][0]
+        assert "parentName" not in promoted
+        assert "parentName" not in contribute(db, 3, 1, "reply", child)
+
+
 def test_numbered_discussion_pages(engine):
     with engine.begin() as db:
         publish(db, 1, 1, "q", version=1)

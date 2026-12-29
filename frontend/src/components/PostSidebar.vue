@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { inject, nextTick, onMounted, onUnmounted, ref, type Ref } from 'vue'
 import { apiRequest, type Schema } from '../api/client'
 import { kindName } from '../posts'
 
@@ -7,6 +7,7 @@ import { articleProgress } from './articleProgress'
 
 const props = defineProps<{ post: Schema['PostSummary']; resume?: number }>()
 const emit = defineEmits<{ restored: [] }>()
+const searchHost = inject<Ref<HTMLElement | undefined> | undefined>('searchHost', undefined)
 const list = ref<HTMLElement>()
 const sheet = ref<HTMLDialogElement>()
 const opened = ref(false)
@@ -22,8 +23,9 @@ function reveal() {
   if (!box || !selected) return
   const bounds = box.getBoundingClientRect()
   const row = selected.getBoundingClientRect()
-  if (row.top < bounds.top) box.scrollTop -= bounds.top - row.top
-  else if (row.bottom > bounds.bottom) box.scrollTop += row.bottom - bounds.bottom
+  if (row.top < bounds.top || row.bottom > bounds.bottom) {
+    box.scrollTop += row.top - bounds.top - (bounds.height - row.height) / 2
+  }
 }
 async function showSheet() {
   opened.value = true
@@ -118,13 +120,15 @@ onUnmounted(() => {
 
 <template>
   <aside class="sidebar post-sidebar">
-    <button class="toc-open" aria-haspopup="dialog" @click="showSheet">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-        <path d="M1 3h2m2 0h10M1 8h2m2 0h10M1 13h2m2 0h10"/>
-      </svg>目录 <b>{{ progress }}%</b>
-    </button>
+    <Teleport :to="searchHost || 'body'" :disabled="!searchHost">
+      <button class="toc-open" aria-haspopup="dialog" @click="showSheet">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M1 3h2m2 0h10M1 8h2m2 0h10M1 13h2m2 0h10"/>
+        </svg>目录 <b>{{ progress }}%</b>
+      </button>
+    </Teleport>
     <dialog id="toc-sheet" ref="sheet" aria-label="本页目录" @close="opened = false" @click.self="sheet?.close()" />
-    <Teleport to="#toc-sheet" :disabled="!opened">
+    <Teleport v-if="sheet" :to="sheet" :disabled="!opened">
       <nav class="panel side-card contents" aria-label="本页目录">
         <h2>本页目录 <button v-if="opened" type="button" class="plain" @click="sheet?.close()">关闭</button>
           <button v-else class="plain" aria-live="polite" @click="copyLink">{{ copyLabel }}</button>
@@ -175,7 +179,9 @@ progress::-moz-progress-bar { background: var(--blue) }
 @media(max-width: 800px) {
   .post-sidebar { position: static; margin-top: 16px }
   .post-sidebar > .contents { display: none }
-  .toc-open { display: flex; align-items: center; gap: 6px; position: fixed; right: 14px; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 3; padding: 10px 14px; font-size: 14px; border-radius: 24px; box-shadow: 0 3px 16px #19396522 }
-  :global(body:has(textarea:focus) .toc-open) { display: none }
+  .toc-open { flex: none; display: flex; align-items: center; gap: 5px; height: 38px; padding: 6px 10px; font-size: 14px; border-radius: 9px; background: var(--soft); border-color: #d5e4ff; color: var(--blue) }
+  .toc-open b { min-width: 35px; font-size: 13px }
+  :global(.search-host:has(.toc-open)) { display: flex; gap: 8px }
+  :global(.search-host:has(.toc-open) .search) { min-width: 0; flex: 1 }
 }
 </style>

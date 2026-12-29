@@ -175,4 +175,5 @@ function http(url: string) {
 .author-tools .remove { color: var(--danger) }
 .author-tools button:hover { text-decoration: underline }
 @media(max-width: 800px) { .jump { display: block } .detail-nav { gap: 10px } }
+.article :deep(.markdown :is(h1, h2, h3):focus-visible) { outline: none; color: var(--blue); box-shadow: -3px 0 var(--blue); padding-left: 10px }
 </style>

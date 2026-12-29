@@ -1,16 +1,30 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { apiRequest, explain, type Schema } from '../api/client'
+import { useSession } from '../session'
+import Avatar from '../components/Avatar.vue'
+import FeedFilters from '../components/FeedFilters.vue'
+import SearchBox from '../components/SearchBox.vue'
+import PostStatus from '../components/PostStatus.vue'
+import { boardColor, dateText, defaultFilters, excerpt, kindName, position, qualities, shortDate, type Filters } from '../posts'
 import '../reading.css'
-import { dateText, kindName, position } from '../posts'
 
 const route = useRoute()
 const router = useRouter()
-const entries = {latest: '最新', board: '板块', questions: '问答'}
-const defaults = {entry:'latest', q:'', boardId:'', tag:'', kind:'', sort:'latest', quality:'', source:'', authorId:''}
-type Filters = typeof defaults
-const form = reactive({...defaults})
+const session = useSession()
+const searchHost = inject<Ref<HTMLElement | undefined> | undefined>('searchHost', undefined)
+const drawer = ref<InstanceType<typeof FeedFilters>>()
+const form = reactive({ ...defaultFilters })
+const library = computed(() => form.entry === 'library')
+const entries = computed(() => [
+  ['latest','最新'], ['featured','精选'], ...(session.memberId ? [['following','关注']] : []),
+  ['questions','问答'], ['external','外链'],
+])
+const activeTab = computed(() => {
+  if (form.entry === 'latest' || form.entry === 'board') return form.kind === 'external' ? 'external' : 'latest'
+  return form.entry
+})
 const catalog = ref<Schema['Catalog']>({boards:[], tags:[], sources:[]})
 const catalogError = ref('')
 const items = ref<Schema['PostSummary'][]>([])
@@ -19,11 +33,31 @@ const error = ref('')
 const cursor = ref('')
 let current = 0
 let pages = 0
-const applied = reactive({...defaults})
-const advanced = ref(false)
-const hasChanges = computed(() => JSON.stringify(form) !== JSON.stringify(applied))
+const applied = reactive({...defaultFilters})
+const hasChanges = computed(() => form.q !== applied.q)
 const boardNames = computed(() => Object.fromEntries(catalog.value.boards.map(b => [b.id,b.name])))
 
+const chips = computed(() => {
+  const labels = {
+    boardId: boardNames.value[form.boardId] || '板块 ' + form.boardId, tag: '# ' + form.tag,
+    q: '“' + applied.q + '”', quality: qualities[form.quality], source: form.source,
+    authorId: '作者 ' + form.authorId, kind: kindName[form.kind as keyof typeof kindName],
+  }
+  return (Object.keys(labels) as (keyof typeof labels)[])
+    .filter(key => applied[key]).map(key => ({ key, label: labels[key] || applied[key] }))
+})
+const shownTags = computed(() => {
+  const tags = new Set(items.value.slice(0, 20).flatMap(item => item.tags))
+  for (const tag of catalog.value.tags) tags.add(tag.name)
+  return [...tags].slice(0, 12)
+})
+const emptyTitle = computed(() => {
+  if (chips.value.length) return '没有找到匹配的帖子'
+  if (library.value) return '知识库还没有收录帖子'
+  if (form.entry === 'featured') return '本期还没有精选帖子'
+  if (form.entry === 'following') return '关注的作者、标签和来源暂无更新'
+  return '没有找到匹配的帖子'
+})
 function query(filters: Filters) {
   return Object.fromEntries(Object.entries(filters).filter(([,value]) => value !== ''))
 }
@@ -76,33 +110,43 @@ async function load(append = false) {
   }
 }
 
-function apply(entry = form.entry) {
-  form.q = form.q.trim()
-  form.entry = entry
-  if (entry === 'questions') form.kind = ''
-  if (entry === 'board' && !form.boardId) form.boardId = catalog.value.boards[0]?.id || ''
-  const target = {path:'/', query:query(form)}
-  if (router.resolve(target).fullPath === route.fullPath) void load()
-  else void router.push(target)
+function apply(changes: Partial<Filters> = {}) {
+  const filters = { ...form, ...changes, q: (changes.q ?? form.q).trim() }
+  if (filters.entry === 'board' && !filters.boardId) filters.entry = 'latest'
+  if (filters.entry === 'questions') filters.kind = filters.source = ''
+  if (filters.entry === 'featured') {
+    filters.sort = 'rank'
+    filters.quality = ''
+  } else if (filters.sort === 'rank') filters.sort = 'latest'
+  const target = { path:'/', query:query(filters) }
+  if (router.resolve(target).fullPath === route.fullPath) {
+    Object.assign(form, filters)
+    void load()
+  } else void router.push(target)
 }
 function clear() {
-  Object.assign(form, defaults)
-  advanced.value = false
-  apply()
+  apply({ ...defaultFilters, entry: library.value ? 'library' : 'latest' })
+}
+function toggle(key: 'tag' | 'boardId' | 'source', value: string) {
+  apply({ [key]: form[key] === value ? '' : value })
 }
 function switchEntry(entry: string) {
-  if (form.entry === 'board' && entry !== 'board') form.boardId = ''
-  apply(entry)
+  const external = entry === 'external'
+  apply({ entry: external ? 'latest' : entry, kind: external ? 'external' : '', source: '', sort: 'latest' })
 }
 watch(() => route.fullPath, () => {
-  const next = {...defaults}
+  const next = {...defaultFilters}
   for (const key of Object.keys(next) as (keyof Filters)[]) {
     const value = route.query[key]
     if (typeof value === 'string') next[key] = value
   }
+  if (route.name !== 'home') return
+  if (next.entry === 'following' && !session.memberId) {
+    void router.replace({ path: '/', query: { ...route.query, entry: 'latest' } })
+    return
+  }
   Object.assign(form, next)
   Object.assign(applied, next)
-  advanced.value = !!(form.quality || form.source || form.authorId)
   void load()
 }, {immediate:true})
 onBeforeRouteLeave(to => {
@@ -116,70 +160,104 @@ void catalogLoad()
 
 <template>
   <main class="feed">
+    <Teleport :to="searchHost || 'body'" :disabled="!searchHost">
+      <SearchBox v-model="form.q" @search="apply()" />
+    </Teleport>
     <div class="heading">
-      <h1>技术讨论</h1>
-      <form class="search" role="search" @submit.prevent="apply()">
-        <svg viewBox="0 0 24 24" width="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-        <input v-model="form.q" type="search" aria-label="搜索关键词" placeholder="搜索标题、正文或标签" />
-        <button class="primary">搜索</button>
-      </form>
+      <h1>{{ library ? '知识库' : form.entry === 'questions' ? '技术问答' : '社区' }}</h1>
+      <button class="filter-trigger" @click="drawer?.open()" aria-haspopup="dialog">
+        <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" aria-hidden="true">
+          <path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>
+        </svg>筛选
+      </button>
     </div>
+    <FeedFilters ref="drawer" :filters="form" :catalog="catalog" @apply="apply" />
+    <p v-if="catalogError" class="error" role="alert">{{ catalogError }} <button @click="catalogLoad">重试目录</button></p>
     <div class="feed-grid">
-      <div class="panel stream">
-        <nav class="tabs" aria-label="阅读入口">
-          <button v-for="(name, key) in entries" :key="key" :aria-pressed="form.entry===key" @click="switchEntry(key)">{{ name }}</button>
-        </nav>
+      <section class="panel stream" aria-label="帖子列表">
+        <div class="toolbar">
+          <strong v-if="library">收录的帖子</strong>
+          <nav v-else class="tabs" aria-label="阅读入口">
+            <button v-for="[key, label] in entries" :key="key" :aria-pressed="activeTab===key"
+              @click="switchEntry(key)">{{ label }}</button>
+          </nav>
+          <span v-if="form.entry === 'featured'" class="muted">按榜单排序</span>
+          <select v-else aria-label="排序" :value="form.sort" @change="apply({sort: ($event.target as HTMLSelectElement).value})">
+            <option value="latest">{{ library ? '最新收录' : '最新发布' }}</option>
+            <option value="updated">最近更新</option>
+          </select>
+        </div>
+        <div v-if="chips.length" class="chips">
+          <button v-for="chip in chips" :key="chip.key" :aria-label="'移除筛选 ' + chip.label" @click="apply({[chip.key]: ''})">
+            {{ chip.label }} <span aria-hidden="true">×</span>
+          </button>
+          <button class="plain" @click="clear">清除全部</button>
+        </div>
         <ul class="results">
           <li v-for="item in items" :key="item.id">
-            <div class="meta">
-              <span class="kind" :class="item.kind">{{ kindName[item.kind] }}</span>
-              <span>{{ boardNames[item.boardId] }}</span>
-              <span>{{ item.authorName || item.source || '社区收录' }}</span>
-              <time :datetime="item.publishedAt">{{ dateText(item.publishedAt) }}</time>
+            <RouterLink v-if="item.authorId" :to="'/members/' + item.authorId" tabindex="-1" aria-hidden="true">
+              <Avatar :seed="item.authorId" />
+            </RouterLink>
+            <Avatar v-else :seed="item.source || item.id" />
+            <div class="summary">
+              <h2>
+                <PostStatus :item="item" />
+                <RouterLink :id="'post-'+item.id" :to="{ name:'post', params:{postId:item.id}, state:{fromPosts:true} }">{{ item.title }}</RouterLink>
+              </h2>
+              <div class="meta">
+                <span class="kind" :class="item.kind">{{ kindName[item.kind] }}</span>
+                <button v-if="boardNames[item.boardId]" class="plain board" @click="toggle('boardId', item.boardId)">
+                  <i :style="{background: boardColor(item.boardId)}"></i>{{ boardNames[item.boardId] }}
+                </button>
+                <RouterLink v-if="item.authorId" :to="'/members/' + item.authorId">{{ item.authorName || '成员 ' + item.authorId }}</RouterLink>
+                <span v-else>{{ item.authorName || '社区收录' }}</span>
+                <button v-if="item.source" class="plain origin" @click="toggle('source', item.source)">{{ item.source }}</button>
+                <time :datetime="item.publishedAt" :title="dateText(item.publishedAt)">{{ shortDate(item.publishedAt) }}</time>
+              </div>
+              <p v-if="item.excerpt" class="excerpt">{{ excerpt(item.excerpt) }}</p>
+              <div class="tags" v-if="item.tags.length">
+                <button v-for="tag in item.tags" :key="tag" :aria-pressed="form.tag === tag" @click="toggle('tag', tag)"># {{ tag }}</button>
+              </div>
             </div>
-            <h2>
-              <RouterLink :id="'post-'+item.id" :to="{ name:'post', params:{postId:item.id}, state:{fromPosts:true} }">{{ item.title }}</RouterLink>
-            </h2>
-            <p v-if="item.excerpt" class="excerpt">{{ item.excerpt.split(/\n\s*\n/)[0] }}</p>
-            <div class="tags" v-if="item.tags.length">
-              <button v-for="tag in item.tags" :key="tag" @click="form.tag=tag; apply()">{{ tag }}</button>
-            </div>
+            <span v-if="item.positiveVotes != null" class="votes"><strong>{{ item.positiveVotes }}</strong>有价值</span>
           </li>
         </ul>
         <div class="message" aria-live="polite">
           <p v-if="busy" role="status">正在加载…</p>
           <p v-else-if="error" role="alert">{{ error }} <button @click="load(!!cursor && !hasChanges)">重试</button></p>
           <button v-else-if="hasChanges" @click="apply()">应用新条件</button>
-          <p v-else-if="!items.length">没有找到匹配的帖子 <button class="plain" @click="clear">清除筛选</button></p>
-          <button v-else-if="cursor" @click="load(true)">下一页</button>
+          <div v-else-if="!items.length" class="empty">
+            <h2>{{ emptyTitle }}</h2>
+            <button v-if="chips.length" @click="clear">清除筛选</button>
+            <RouterLink v-else-if="library || form.entry !== 'latest'" to="/">浏览最新帖子 →</RouterLink>
+          </div>
+          <template v-else-if="cursor">
+            <span>已显示 {{ items.length }} 篇</span><button @click="load(true)">加载更多</button>
+          </template>
           <p v-else>已显示全部 {{ items.length }} 篇帖子</p>
         </div>
-      </div>
-      <aside class="panel filters">
-        <div class="filter-title"><h2>筛选条件</h2><button class="plain" @click="clear">重置</button></div>
-        <p v-if="catalogError" class="error" role="alert">{{ catalogError }} <button @click="catalogLoad">重试目录</button></p>
-        <form @submit.prevent="apply()">
-          <label>板块<select v-model="form.boardId" aria-label="板块"><option value="">全部板块</option>
-            <option v-for="board in catalog.boards" :key="board.id" :value="board.id">{{ board.name }}</option>
-          </select></label>
-          <label>类型<select v-model="form.kind" aria-label="类型" :disabled="form.entry === 'questions'"><option value="">{{ form.entry==='questions' ? '仅问答' : '全部类型' }}</option>
-            <option v-for="(label, value) in kindName" :key="value" :value="value">{{ label }}</option>
-          </select></label>
-          <label>标签<select v-model="form.tag" aria-label="标签"><option value="">全部标签</option>
-            <option v-for="t in catalog.tags" :key="t.id" :value="t.name">{{ t.name }}</option>
-          </select></label>
-          <label>排序<select v-model="form.sort" aria-label="排序"><option value="latest">最新发布</option><option value="updated">最近更新</option></select></label>
-          <button type="button" class="plain expand" :aria-expanded="advanced" @click="advanced=!advanced">{{ advanced ? '收起更多条件 −' : '更多条件 ＋' }}</button>
-          <template v-if="advanced">
-            <label>质量状态<select v-model="form.quality">
-              <option value="">全部状态</option><option value="normal">普通</option><option value="candidate">候选</option><option value="featured">精选</option><option value="downranked">降权</option>
-            </select></label>
-            <label>来源<input v-model.trim="form.source" list="sources" placeholder="来源名称" /></label>
-            <datalist id="sources"><option v-for="s in catalog.sources" :key="s.id" :value="s.name" /></datalist>
-            <label>作者编号<input v-model.trim="form.authorId" inputmode="numeric" pattern="[1-9][0-9]*" /></label>
-          </template>
-          <button class="primary">应用筛选</button>
-        </form>
+      </section>
+      <aside class="sidebar" aria-label="快捷筛选">
+        <section v-if="catalog.boards.length" class="panel side-card">
+          <h2>板块 <button v-if="form.boardId" class="plain" @click="apply({boardId:''})">全部板块</button></h2>
+          <button v-for="board in catalog.boards" :key="board.id" class="plain board" :aria-pressed="form.boardId===board.id"
+            @click="toggle('boardId', board.id)">
+            <i :style="{background: boardColor(board.id)}"></i>{{ board.name }}
+          </button>
+        </section>
+        <section v-if="shownTags.length" class="panel side-card">
+          <h2>标签 <button class="plain" @click="drawer?.open()">全部标签</button></h2>
+          <div class="tags">
+            <button v-for="tag in shownTags" :key="tag" :aria-pressed="form.tag===tag" @click="toggle('tag', tag)"># {{ tag }}</button>
+          </div>
+        </section>
+        <section v-if="catalog.sources.length && form.entry !== 'questions' && (!form.kind || form.kind==='external')" class="panel side-card">
+          <h2>内容源</h2>
+          <div class="tags">
+            <button v-for="source in catalog.sources" :key="source.id" :aria-pressed="form.source===source.name"
+              @click="toggle('source', source.name)">{{ source.name }}</button>
+          </div>
+        </section>
       </aside>
     </div>
   </main>

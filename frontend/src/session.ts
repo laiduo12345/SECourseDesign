@@ -4,6 +4,7 @@ import { apiRequest, explain, onSessionInvalid, setCsrfToken, type Schema } from
 
 export const useSession = defineStore('session', () => {
   const memberId = ref<string>()
+  const unread = ref(0)
   const roles = ref<string[]>([])
   const grantedBoards = ref<string[]>([])
   const staff = computed(() => roles.value.includes('admin') || roles.value.includes('moderator'))
@@ -21,6 +22,7 @@ export const useSession = defineStore('session', () => {
   function accept(value?: Schema['Session']) {
     clearTimeout(timer)
     setCsrfToken(value?.csrfToken || null)
+    if (memberId.value !== value?.memberId) unread.value = 0
     memberId.value = value?.memberId
     roles.value = value?.roles ?? []
     grantedBoards.value = value?.grantedBoards ?? []
@@ -81,5 +83,5 @@ export const useSession = defineStore('session', () => {
     await restore()
   }
 
-  return { staff, roles, grantedBoards, canModerate, memberId, ready, notice, failure, restore, authenticate, logout }
+  return { staff, roles, grantedBoards, canModerate, memberId, unread, ready, notice, failure, restore, authenticate, logout }
 })

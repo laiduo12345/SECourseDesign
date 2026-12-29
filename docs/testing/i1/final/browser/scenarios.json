@@ -1,0 +1,97 @@
+{
+  "commit": "e1ade739028741b57d0a5f12024ae193ce54817f",
+  "started": "2026-12-29T17:52:53.990357+08:00",
+  "passed": true,
+  "seed": {
+    "roles": 3,
+    "accounts": 20,
+    "members": 20,
+    "distinct_hashes": 20,
+    "ordinary_members": 20,
+    "staff": {
+      "admin": "admin",
+      "moderator": "moderator"
+    },
+    "throttled": 1,
+    "scoped_grant": 1,
+    "grants": 1,
+    "boards": 6,
+    "per_board": {
+      "数据库": 12,
+      "人工智能": 10,
+      "前端开发": 10,
+      "后端工程": 12,
+      "工程实践": 8,
+      "DevOps 与部署": 8
+    },
+    "tags": 33,
+    "public": 60,
+    "articles": 20,
+    "discussions": 12,
+    "questions": 16,
+    "external": 12,
+    "drafts": 5,
+    "incomplete": 1,
+    "performance_tag": 29,
+    "comments": 106,
+    "replies": 48,
+    "answers": 29,
+    "unanswered": 2,
+    "adopted": 7,
+    "replaced": 1,
+    "originals": 12,
+    "aliases": 1,
+    "linked": 4,
+    "linked_targets": 1,
+    "returned": 1,
+    "reader_publications": 1,
+    "pending": 4,
+    "matched": 4,
+    "submitted_drafts": 1,
+    "reports": 4,
+    "open_reports": 2,
+    "restorable": 1,
+    "notices": 25,
+    "reader_states": 3
+  },
+  "chromium": "153.0.8010.12",
+  "pagination": {
+    "360": {
+      "distinct_first_two_pages": 20,
+      "restored_focus": "post-37",
+      "search_total": 29
+    },
+    "1280": {
+      "distinct_first_two_pages": 20,
+      "restored_focus": "post-37",
+      "search_total": 29
+    }
+  },
+  "adoption": {
+    "question": "46",
+    "choices": [
+      1,
+      3,
+      2
+    ],
+    "other_member": 403,
+    "replay": 3,
+    "current": 2
+  },
+  "intake": {
+    "linked_post": "62",
+    "reviews": {
+      "CSS": "linked",
+      "PyTorch": "published",
+      "asyncio": "returned"
+    },
+    "draft_editable": true,
+    "public": [
+      60,
+      60,
+      61
+    ]
+  },
+  "cleanup": true,
+  "finished": "2026-12-29T17:53:27.198635+08:00"
+}

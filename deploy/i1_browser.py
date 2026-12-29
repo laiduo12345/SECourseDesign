@@ -12,7 +12,7 @@ API = "/api/v1"
 
 
 def field(page, name):
-    return page.locator(f'[id$="-{name}"]')
+    return page.locator(f':is(input, textarea, select)[id$="-{name}"]')
 
 
 def button(page, label):

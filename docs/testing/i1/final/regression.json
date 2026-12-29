@@ -1,0 +1,74 @@
+{
+  "application": "e1ade739028741b57d0a5f12024ae193ce54817f",
+  "backend": {
+    "python": "3.13.13",
+    "passed": 219,
+    "failed": 0,
+    "skipped": 0,
+    "passed_by_test_directory": {
+      "community": 60,
+      "db": 12,
+      "dedup": 16,
+      "drafts": 22,
+      "identity": 38,
+      "intake": 60,
+      "perf": 5,
+      "reading": 6
+    }
+  },
+  "coverage": {
+    "tool": "coverage.py 7.18.1",
+    "source": "backend/app",
+    "totals": {
+      "covered_lines": 2222,
+      "num_statements": 2293,
+      "covered_branches": 564,
+      "num_branches": 634
+    },
+    "by_directory": {
+      "community": {
+        "covered_lines": 371,
+        "num_statements": 377,
+        "covered_branches": 100,
+        "num_branches": 106
+      },
+      "drafts": {
+        "covered_lines": 201,
+        "num_statements": 204,
+        "covered_branches": 51,
+        "num_branches": 54
+      },
+      "identity": {
+        "covered_lines": 329,
+        "num_statements": 337,
+        "covered_branches": 67,
+        "num_branches": 76
+      },
+      "intake": {
+        "covered_lines": 588,
+        "num_statements": 622,
+        "covered_branches": 168,
+        "num_branches": 202
+      },
+      "reading": {
+        "covered_lines": 182,
+        "num_statements": 186,
+        "covered_branches": 41,
+        "num_branches": 46
+      },
+      "root": {
+        "covered_lines": 551,
+        "num_statements": 567,
+        "covered_branches": 137,
+        "num_branches": 150
+      }
+    }
+  },
+  "frontend": {
+    "node": "24.18.0",
+    "test_files": 20,
+    "passed": 101,
+    "build": "passed",
+    "schema_diff": false
+  }
+}

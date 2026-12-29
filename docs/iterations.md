@@ -48,6 +48,14 @@
 
 ### I1 基础社区与投稿
 
+本轮 [7 条故事与 21 项任务](https://github.com/laiduo12345/SECourseDesign/milestone/1)均已关闭。以 [`e1ade73`](https://github.com/laiduo12345/SECourseDesign/commit/e1ade739028741b57d0a5f12024ae193ce54817f) 复验投稿、检索、外链和问答。详见[最终验收和原始记录](testing/i1/final/README.md)及[版本变更](../CHANGELOG.md)。发布 PR 的人工批准、合并和版本标签另行记录。
+
+| 计划与实际差异 | 调整与验证 | 下一轮行动 |
+| --- | --- | --- |
+| 首演时的最小样本不便展示翻页及多角色操作 | [#114](https://github.com/laiduo12345/SECourseDesign/issues/114) 提供 20 账号、60 篇公开帖的独立演示库。继续用空库核对私稿隔离，用演示库核对采纳和裁定。 | I2 对采集中断、补缺和通知分别保留可重复初始化的样本。 |
+| [#116](https://github.com/laiduo12345/SECourseDesign/issues/116) 改用页码翻页，旧 QT-01 未覆盖新增的可见总数查询 | 对两组请求显式传页码和条数，校验第一页内容及可见总数。浏览器同时复验返回焦点和筛选重置。 | 变更查询参数或索引时，逐项对照浏览器请求和压测脚本。 |
+| 举报、治理和通知随 [#103](https://github.com/laiduo12345/SECourseDesign/pull/103) 提前集成 | 单列[已有实测](testing/story-acceptance.md#治理与通知)。I1 放行仍按本轮七条故事核对。 | I2 补验来源采集、故障隔离、精选与通知全链路。 |
+
 - **发布冲突。** 多窗口编辑时，旧窗口可能发布未经确认的新稿。[#106](https://github.com/laiduo12345/SECourseDesign/pull/106) 让发布请求携带草稿版本，冲突返回 409。核对[私稿与发布测试](testing/story-acceptance.md#us-02)时同时检查版本冲突与同键重试。
 - **回执恢复。** 响应丢失或页面重载后，推荐人需要找回处理结果。[#109](https://github.com/laiduo12345/SECourseDesign/pull/109) 增加本人及按稿件查询的入口，[#111](https://github.com/laiduo12345/SECourseDesign/pull/111) 覆盖审核裁定与重复提交。后续跨入口测试应同时核对[发帖数、回执与私稿隔离](testing/story-acceptance.md#us-03)。
 - **恢复验证。** [双账号演示](testing/i1/72/README.md)使用同一数据卷重建应用。数据卷丢失时的备份恢复由 [DEP-T4](detail/deployment.md#部署验收与证据) 单独验证。

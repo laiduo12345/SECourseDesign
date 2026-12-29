@@ -1,6 +1,6 @@
 # 测试计划
 
-[用例库](cases.md) · [测试报告与故事追溯](story-acceptance.md) · [需求基线](../srs.md) · [设计矩阵](../design/traceability.md)
+[用例库](cases.md) · [测试报告与故事追溯](story-acceptance.md) · [I1 最终验收](i1/final/README.md) · [需求基线](../srs.md) · [设计矩阵](../design/traceability.md)
 
 用例库定义操作与预期，测试报告记录受测版本、实际结果和限制。验收步骤由客户视角的成员编写或复核，标准变更须保留理由和确认依据。
 
@@ -34,7 +34,7 @@
 
 ## 持续集成
 
-[设计和数据库工作流](../../.github/workflows/verify.yml)检查模型、契约、用例映射及 PostgreSQL 约束。[应用工作流](../../.github/workflows/i1.yml)检查部署配置，运行前后端测试并构建应用和镜像。按提交查看 [Actions 运行记录](https://github.com/laiduo12345/SECourseDesign/actions)。
+[设计和数据库工作流](../../.github/workflows/verify.yml)检查模型、契约、用例映射及 PostgreSQL 约束。[应用工作流](../../.github/workflows/i1.yml)检查部署配置，运行前后端测试并构建应用和镜像。两项工作流均在推送和目标为 `dev`、`main` 的 PR 上运行。每次发布前核对 PR 上的 `application`、`design`、`postgres` 三个作业，按提交查看 [Actions 运行记录](https://github.com/laiduo12345/SECourseDesign/actions)。
 
 在仓库根目录使用 Python 3.13 虚拟环境和 Docker 复查设计与数据库。接口手册不一致时，核对契约后用 `python api/generate_reference.py` 重新生成。
 

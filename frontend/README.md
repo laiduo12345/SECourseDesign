@@ -31,7 +31,7 @@ npm run dev
 
 详情路由名为 `post`，参数为字符串 `postId`。讨论组件挂载在正文下方，问答帖包含独立答案与采纳区。编辑器预览和阅读页均可使用 `src/components/MarkdownBody.vue` 的 `source` 参数。原始 HTML 和图片不会执行或加载，链接限制为 HTTP(S)。
 
-讨论区使用 `Discussion.vue`，按账号与帖子编号重新挂载。传入 `postId`、`question`、`canWrite`、`isAuthor` 和 `request`。采纳变化会使原游标返回 `422 STALE_CURSOR`。清空分页后重读一次，仍发生变化则提示重试。采纳标记以重新查询的答案列表为准。
+讨论区使用 `Discussion.vue`，按账号与帖子编号重新挂载。传入 `postId`、`question`、`canWrite`、`isAuthor` 和 `request`。答案和主评论独立按页读取。楼内默认展示两条回复，展开后按页读取该楼。答案页带有最新采纳位置，点击定位时重新确认采纳标记。原游标接口仍以 `422 STALE_CURSOR` 提示采纳变化。
 
 ## 作者修订与删除
 

@@ -577,7 +577,7 @@ export interface paths {
         };
         /**
          * 查看评论与回复
-         * @description UC-06。先核对原帖和回复可见性。
+         * @description UC-06。未指定 page 时按编号平铺。页码模式按可见主评论分页，每组附前两条可见回复。父评论隐藏时可见子评论独立成组。指定 threadId 时返回主评论和当前页的楼内回复，保留直接父编号。
          */
         get: operations["comments"];
         put?: never;
@@ -601,7 +601,7 @@ export interface paths {
         };
         /**
          * 查看问答答案
-         * @description UC-06。先核对原帖和回复可见性。
+         * @description UC-06。按答案编号排序。页码模式返回当前已采纳答案所在页，游标模式保留采纳变更校验。
          */
         get: operations["answers"];
         put?: never;
@@ -2225,6 +2225,8 @@ export interface components {
          *     }
          */
         Comment: {
+            /** @description 页码模式下主评论的可见楼内回复数，含多级回复 */
+            replyCount?: number;
             /** @description 评论或回复编号 */
             commentId: string;
             /** @description 作者编号 */
@@ -2285,6 +2287,8 @@ export interface components {
          *     }
          */
         CommentsPage: {
+            /** @description 页码模式下主评论总数，指定 threadId 时是该楼回复总数 */
+            total?: number;
             /** @description 条目列表 */
             items: components["schemas"]["Comment"][];
             /** @description 下一页游标，沿用原筛选条件 */
@@ -2304,6 +2308,10 @@ export interface components {
          *     }
          */
         AnswersPage: {
+            /** @description 页码模式下的答案总数 */
+            total?: number;
+            /** @description 页码模式下已采纳答案所在页，无采纳时省略 */
+            adoptedPage?: number;
             /** @description 条目列表 */
             items: components["schemas"]["Answer"][];
             /** @description 下一页游标，沿用原筛选条件 */
@@ -4988,6 +4996,16 @@ export interface operations {
     comments: {
         parameters: {
             query?: {
+                /**
+                 * @description 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据。
+                 * @example 1
+                 */
+                page?: number;
+                /**
+                 * @description 当前帖的主评论编号，需与 page 同用
+                 * @example 101
+                 */
+                threadId?: string;
                 /** @description 上一页返回的游标 */
                 cursor?: string;
                 /**
@@ -5072,6 +5090,11 @@ export interface operations {
     answers: {
         parameters: {
             query?: {
+                /**
+                 * @description 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据。
+                 * @example 1
+                 */
+                page?: number;
                 /** @description 上一页返回的游标 */
                 cursor?: string;
                 /**

@@ -1504,8 +1504,23 @@ paths:
     get:
       operationId: comments
       summary: 查看评论与回复
-      description: UC-06。先核对原帖和回复可见性。
+      description: UC-06。未指定 page 时按编号平铺。页码模式按可见主评论分页，每组附前两条可见回复。父评论隐藏时可见子评论独立成组。指定 threadId 时返回主评论和当前页的楼内回复，保留直接父编号。
       parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        description: 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据。
+        example: 1
+      - name: threadId
+        in: query
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]*$
+        description: 当前帖的主评论编号，需与 page 同用
+        example: '101'
       - name: postId
         in: path
         required: true
@@ -1593,8 +1608,16 @@ paths:
     get:
       operationId: answers
       summary: 查看问答答案
-      description: UC-06。先核对原帖和回复可见性。
+      description: UC-06。按答案编号排序。页码模式返回当前已采纳答案所在页，游标模式保留采纳变更校验。
       parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        description: 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据。
+        example: 1
       - name: postId
         in: path
         required: true
@@ -4593,6 +4616,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        replyCount:
+          type: integer
+          minimum: 0
+          description: 页码模式下主评论的可见楼内回复数，含多级回复
         commentId:
           type: string
           pattern: ^[1-9][0-9]*$
@@ -4674,6 +4701,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        total:
+          type: integer
+          minimum: 0
+          description: 页码模式下主评论总数，指定 threadId 时是该楼回复总数
         items:
           type: array
           items:
@@ -4695,6 +4726,14 @@ components:
       type: object
       additionalProperties: false
       properties:
+        total:
+          type: integer
+          minimum: 0
+          description: 页码模式下的答案总数
+        adoptedPage:
+          type: integer
+          minimum: 1
+          description: 页码模式下已采纳答案所在页，无采纳时省略
         items:
           type: array
           items:

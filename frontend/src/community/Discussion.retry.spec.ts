@@ -18,8 +18,8 @@ it('treats A after B as a fresh choice even if the first A response was lost', a
   let current = 0
   const receipts = new Map<string, number>()
   const wrapper = view(async (path, options) => {
-    if (path.endsWith('/comments')) return { items: [] }
-    if (path.endsWith('/answers')) return { items: [1,2].map(n => answer(n, n === current)) }
+    if (path.split('?')[0].endsWith('/comments')) return { items: [] }
+    if (path.split('?')[0].endsWith('/answers')) return { items: [1,2].map(n => answer(n, n === current)) }
     const key = new Headers(options!.headers).get('Idempotency-Key')!
     if (!receipts.has(key)) {
       current = JSON.parse(String(options!.body)).answerNo
@@ -42,8 +42,8 @@ it('treats A after B as a fresh choice even if the first A response was lost', a
 it('keeps the key on a retry when the first request did not commit', async () => {
   const keys: string[] = []
   const wrapper = view(async (path, options) => {
-    if (path.endsWith('/comments')) return { items: [] }
-    if (path.endsWith('/answers')) return { items: [answer(1, keys.length === 2)] }
+    if (path.split('?')[0].endsWith('/comments')) return { items: [] }
+    if (path.split('?')[0].endsWith('/answers')) return { items: [answer(1, keys.length === 2)] }
     keys.push(new Headers(options!.headers).get('Idempotency-Key')!)
     if (keys.length === 1) throw new Error('offline')
     return { answerNo: 1 }
@@ -58,19 +58,42 @@ it('keeps the key on a retry when the first request did not commit', async () =>
   expect(wrapper.findAll('mark')).toHaveLength(1)
 })
 
-it('discards partial answers and restarts on a stale adoption cursor', async () => {
-  let starts = 0
+it('reads one page per section, locates adoption on demand and retries only comments', async () => {
+  const calls: string[] = []
   const wrapper = view(async path => {
-    if (path.endsWith('/comments')) return { items: [] }
-    if (path.endsWith('/answers')) {
-      starts++
-      return { items: [answer(1, starts === 1)], nextCursor: '1:' + starts }
+    calls.push(path)
+    if (path.includes('/comments?')) {
+      if (calls.length < 3) throw new Error('offline')
+      return { items: [], total: 0 }
     }
-    if (starts === 1) throw new Error('STALE_CURSOR')
-    return { items: [answer(2, true)] }
+    return { items: path.includes('page=2') ? [answer(6,true)] : [answer(1,false)], total:6, adoptedPage:2 }
   })
   await flushPromises()
-  expect(starts).toBe(2)
-  expect(wrapper.findAll('mark')).toHaveLength(1)
-  expect(wrapper.findAll('article')[1].get('mark').text()).toBe('已采纳')
+  expect(calls).toHaveLength(2)
+  expect(wrapper.get('#answer-1').text()).toContain('答案 1')
+  await wrapper.get('#answers textarea').setValue('保留输入')
+  await wrapper.get('#comments [role=alert] button').trigger('click')
+  await flushPromises()
+  expect(calls.filter(c => c.includes('/answers?'))).toHaveLength(1)
+  expect(wrapper.get<HTMLTextAreaElement>('#answers textarea').element.value).toBe('保留输入')
+  await wrapper.get('.locate').trigger('click')
+  await flushPromises()
+  expect(calls.at(-1)).toContain('answers?page=2&limit=5')
+  expect(wrapper.find('#answer-1').exists()).toBe(false)
+  expect(wrapper.get('#answer-6 mark').text()).toBe('已采纳')
+})
+
+it('ignores an old post response after switching to a new question', async () => {
+  let finish!: (result: unknown) => void
+  const wrapper = view(async path => {
+    if (path.includes('/comments?')) return {items:[]}
+    if (path.includes('/1/answers')) return new Promise(resolve => { finish = resolve })
+    return {items:[answer(2, false)]}
+  })
+  await wrapper.setProps({postId:'2'})
+  await flushPromises()
+  finish({items:[answer(1,true)]})
+  await flushPromises()
+  expect(wrapper.find('#answer-1').exists()).toBe(false)
+  expect(wrapper.find('#answer-2').exists()).toBe(true)
 })

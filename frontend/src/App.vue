@@ -10,6 +10,9 @@ const session = useSession()
 const router = useRouter()
 const route = useRoute()
 const leaving = ref(false)
+// History navigation can still fire behind a modal and discard the keyed view.
+const removeRecoveryGuard = router.beforeEach(() => !session.suspended)
+onUnmounted(removeRecoveryGuard)
 const recovery = ref<HTMLDialogElement>()
 watch(() => session.suspended, paused => {
   // Cover any existing modal too, without dismissing its unsaved editor.

@@ -56,17 +56,29 @@ async function load(afterEdit = false) {
   }
 }
 let resume: { id: string; top: number } | undefined
-function revisit() {
-  if (document.hidden) return
+function rememberPosition() {
+  if (post.value) resume = { id: post.value.summary.id, top: window.scrollY }
+}
+function refreshDetail() {
   // Keep the author's input and original version together across tab switches.
   if (action.value) deferredRefresh = true
-  else {
-    if (post.value) resume = { id: post.value.summary.id, top: window.scrollY }
-    void load()
+  else void load()
+}
+async function revisit() {
+  if (document.hidden || session.suspended) return
+  rememberPosition()
+  if (session.ready && session.memberId) {
+    // Join the shell's session check. Reloading underneath the recovery dialog
+    // would consume the saved scroll position while the document is hidden.
+    const current = generation, member = session.memberId
+    await session.restore()
+    if (generation !== current || !session.ready || session.memberId !== member) return
   }
+  refreshDetail()
 }
 watch(() => session.suspended, (paused, previous) => {
-  if (previous && !paused && session.ready && session.memberId) revisit()
+  if (paused && !resume) rememberPosition()
+  if (previous && !paused && session.ready && session.memberId) refreshDetail()
 })
 function cancel(refresh: boolean) {
   action.value = undefined
@@ -81,6 +93,7 @@ function deleted() {
 }
 watch(() => route.params.postId, () => {
   clearInputs()
+  resume = undefined
   void load()
 }, { immediate: true })
 onMounted(() => document.addEventListener('visibilitychange', revisit))

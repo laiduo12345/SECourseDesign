@@ -24,6 +24,10 @@ for path, methods in spec["paths"].items():
         headers = {p.get("$ref") for p in operation.get("parameters", [])}
         if "#/components/parameters/CSRF" not in headers:
             raise ValueError("Missing CSRF token for " + key)
+        if key in {"replaceDraft", "removeDraft", "publish"} and "#/components/parameters/DraftVersion" not in headers:
+            raise ValueError("Missing draft version for " + key)
+        if key in {"editPost", "deletePost"} and "#/components/parameters/PostVersion" not in headers:
+            raise ValueError("Missing post version for " + key)
         if key not in {"register", "login", "logout"}:
             if "#/components/parameters/Key" not in headers:
                 raise ValueError("Missing idempotency key for " + key)

@@ -15,7 +15,7 @@ I2 评价、提名与精选，I3 动态资格与集中评价 · UC-11～13、19 
 | `Eligibility.snapshot(actor, t)` | 在操作时读取注册时间、处置和贡献，保存 personal、regular 或 trusted | 禁言、封禁直接拒绝。新号或限流中只留个人选择。满 7×24 小时且本人至少一篇公开贡献获三名合资格成员有效正评才可提名 |
 | `VoteStore.current(post, actor)` | `vote_submissions` 中未结束的当前行 | `uq_live_vote` 防止同一人同帖两个当前选择。改向、撤回先关闭旧行并记 `ended_at` |
 | `VoteWindow.members(post, sign, t)` | 同一帖子同一方向的成员集合 | 只收未结束、合资格、状态为 effective 或 pending 且受理时间在 `(t−60 秒, t]` 的选择 |
-| `CurationService.reviewVote(id, verdict)` | 锁定对应帖子，按具体提交号写 `vote_reviews` | 审核员须有权限。只有当前待复核票可改变计数，每次提交只允许一份决定 |
+| `CurationService.reviewVote(id, verdict)` | 锁定对应帖子，按具体提交号写 `vote_reviews` | 仅管理员可复核待审票。只有当前待复核票可改变计数，每次提交只允许一份决定 |
 | `FeaturePolicy.reconcile(post, totals)` | 从未结束且 effective 的记录分方向重算总数 | 历史有效票不因离开窗口而失效。屏蔽偏好和个人收藏均不计票 |
 
 ## 同一帖子的写入顺序
@@ -33,7 +33,7 @@ change_vote(post, actor, action, key)
   if action is not withdraw
       tier = snapshot(actor, t)
       if tier is personal, status = personal
-      else if concentration check enabled and size(members(post, action, t) ∪ {actor}) >= 3
+      else if concentration check enabled (I3, AC-11/12) and size(members(post, action, t) ∪ {actor}) >= 3
           status = pending
       else status = effective
       append a new submission with tier, t, direction and status
@@ -45,7 +45,7 @@ change_vote(post, actor, action, key)
 
 ### 为什么第 59 秒和第 60 秒不同
 
-以下两组分别从空帖开始，甲乙丙均合资格。甲在第 0 秒、乙在第 20 秒正评。
+I2 以 AC-03 验证基础评价与候选，I3 启用集中评价检查。以下两组分别从空帖开始，甲乙丙均合资格。甲在第 0 秒、乙在第 20 秒正评。
 
 | 丙受理时刻 | 窗口内成员（含丙） | 丙的状态 | 有效正评 | 待审 | 候选 |
 | --- | --- | --- | ---: | ---: | ---: |

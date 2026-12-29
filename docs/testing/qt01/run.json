@@ -1,0 +1,21 @@
+{
+  "sample": "qt01-v1",
+  "commit": "3538dc0550010d3a510ef589991c0a36a4362524",
+  "resources": "Core Ultra 5 225H / 14 logical, 31.5 GiB Windows; Docker Desktop 14 CPU 15.4 GiB, nginx TLS, PostgreSQL 18.4 3 CPU 2 GiB tmpfs; host Python 3.13.7 uvicorn 1 worker, SQLAlchemy forum_app, local client",
+  "base": "https://127.0.0.1:25443/api/v1",
+  "cases": {
+    "latest": {
+      "entry": "latest"
+    },
+    "search": {
+      "entry": "board",
+      "boardId": "4",
+      "kind": "question",
+      "tag": "PostgreSQL",
+      "q": "索引"
+    }
+  },
+  "concurrency": 20,
+  "warmup": 60,
+  "measure": 300
+}

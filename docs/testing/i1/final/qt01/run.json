@@ -1,0 +1,25 @@
+{
+  "sample": "qt01-v1",
+  "commit": "e1ade739028741b57d0a5f12024ae193ce54817f",
+  "resources": "Windows / Docker Desktop Linux, 14 logical CPUs, 15.37 GiB VM. Loopback HTTPS Nginx -> Uvicorn single worker (2 CPU, 1 GiB) -> PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) (3 CPU, 2 GiB, named volume). Python 3.13.7 client.",
+  "base": "https://127.0.0.1:64864/api/v1",
+  "cases": {
+    "latest": {
+      "entry": "latest",
+      "page": "1",
+      "limit": "20"
+    },
+    "search": {
+      "entry": "board",
+      "boardId": "4",
+      "kind": "question",
+      "tag": "PostgreSQL",
+      "q": "索引",
+      "page": "1",
+      "limit": "20"
+    }
+  },
+  "concurrency": 20,
+  "warmup": 60,
+  "measure": 300
+}

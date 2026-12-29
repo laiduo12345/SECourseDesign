@@ -8,12 +8,12 @@
 
 <!-- categories -->
 
-共有 **7 类、76 个 HTTP 操作**，分布在 59 条路径上。选择分类查看详细手册，或从下方操作索引直接跳到一个接口。
+共有 **7 类、77 个 HTTP 操作**，分布在 60 条路径上。选择分类查看详细手册，或从下方操作索引直接跳到一个接口。
 
 | 分类手册 | 操作数 | 常用操作 |
 | --- | --- | --- |
 | [身份与个人空间](reference/01-identity.md) | 14 | 会话与防伪令牌、登录、退出等 |
-| [内容与讨论](reference/02-community.md) | 18 | 组合检索、查看原帖、编辑已发布内容等 |
+| [内容与讨论](reference/02-community.md) | 19 | 组合检索、查看原帖、编辑已发布内容等 |
 | [采集与审核](reference/03-intake.md) | 14 | 裁定待发布候选、恢复原采集批次、建议内容源等 |
 | [评价与精选](reference/04-curation.md) | 7 | 评价、改向或撤回、精选与降权复核、不感兴趣等 |
 | [社区治理](reference/05-governance.md) | 10 | 复核具体票、举报帖子或回复、核实队列等 |
@@ -41,6 +41,10 @@
 除注册、登录、退出外，写请求需要 `Idempotency-Key`。服务端按主体、操作名、目标和请求键绑定请求摘要与结果引用。同一请求重放返回原动作结果或同一回执引用，不重复执行。同一操作复用原键提交不同内容时返回 409。
 
 重放时仍需检查权限。采纳答案还校验题内键与答案的绑定。批量审核逐项提交，单项拒绝不回滚其他项。恢复操作须引用同一对象当前生效的原决定，已删除对象不允许恢复。
+
+草稿的[整稿替换](reference/02-community.md#op-replacedraft)、[删除](reference/02-community.md#op-removedraft)和[站内发布](reference/02-community.md#op-publish)还需通过 `X-Draft-Version` 传回读取时的整数版本。超时重试沿用原版本和请求键。收到 `409 DRAFT_VERSION_CONFLICT` 时，保留本地编辑内容并重读草稿，用户确认后用新键提交。
+
+已发布帖子的[修订](reference/02-community.md#op-editpost)和[删除](reference/02-community.md#op-deletepost)通过 `X-Post-Version` 传回[详情](reference/02-community.md#op-readpost)中的 `version`。修订成功后，响应头 `X-Post-Version` 给出本次产生的版本。超时重试沿用原请求键、版本和内容。收到 `409 POST_VERSION_CONFLICT` 时保留输入并重读，重新确认修订或删除后再用新键提交。
 
 例如，帖子先被决定 H1 隐藏，经 R1 恢复，又被 H2 隐藏。此时重放 R1 的请求键只能得到历史回执。用新键引用 H1 返回 409，帖子仍隐藏。仅引用 H2 并通过授权检查后才能再次恢复。采纳和恢复的页面都应重查当前状态，不用历史回执覆盖后续决定。
 
@@ -103,6 +107,7 @@
 | [`addComment`](reference/02-community.md#op-addcomment) | `POST /posts/{postId}/comments` | 提交评论与回复 | UC-06、19、20 |
 | [`answers`](reference/02-community.md#op-answers) | `GET /posts/{postId}/answers` | 查看问答答案 | UC-06 |
 | [`addAnswer`](reference/02-community.md#op-addanswer) | `POST /posts/{postId}/answers` | 提交问答答案 | UC-06、19、20 |
+| [`myReceipts`](reference/02-community.md#op-myreceipts) | `GET /receipts` | 查询本人的推荐回执 | UC-05 |
 | [`receipt`](reference/02-community.md#op-receipt) | `GET /receipts/{receiptId}` | 查看推荐进度 | UC-05、10 |
 
 ### 采集与审核

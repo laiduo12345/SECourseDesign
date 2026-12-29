@@ -1,26 +1,17 @@
 # DevForum 详细设计规约
 
-评审稿 · 概要设计基线 [abf50dc](https://github.com/laiduo12345/SECourseDesign/commit/abf50dc25bd88c80b532d10168e0e0ad93fed580)
-
 [评审单](review.md) · [需求规格](../srs.md) · [概要设计](../design/README.md) · [设计追溯矩阵](../design/traceability.md) · [API 操作索引](../../api/README.md)
 
 本规约说明一篇投稿如何从作者的私有草稿进入社区，如何与站外原文归并，以及何时可以进入精选。详细设计沿用模块化单体和单库事务，将三个关键构件的处理顺序、协作接口与异常结果细化到实现和测试可核对的程度。
 
-## 评审材料
+## 构件与部署
 
-各项独立提交给 `dev`。点击材料查看被审提交中的固定版本，包括图源与 SVG。工作树路径供全部变更集成后查阅。评审时若分支有后续提交，请以对应 PR 的最新差异为准。
-
-| 材料 | 评审入口 | 工作树路径 | 核对内容 |
-| --- | --- | --- | --- |
-| [评审意见与契约修订](https://github.com/laiduo12345/SECourseDesign/blob/e1c81d3c80163048be47e6dfd6b5239bacc45c49/docs/design/review.md) | [#54](https://github.com/laiduo12345/SECourseDesign/pull/54) | `docs/design/review.md` | 检索范围、排序、采纳与恢复重放 |
-| [DD-01　社区投稿](https://github.com/laiduo12345/SECourseDesign/blob/02d286192c1587fc91182e3d528de3282be5e465/docs/detail/community.md) | [#55](https://github.com/laiduo12345/SECourseDesign/pull/55) | `docs/detail/community.md` | 作者、私有草稿、发布回执与滚动额度 |
-| [DD-02　外链汇聚](https://github.com/laiduo12345/SECourseDesign/blob/c3044b7ece315b11cb67cb67f40b2b0e9a477e85/docs/detail/intake.md) | [#56](https://github.com/laiduo12345/SECourseDesign/pull/56) | `docs/detail/intake.md` | 规范地址、跨入口去重、候选和批次补缺 |
-| [DD-03　评价与精选](https://github.com/laiduo12345/SECourseDesign/blob/e7a399e7424da70af2f579489fae9f0e02138586/docs/detail/curation.md) | [#57](https://github.com/laiduo12345/SECourseDesign/pull/57) | `docs/detail/curation.md` | 当前票、60 秒窗口、单票复核和撤榜 |
-| [DEP-01　单机部署](https://github.com/laiduo12345/SECourseDesign/blob/23f7bddcff2526aa40f1befd87974c192c06d1b2/docs/detail/deployment.md) | [#58](https://github.com/laiduo12345/SECourseDesign/pull/58) | `docs/detail/deployment.md` | 端口、网络、卷、启动顺序和恢复演练 |
-| [三轮迭代计划](https://github.com/laiduo12345/SECourseDesign/blob/84eabade0e6f7bdc4b1710ff1480996b3ffa21b5/docs/iterations.md) | [#59](https://github.com/laiduo12345/SECourseDesign/pull/59) | `docs/iterations.md` | 20 条故事的负责人、任务、验收、风险及回顾 |
-| [测试计划](https://github.com/laiduo12345/SECourseDesign/blob/094e7df62bfaa61e76539de5468fa728b2e9face/docs/testing/README.md) | [#60](https://github.com/laiduo12345/SECourseDesign/pull/60) | `docs/testing/README.md` | 分层策略、样本、性能口径和记录方式 |
-| [测试用例与追溯](https://github.com/laiduo12345/SECourseDesign/blob/094e7df62bfaa61e76539de5468fa728b2e9face/docs/testing/cases.md) | [#60](https://github.com/laiduo12345/SECourseDesign/pull/60) | `docs/testing/cases.md` | 40 条用例初稿，含 13 个验收场景和 8 项非功能要求 |
-| [持续集成](https://github.com/laiduo12345/SECourseDesign/blob/983f07fcc5a81f303ddf839d7ef7a22079439da3/docs/continuous-integration.md) | [#53](https://github.com/laiduo12345/SECourseDesign/pull/53) | `docs/continuous-integration.md` | 设计、契约和 PostgreSQL 的自动检查 |
+| 设计 | 核心问题 |
+| --- | --- |
+| [DD-01 社区投稿](community.md) | 作者身份、草稿版本、发布回执与滚动额度 |
+| [DD-02 外链汇聚](intake.md) | 规范地址、跨入口查重、候选审核与批次恢复 |
+| [DD-03 评价与精选](curation.md) | 集中投票、单票复核和撤榜 |
+| [DEP-01 单机部署](deployment.md) | 服务边界、网络、存储与恢复演练 |
 
 ## 一篇文章的三种业务结果
 
@@ -50,19 +41,6 @@
 | 跨模块恢复与访问 | FR-06、07、14、15、17、18，NFR-07 · UC-06、07、14、15、17、18 | SQ-04、07、10 · `adoptions`、`moderation_decisions`、`knowledge_entries` | AT-04、05，FT-03、06、08、11，IT-03，QT-07 |
 | DEP-01 | NFR-01～08 · UC-07、22、23 等 | 浏览器、Nginx、FastAPI、Worker、PostgreSQL 与持久卷 | DEP-T1～T4，QT-01～08 |
 
-## 进入编码前
+[迭代范围](../iterations.md) · [测试计划与 CI](../testing/README.md) · [实测结果](../testing/story-acceptance.md)
 
-先按[评审单](review.md)核对设计和未决事项。通过后优先完成 I1 双账号演示，作者退出前保存草稿，再登录继续编辑，另一成员在发布前不可读、发布后可检索。后续补全推荐复核和问答。采集与治理在 I2 启用，动态资格与知识沉淀在 I3 验收。各轮范围与验收条件以[迭代计划](https://github.com/laiduo12345/SECourseDesign/blob/84eabade0e6f7bdc4b1710ff1480996b3ffa21b5/docs/iterations.md)与小组确认结果为准。
-
-完整材料集成后，在仓库根目录依次执行下列检查。先按[环境说明](https://github.com/laiduo12345/SECourseDesign/blob/983f07fcc5a81f303ddf839d7ef7a22079439da3/docs/continuous-integration.md)安装依赖并准备固定镜像。
-
-```sh
-python docs/design/check_design.py
-python api/verify.py
-python db/verify.py
-python docs/testing/check_cases.py
-```
-
-以上检查涵盖静态一致性和数据库约束。运行时授权、响应时间、恢复与实际业务演示需另交证据。
-
-**AI 使用说明。** 本组使用 OpenAI Codex 整理需求和评审证据，编写构件规约、用例和校验脚本，并生成图源。具体采用范围、修改记录和参与比例由成员复核后据实登记。架构、接口、验收与发布决定保留给项目成员，正式评审由评审人亲自确认。
+**AI 使用说明。** 使用 OpenAI Codex 辅助整理需求与评审证据、编写规约、图源、用例及校验脚本。架构、接口、验收与发布由项目成员决定，评审结论以本人记录为准。

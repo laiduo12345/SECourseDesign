@@ -1,4 +1,4 @@
-# 内容与讨论 · 18 个操作
+# 内容与讨论 · 19 个操作
 
 [接口总览与通用规则](../README.md) · [OpenAPI 契约](../openapi.yaml)
 
@@ -23,6 +23,7 @@
 | [`addComment`](#op-addcomment) | `POST /posts/{postId}/comments` | 提交评论与回复 | UC-06、19、20 |
 | [`answers`](#op-answers) | `GET /posts/{postId}/answers` | 查看问答答案 | UC-06 |
 | [`addAnswer`](#op-addanswer) | `POST /posts/{postId}/answers` | 提交问答答案 | UC-06、19、20 |
+| [`myReceipts`](#op-myreceipts) | `GET /receipts` | 查询本人的推荐回执 | UC-05 |
 | [`receipt`](#op-receipt) | `GET /receipts/{receiptId}` | 查看推荐进度 | UC-05、10 |
 
 <a id="op-posts"></a>
@@ -45,6 +46,7 @@ UC-07、15。只返回可读内容，先筛选再排序分页。关注入口要�
 | `quality` | 查询 | string | 否 | 推荐状态，可选值 `normal`、`candidate`、`featured`、`downranked` |
 | `source` | 查询 | string | 否 | 来源名称，最短长度 1 |
 | `sort` | 查询 | string | 否 | 常规与知识库列表默认 latest，精选首页按榜单位置展示，可选值 `latest`、`updated`、`rank`，默认值 latest |
+| `page` | 查询 | integer | 否 | 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据，最小值 1，最大值 2147483647 |
 | `cursor` | 查询 | string | 否 | 上一页返回的游标，最短长度 1 |
 | `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
 | `authorId` | 查询 | string | 否 | 作者编号，正整数的十进制字符串 |
@@ -54,7 +56,7 @@ UC-07、15。只返回可读内容，先筛选再排序分页。关注入口要�
 ### 请求示例
 
 ```http
-GET /api/v1/posts?entry=latest&q=PostgreSQL&boardId=3&limit=20&authorId=12 HTTP/1.1
+GET /api/v1/posts?entry=latest&q=PostgreSQL&boardId=3&page=1&limit=20&authorId=12 HTTP/1.1
 Host: community.example.org
 ```
 
@@ -62,6 +64,7 @@ Host: community.example.org
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `total` | integer | 否 | 指定 page 时返回当前筛选条件下可读的帖子总数，最小值 0 |
 | `items` | PostSummary[] | 是 | 条目列表 |
 | `items[].id` | string | 是 | 原帖编号，正整数的十进制字符串 |
 | `items[].title` | string | 是 | 标题，最短长度 1 |
@@ -142,6 +145,7 @@ Host: community.example.org
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `version` | integer | 是 | 已发布帖子版本，供作者修订和删除时校验，最小值 1 |
 | `summary` | PostSummary | 是 | 原帖的公开摘要与状态 |
 | `summary.id` | string | 是 | 原帖编号，正整数的十进制字符串 |
 | `summary.title` | string | 是 | 标题，最短长度 1 |
@@ -195,6 +199,7 @@ Host: community.example.org
     ],
     "authorId": "12"
   },
+  "version": 1,
   "bodyMarkdown": "先对照执行计划，再检查索引选择。",
   "bookmarked": false
 }
@@ -214,7 +219,7 @@ Host: community.example.org
 
 `PUT /api/v1/posts/{postId}`　·　需要登录
 
-UC-04。仅本人，外链不得替换原文身份，变更板块须复核权限。
+UC-04。仅作者可修订公开帖子，外链不得替换原文身份。省略板块时保留原板块。转移要求作者为管理员或同时管辖两个板块的版主。版本过期返回 409 POST_VERSION_CONFLICT。
 
 ### 请求参数
 
@@ -224,13 +229,14 @@ UC-04。仅本人，外链不得替换原文身份，变更板块须复核权限
 | `postId` | 路径 | string | 是 | 帖子编号，正整数的十进制字符串 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Post-Version` | 请求头 | integer | 是 | 详情中的 version 或上次修订成功返回的版本。重试沿用原请求版本，最小值 1 |
 
 **JSON 请求体 · `EditPost`**　必填
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `title` | string | 是 | 标题，最短长度 1 |
-| `bodyMarkdown` | string | 是 | Markdown 正文，最短长度 1 |
+| `bodyMarkdown` | string | 否 | 站内文章、讨论和问答必填。外链帖可省略或传空字符串，保留原正文。若提供新正文，须包含非空白字符 |
 | `tags` | string[] | 是 | 关联标签 |
 | `boardId` | string | 否 | 板块编号，正整数的十进制字符串 |
 
@@ -242,6 +248,7 @@ Host: community.example.org
 Cookie: df_session=demo-session
 X-CSRF-Token: demo-csrf-value
 Idempotency-Key: demo-request-67
+X-Post-Version: 1
 Content-Type: application/json
 
 {
@@ -253,7 +260,20 @@ Content-Type: application/json
 }
 ```
 
+**另一种请求体**
+
+```json
+{
+  "title": "外链推荐标题修订",
+  "tags": [
+    "PostgreSQL"
+  ]
+}
+```
+
 ### 成功响应 · 200 · `PublishResult`
+
+响应头 `X-Post-Version: 2`。本次修订产生的新版本。同键重试返回原回执中的版本。
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
@@ -283,7 +303,7 @@ Content-Type: application/json
 
 `DELETE /api/v1/posts/{postId}`　·　需要登录
 
-UC-04。撤下全部公开入口并保留审计依据。
+UC-04。仅作者可删除自己的公开帖子。版本过期返回 409 POST_VERSION_CONFLICT。删除后撤下全部公开入口并保留审计依据，原请求重放仍返回 204。
 
 ### 请求参数
 
@@ -293,6 +313,7 @@ UC-04。撤下全部公开入口并保留审计依据。
 | `postId` | 路径 | string | 是 | 帖子编号，正整数的十进制字符串 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Post-Version` | 请求头 | integer | 是 | 详情中的 version 或上次修订成功返回的版本。重试沿用原请求版本，最小值 1 |
 
 无请求体。
 
@@ -304,6 +325,7 @@ Host: community.example.org
 Cookie: df_session=demo-session
 X-CSRF-Token: demo-csrf-value
 Idempotency-Key: demo-request-67
+X-Post-Version: 1
 ```
 
 ### 成功响应 · 204
@@ -330,7 +352,7 @@ HTTP/1.1 204 No Content
 
 `POST /api/v1/drafts`　·　需要登录
 
-UC-04。草稿允许缺少发布必填项，仅本人可以读写。
+UC-04。仅本人可以读写。允许暂缺发布必填项。标签按集合保存，外链补充字段仅适用于 external 类型。
 
 ### 请求参数
 
@@ -379,6 +401,7 @@ Content-Type: application/json
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `draftId` | string | 是 | 草稿编号，正整数的十进制字符串 |
+| `version` | integer | 是 | 草稿版本，创建时为 1，最小值 1 |
 | `updatedAt` | string (date-time) | 是 | 最后修改时间 |
 
 **响应示例**
@@ -386,6 +409,7 @@ Content-Type: application/json
 ```json
 {
   "draftId": "11",
+  "version": 1,
   "updatedAt": "2026-12-17T10:00:00Z"
 }
 ```
@@ -406,7 +430,7 @@ Content-Type: application/json
 
 `GET /api/v1/drafts`　·　需要登录
 
-UC-04。含已送审的本人草稿。
+UC-04。含已送审的本人草稿，按更新时间、稿号降序排列。续页时原样传回 nextCursor。
 
 ### 请求参数
 
@@ -432,6 +456,7 @@ Cookie: df_session=demo-session
 | --- | --- | --- | --- |
 | `items` | DraftView[] | 是 | 条目列表 |
 | `items[].draftId` | string | 是 | 草稿编号，正整数的十进制字符串 |
+| `items[].version` | integer | 是 | 本次读取的草稿版本，最小值 1 |
 | `items[].state` | string | 是 | 当前状态，可选值 `draft`、`pending` |
 | `items[].content` | Draft | 是 | 稿件内容 |
 | `items[].content.kind` | string | 是 | 稿件类型，可选值 `article`、`discussion`、`question`、`external` |
@@ -452,6 +477,7 @@ Cookie: df_session=demo-session
   "items": [
     {
       "draftId": "11",
+      "version": 1,
       "state": "draft",
       "content": {
         "kind": "article",
@@ -482,7 +508,7 @@ Cookie: df_session=demo-session
 
 `POST /api/v1/drafts/{draftId}/publication`　·　需要登录
 
-UC-04。仅作者可发布。检查类型、标题、板块和配额。外链稿走推荐接口。
+UC-04。仅作者可发布。按确认的草稿版本发布，版本过期返回 409 DRAFT_VERSION_CONFLICT。同键重试沿用原版本。外链稿走推荐接口。
 
 ### 请求参数
 
@@ -492,6 +518,7 @@ UC-04。仅作者可发布。检查类型、标题、板块和配额。外链稿
 | `draftId` | 路径 | string | 是 | 草稿编号，正整数的十进制字符串 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Draft-Version` | 请求头 | integer | 是 | 上次读取或保存得到的草稿版本，最小值 1 |
 
 无请求体。
 
@@ -503,6 +530,7 @@ Host: community.example.org
 Cookie: df_session=demo-session
 X-CSRF-Token: demo-csrf-value
 Idempotency-Key: demo-request-67
+X-Draft-Version: 1
 ```
 
 ### 成功响应 · 200 · `PublishResult`
@@ -536,7 +564,7 @@ Idempotency-Key: demo-request-67
 
 `POST /api/v1/recommendations`　·　需要登录
 
-UC-05。检查外链资格和草稿归属。规范地址或已确认别名命中时关联原文（linked）。不同地址的相似度达到 0.80 时转人工审核（pending），管理员可通过候选裁定将回执从待审更新为已关联。全新且合规的内容直接发布（published）。三种结果都返回 200，可按回执编号查询进度。
+UC-05。检查外链资格和草稿归属。规范地址或已确认别名命中时关联原文（linked）。不同地址的相似度达到 0.80 时转人工审核（pending），管理员可通过候选裁定将回执从待审更新为已关联。全新且合规的内容直接发布（published）。三种结果都返回 200，可按回执编号查询进度。使用草稿时先保存并传回版本，五个必填字段必须与草稿一致。版本或内容不一致返回 409。原键重试返回同一回执的最新进度。查重不可用时新推荐返回 503，不发布或写入回执。
 
 ### 请求参数
 
@@ -545,13 +573,14 @@ UC-05。检查外链资格和草稿归属。规范地址或已确认别名命中
 | `df_session` | Cookie | string | 是 | 登录时签发的会话令牌 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Draft-Version` | 请求头 | integer | 否 | 携带 draftId 时必填，使用最近保存的草稿版本。直接填表时省略，最小值 1 |
 
 **JSON 请求体 · `Recommendation`**　必填
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `title` | string | 是 | 标题，最短长度 1 |
-| `originalUrl` | string (uri) | 是 | 原始文章链接，仅 HTTP(S) |
+| `originalUrl` | string (uri) | 是 | 绝对 HTTP(S) 原文地址，去掉锚点和 utm_* 参数后最多 2600 个 UTF-8 字节，格式错误或超长返回 422，仅 HTTP(S) |
 | `source` | string | 是 | 来源名称，最短长度 1 |
 | `boardId` | string | 是 | 板块编号，正整数的十进制字符串 |
 | `reason` | string | 是 | 须填写具体理由，最短长度 1 |
@@ -628,6 +657,7 @@ Content-Type: application/json
 | 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
 | 429 | 超额，返回最早可重试时刻 | `{"code": "RATE_LIMITED", "message": "请求超出额度，请稍后再试。", "retryAt": "2026-12-17T10:10:00Z"}` |
+| 503 | 查重服务或数据库暂不可用 | `{"code": "DEDUP_UNAVAILABLE", "message": "外链查重暂不可用，请稍后重试。"}` |
 
 <a id="op-adopt"></a>
 
@@ -792,6 +822,7 @@ Cookie: df_session=demo-session
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `draftId` | string | 是 | 草稿编号，正整数的十进制字符串 |
+| `version` | integer | 是 | 本次读取的草稿版本，最小值 1 |
 | `state` | string | 是 | 当前状态，可选值 `draft`、`pending` |
 | `content` | Draft | 是 | 稿件内容 |
 | `content.kind` | string | 是 | 稿件类型，可选值 `article`、`discussion`、`question`、`external` |
@@ -809,6 +840,7 @@ Cookie: df_session=demo-session
 ```json
 {
   "draftId": "11",
+  "version": 1,
   "state": "draft",
   "content": {
     "kind": "article",
@@ -838,7 +870,7 @@ Cookie: df_session=demo-session
 
 `PUT /api/v1/drafts/{draftId}`　·　需要登录
 
-UC-04。仅作者可替换未送审草稿。
+UC-04。仅作者可整稿替换未送审草稿。传入当前版本，保存成功后版本加一。超时重试沿用原版本、原内容和原请求键。
 
 ### 请求参数
 
@@ -848,6 +880,7 @@ UC-04。仅作者可替换未送审草稿。
 | `draftId` | 路径 | string | 是 | 草稿编号，正整数的十进制字符串 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Draft-Version` | 请求头 | integer | 是 | 上次读取或保存得到的草稿版本，最小值 1 |
 
 **JSON 请求体 · `Draft`**　必填
 
@@ -870,6 +903,7 @@ Host: community.example.org
 Cookie: df_session=demo-session
 X-CSRF-Token: demo-csrf-value
 Idempotency-Key: demo-request-67
+X-Draft-Version: 1
 Content-Type: application/json
 
 {
@@ -888,6 +922,7 @@ Content-Type: application/json
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `draftId` | string | 是 | 草稿编号，正整数的十进制字符串 |
+| `version` | integer | 是 | 草稿版本，创建时为 1，最小值 1 |
 | `updatedAt` | string (date-time) | 是 | 最后修改时间 |
 
 **响应示例**
@@ -895,7 +930,8 @@ Content-Type: application/json
 ```json
 {
   "draftId": "11",
-  "updatedAt": "2026-12-17T10:00:00Z"
+  "version": 2,
+  "updatedAt": "2026-12-17T10:05:00Z"
 }
 ```
 
@@ -906,7 +942,7 @@ Content-Type: application/json
 | 401 | 会话无效或已退出 | `{"code": "SESSION_EXPIRED", "message": "会话无效或已退出。"}` |
 | 403 | 权限、来源或防伪校验失败 | `{"code": "FORBIDDEN", "message": "权限、来源或防伪校验失败。"}` |
 | 404 | 资源不存在或不可见 | `{"code": "NOT_FOUND", "message": "资源不存在或不可见。"}` |
-| 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
+| 409 | 版本过期（DRAFT_VERSION_CONFLICT）、状态不可写（DRAFT_STATE_CONFLICT）或请求键冲突（IDEMPOTENCY_CONFLICT） | `{"code": "DRAFT_VERSION_CONFLICT", "message": "草稿已更新，请重新读取。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
 
 <a id="op-removedraft"></a>
@@ -915,7 +951,7 @@ Content-Type: application/json
 
 `DELETE /api/v1/drafts/{draftId}`　·　需要登录
 
-UC-04。本人未送审草稿。
+UC-04。仅作者可删除当前版本的未送审草稿。重试原请求仍返回 204。
 
 ### 请求参数
 
@@ -925,6 +961,7 @@ UC-04。本人未送审草稿。
 | `draftId` | 路径 | string | 是 | 草稿编号，正整数的十进制字符串 |
 | `X-CSRF-Token` | 请求头 | string | 是 | 通过 GET /session 取得，登录后轮换，最短长度 1 |
 | `Idempotency-Key` | 请求头 | string | 是 | 同一业务动作重试必须复用，最短长度 1，最长长度 128 |
+| `X-Draft-Version` | 请求头 | integer | 是 | 上次读取或保存得到的草稿版本，最小值 1 |
 
 无请求体。
 
@@ -936,6 +973,7 @@ Host: community.example.org
 Cookie: df_session=demo-session
 X-CSRF-Token: demo-csrf-value
 Idempotency-Key: demo-request-67
+X-Draft-Version: 1
 ```
 
 ### 成功响应 · 204
@@ -953,7 +991,7 @@ HTTP/1.1 204 No Content
 | 401 | 会话无效或已退出 | `{"code": "SESSION_EXPIRED", "message": "会话无效或已退出。"}` |
 | 403 | 权限、来源或防伪校验失败 | `{"code": "FORBIDDEN", "message": "权限、来源或防伪校验失败。"}` |
 | 404 | 资源不存在或不可见 | `{"code": "NOT_FOUND", "message": "资源不存在或不可见。"}` |
-| 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
+| 409 | 版本过期（DRAFT_VERSION_CONFLICT）、状态不可写（DRAFT_STATE_CONFLICT）或请求键冲突（IDEMPOTENCY_CONFLICT） | `{"code": "DRAFT_VERSION_CONFLICT", "message": "草稿已更新，请重新读取。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
 
 <a id="op-comments"></a>
@@ -962,12 +1000,14 @@ HTTP/1.1 204 No Content
 
 `GET /api/v1/posts/{postId}/comments`　·　允许匿名访问，登录后按会话权限处理
 
-UC-06。先核对原帖和回复可见性。
+UC-06。未指定 page 时按编号平铺。页码模式按可见主评论分页，每组附前两条可见回复。父评论隐藏时可见子评论独立成组。指定 threadId 时返回主评论和当前页的楼内回复，保留直接父编号。
 
 ### 请求参数
 
 | 参数 | 位置 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- | --- |
+| `page` | 查询 | integer | 否 | 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据，最小值 1，最大值 2147483647 |
+| `threadId` | 查询 | string | 否 | 当前帖的主评论编号，需与 page 同用，正整数的十进制字符串 |
 | `postId` | 路径 | string | 是 | 帖子编号，正整数的十进制字符串 |
 | `cursor` | 查询 | string | 否 | 上一页返回的游标，最短长度 1 |
 | `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
@@ -977,7 +1017,7 @@ UC-06。先核对原帖和回复可见性。
 ### 请求示例
 
 ```http
-GET /api/v1/posts/51/comments?limit=20 HTTP/1.1
+GET /api/v1/posts/51/comments?page=1&threadId=101&limit=20 HTTP/1.1
 Host: community.example.org
 ```
 
@@ -985,7 +1025,11 @@ Host: community.example.org
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `total` | integer | 否 | 页码模式下主评论总数，指定 threadId 时是该楼回复总数，最小值 0 |
 | `items` | Comment[] | 是 | 条目列表 |
+| `items[].authorName` | string | 否 | 作者的公开昵称，缺失时使用成员编号，最短长度 1 |
+| `items[].parentName` | string | 否 | 可见父评论的作者显示名，隐藏或不存在时省略，最短长度 1 |
+| `items[].replyCount` | integer | 否 | 页码模式下主评论的可见楼内回复数，含多级回复，最小值 0 |
 | `items[].commentId` | string | 是 | 评论或回复编号，正整数的十进制字符串 |
 | `items[].authorId` | string | 是 | 作者编号，正整数的十进制字符串 |
 | `items[].body` | string | 是 | 正文，最短长度 1 |
@@ -1060,6 +1104,9 @@ Content-Type: application/json
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `authorName` | string | 否 | 作者的公开昵称，缺失时使用成员编号，最短长度 1 |
+| `parentName` | string | 否 | 可见父评论的作者显示名，隐藏或不存在时省略，最短长度 1 |
+| `replyCount` | integer | 否 | 页码模式下主评论的可见楼内回复数，含多级回复，最小值 0 |
 | `commentId` | string | 是 | 评论或回复编号，正整数的十进制字符串 |
 | `authorId` | string | 是 | 作者编号，正整数的十进制字符串 |
 | `body` | string | 是 | 正文，最短长度 1 |
@@ -1094,12 +1141,13 @@ Content-Type: application/json
 
 `GET /api/v1/posts/{postId}/answers`　·　允许匿名访问，登录后按会话权限处理
 
-UC-06。先核对原帖和回复可见性。
+UC-06。按答案编号排序。页码模式返回当前已采纳答案所在页，游标模式保留采纳变更校验。
 
 ### 请求参数
 
 | 参数 | 位置 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- | --- |
+| `page` | 查询 | integer | 否 | 页码从 1 开始。不能与 cursor 同用，超出范围按最后一页返回。每次请求重新计算可见数据，最小值 1，最大值 2147483647 |
 | `postId` | 路径 | string | 是 | 帖子编号，正整数的十进制字符串 |
 | `cursor` | 查询 | string | 否 | 上一页返回的游标，最短长度 1 |
 | `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
@@ -1109,7 +1157,7 @@ UC-06。先核对原帖和回复可见性。
 ### 请求示例
 
 ```http
-GET /api/v1/posts/52/answers?limit=20 HTTP/1.1
+GET /api/v1/posts/52/answers?page=1&limit=20 HTTP/1.1
 Host: community.example.org
 ```
 
@@ -1117,7 +1165,10 @@ Host: community.example.org
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `total` | integer | 否 | 页码模式下的答案总数，最小值 0 |
+| `adoptedPage` | integer | 否 | 页码模式下已采纳答案所在页，无采纳时省略，最小值 1 |
 | `items` | Answer[] | 是 | 条目列表 |
+| `items[].authorName` | string | 否 | 作者的公开昵称，缺失时使用成员编号，最短长度 1 |
 | `items[].answerNo` | integer | 是 | 题内答案序号，最小值 1 |
 | `items[].authorId` | string | 是 | 作者编号，正整数的十进制字符串 |
 | `items[].body` | string | 是 | 正文，最短长度 1 |
@@ -1191,6 +1242,7 @@ Content-Type: application/json
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `authorName` | string | 否 | 作者的公开昵称，缺失时使用成员编号，最短长度 1 |
 | `answerNo` | integer | 是 | 题内答案序号，最小值 1 |
 | `authorId` | string | 是 | 作者编号，正整数的十进制字符串 |
 | `body` | string | 是 | 正文，最短长度 1 |
@@ -1219,6 +1271,67 @@ Content-Type: application/json
 | 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
 | 429 | 超额，返回最早可重试时刻 | `{"code": "RATE_LIMITED", "message": "请求超出额度，请稍后再试。", "retryAt": "2026-12-17T10:10:00Z"}` |
+
+<a id="op-myreceipts"></a>
+
+## 查询本人的推荐回执 · `myReceipts`
+
+`GET /api/v1/receipts`　·　需要登录
+
+UC-05。按回执编号倒序列出本人的推荐，可按稿号筛选。管理员也只列出本人的输入。查询详情时重新判定原帖可见性。
+
+### 请求参数
+
+| 参数 | 位置 | 类型 | 必填 | 说明与约束 |
+| --- | --- | --- | --- | --- |
+| `df_session` | Cookie | string | 是 | 登录时签发的会话令牌 |
+| `draftId` | 查询 | string | 否 | 提交推荐时使用的草稿编号，正整数的十进制字符串 |
+| `cursor` | 查询 | string | 否 | 上一页的末项回执编号，正整数的十进制字符串 |
+| `limit` | 查询 | integer | 否 | 每页条数，最小值 1，最大值 100，默认值 20 |
+
+无请求体。
+
+### 请求示例
+
+```http
+GET /api/v1/receipts?draftId=11&cursor=310&limit=20 HTTP/1.1
+Host: community.example.org
+Cookie: df_session=demo-session
+```
+
+### 成功响应 · 200 · `ReceiptsPage`
+
+| 字段 | 类型 | 必填 | 说明与约束 |
+| --- | --- | --- | --- |
+| `items` | ReceiptEntry[] | 是 | 本人的推荐回执 |
+| `items[].receiptId` | string | 是 | 输入回执编号，正整数的十进制字符串 |
+| `items[].title` | string | 是 | 本人推荐时填写的标题，最短长度 1 |
+| `items[].outcome` | string | 是 | 当前处理结果，可选值 `published`、`linked`、`pending`、`returned`、`failed` |
+| `items[].draftId` | string | 否 | 提交时使用的草稿编号，正整数的十进制字符串 |
+| `nextCursor` | string | 否 | 下一页游标，沿用原筛选条件，正整数的十进制字符串 |
+
+**响应示例**
+
+```json
+{
+  "items": [
+    {
+      "receiptId": "301",
+      "title": "PostgreSQL 慢查询排查实践",
+      "outcome": "pending",
+      "draftId": "11"
+    }
+  ]
+}
+```
+
+### 错误响应
+
+| HTTP | 原因 | JSON 示例 |
+| --- | --- | --- |
+| 401 | 会话无效或已退出 | `{"code": "SESSION_EXPIRED", "message": "会话无效或已退出。"}` |
+| 403 | 权限、来源或防伪校验失败 | `{"code": "FORBIDDEN", "message": "权限、来源或防伪校验失败。"}` |
+| 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
 
 <a id="op-receipt"></a>
 

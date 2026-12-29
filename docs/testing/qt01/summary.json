@@ -1,0 +1,24 @@
+{
+  "latest": {
+    "requests": 20892,
+    "verified": 20892,
+    "p95_seconds": 0.3834348,
+    "5xx": 0,
+    "5xx_rate": 0.0,
+    "timeouts": 0,
+    "client_failures": 0,
+    "invalid_results": 0,
+    "passed": true
+  },
+  "search": {
+    "requests": 21130,
+    "verified": 21130,
+    "p95_seconds": 0.3563721,
+    "5xx": 0,
+    "5xx_rate": 0.0,
+    "timeouts": 0,
+    "client_failures": 0,
+    "invalid_results": 0,
+    "passed": true
+  }
+}

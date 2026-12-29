@@ -1,8 +1,8 @@
-# DevForum 编码与测试迭代计划
+# 迭代计划与回顾
 
-讨论稿 · [需求基线](srs.md) · [增量范围](design/README.md) · [GitHub 里程碑](https://github.com/laiduo12345/SECourseDesign/milestones)
+[需求基线](srs.md) · [里程碑](https://github.com/laiduo12345/SECourseDesign/milestones) · [测试计划](testing/README.md) · [验收追溯](testing/story-acceptance.md)
 
-目标是让作者完成一篇复盘的保存、发布与检索，再接入站外资料、精选和知识沉淀。沿用 GitHub 上的 20 条用户故事与当前负责人。三个里程碑均不设置截止日期。教师评审通过后开始编码，各轮按验收结果推进。联调分工和版本号供小组确认。
+项目按可演示的用户流程分三轮交付。从写稿、发布到检索构成第一条完整路径。采集、精选和治理共用原帖与权限规则，个人阅读与知识库再复用这些数据。周报、跨文章关联、第三方 API 与 AI 建议属于可选扩展。
 
 ## 三轮交付
 
@@ -12,26 +12,15 @@
 | [I2 内容采集、精选与治理](https://github.com/laiduo12345/SECourseDesign/milestone/2) · v0.2.0 | 复盘 I1，备好两类源及测试角色 | 接入 worker、审核、评价、举报和通知 | 故障注入、通知计时和回顾 | 来源失败可补采，管理员审核后上榜，举报处理可追溯 |
 | [I3 个性化阅读与知识库](https://github.com/laiduo12345/SECourseDesign/milestone/3) · v0.3.0 | 固定回归样本、时钟与版本 | 关注流、知识专题、动态资格与完整消息 | 全量回归、部署演练和回顾 | 读者追踪版本勘误，隐藏后所有入口一致，恢复后引用仍有效 |
 
-每轮按 5 人并行安排，验收前进行交叉检查。周报、跨文章关联、第三方 API 与 AI 建议属于 E 扩展，另行排期。
+## 分工与协作
 
-### 首个可运行版本
-
-1. 确认 DD-01、部署边界和 AC-06。准备浏览器、同源入口、API、空库、两名成员和一个公开板块。检查 CI 的设计、契约和数据库任务。
-2. 连接注册与会话、草稿保存和读取。甲保存含代码块的半篇复盘，退出再登录可继续编辑。乙知道编号仍看不到正文，搜索亦无结果。
-3. 补全标题、板块及标签并发布。乙按关键词与标签找到原帖，重复提交只产生一帖。甲退出后旧会话无法继续发帖。
-4. 由非实现成员从干净环境复跑。构建与测试通过、组员确认后，拟打 `v0.1.0-alpha.1`，附提交号、环境、演示步骤和已知限制。I1 的其余任务在正式发布该增量前验收。首个标记与各次发布均需基于实际可运行提交。
-
-## 故事分工与交接
-
-| 原负责人 | 现有 Issue | 首要任务 | 后续交接 |
-| --- | --- | --- | --- |
-| laiduo12345 | [#5](https://github.com/laiduo12345/SECourseDesign/issues/5)、[#6](https://github.com/laiduo12345/SECourseDesign/issues/6)、[#7](https://github.com/laiduo12345/SECourseDesign/issues/7)、[#8](https://github.com/laiduo12345/SECourseDesign/issues/8) | 登录退出、私有草稿与发布，外链接收及成员复核入口 | 与 LiuHaonuo 核对地址归并与种子导入。补齐 FR-02 的资料维护，联调动态权限 |
-| 22ays | [#9](https://github.com/laiduo12345/SECourseDesign/issues/9)、[#10](https://github.com/laiduo12345/SECourseDesign/issues/10)、[#11](https://github.com/laiduo12345/SECourseDesign/issues/11)、[#12](https://github.com/laiduo12345/SECourseDesign/issues/12) | 常规入口筛选与分页、固定性能样本 | I2 验证撤榜及可见性，I3 完成个人空间、关注流、知识检索与勘误 |
-| LiuHaonuo | [#13](https://github.com/laiduo12345/SECourseDesign/issues/13)、[#14](https://github.com/laiduo12345/SECourseDesign/issues/14)、[#15](https://github.com/laiduo12345/SECourseDesign/issues/15)、[#16](https://github.com/laiduo12345/SECourseDesign/issues/16) | I1 协作建立种子数据和人工审核样例 | I2 负责来源、采集、候选复核与重跑，I3 汇总运营统计与恢复证据 |
-| Jiu-Sui2025 | [#17](https://github.com/laiduo12345/SECourseDesign/issues/17)、[#18](https://github.com/laiduo12345/SECourseDesign/issues/18)、[#19](https://github.com/laiduo12345/SECourseDesign/issues/19)、[#20](https://github.com/laiduo12345/SECourseDesign/issues/20) | 准备评价用预设账号、边界样本与集成数据 | I2 实现候选、降权和首页，I3 实现集中评价、专题与探索位 |
-| 1608472939 | [#21](https://github.com/laiduo12345/SECourseDesign/issues/21)、[#22](https://github.com/laiduo12345/SECourseDesign/issues/22)、[#23](https://github.com/laiduo12345/SECourseDesign/issues/23)、[#24](https://github.com/laiduo12345/SECourseDesign/issues/24) | 问答、改选采纳及旧回执重放 | I2 举报、版务、审计及核心通知，I3 账号处置和完整收件箱 |
-
-I1 对账号、草稿、检索和采纳分别以 [#5](https://github.com/laiduo12345/SECourseDesign/issues/5)、[#6](https://github.com/laiduo12345/SECourseDesign/issues/6)、[#8](https://github.com/laiduo12345/SECourseDesign/issues/8)、[#9](https://github.com/laiduo12345/SECourseDesign/issues/9)、[#21](https://github.com/laiduo12345/SECourseDesign/issues/21) 为入口。[#7](https://github.com/laiduo12345/SECourseDesign/issues/7) 使用预置或独立注册满七天的合资格账号。I2 先对接 I1 的原文和回执标识，再启用订阅。I3 只有三条新故事，同时需要复测前两轮已有故事的扩展分支。跨轮工作另列子任务，保留原有故事归属。
+| 负责人 | 用户故事 | 职责 |
+| --- | --- | --- |
+| laiduo12345 | [#5](https://github.com/laiduo12345/SECourseDesign/issues/5)、[#6](https://github.com/laiduo12345/SECourseDesign/issues/6)、[#7](https://github.com/laiduo12345/SECourseDesign/issues/7)、[#8](https://github.com/laiduo12345/SECourseDesign/issues/8) | 账号、草稿与发布、外链推荐及回执 |
+| 22ays | [#9](https://github.com/laiduo12345/SECourseDesign/issues/9)、[#10](https://github.com/laiduo12345/SECourseDesign/issues/10)、[#11](https://github.com/laiduo12345/SECourseDesign/issues/11)、[#12](https://github.com/laiduo12345/SECourseDesign/issues/12) | 阅读检索、性能、个人空间及版本勘误 |
+| LiuHaonuo | [#13](https://github.com/laiduo12345/SECourseDesign/issues/13)、[#14](https://github.com/laiduo12345/SECourseDesign/issues/14)、[#15](https://github.com/laiduo12345/SECourseDesign/issues/15)、[#16](https://github.com/laiduo12345/SECourseDesign/issues/16) | 种子、来源管理、采集审核与故障恢复 |
+| Jiu-Sui2025 | [#17](https://github.com/laiduo12345/SECourseDesign/issues/17)、[#18](https://github.com/laiduo12345/SECourseDesign/issues/18)、[#19](https://github.com/laiduo12345/SECourseDesign/issues/19)、[#20](https://github.com/laiduo12345/SECourseDesign/issues/20) | 评价、精选、降权和专题 |
+| 1608472939 | [#21](https://github.com/laiduo12345/SECourseDesign/issues/21)、[#22](https://github.com/laiduo12345/SECourseDesign/issues/22)、[#23](https://github.com/laiduo12345/SECourseDesign/issues/23)、[#24](https://github.com/laiduo12345/SECourseDesign/issues/24) | 问答、举报、版务及通知 |
 
 ## 验收与放行
 
@@ -41,7 +30,7 @@ I1 对账号、草稿、检索和采纳分别以 [#5](https://github.com/laiduo1
 | I2 | AC-01、02、03、05、07 和 AC-04 的治理分支。中断补缺、单源超时隔离，回复、采纳、结案各 10 次通知均在 10 秒内可见 | 批次清单及计数、审核和通知记录、CI、Release |
 | I3 | AC-04、08、09、11～13 及全部前序场景。复测 NFR-01～08，动态资格、跨入口可见性、部署恢复和移动端均留证 | 全量结果、缺陷复测、用户视角演示与部署记录、Release |
 
-每轮任务按 Issue → 任务分支 → PR → 人工复核与 CI → 合入 dev 推进。至少一位其他成员评审，轮间交换评审对象。建议 I1 按表中顺序由下一位评审上一位，I2 轮换两位，I3 安排客户视角成员复核。合并和发布由成员批准。越权、数据丢失、重复发布或核心故事无法完成时停止发布，保留失败证据，修复后重测。仅在阶段验收后另提 dev 到 main 的发布 PR。
+首个可运行版本以[双账号空库演示](testing/i1/72/README.md)验证保存、隔离、重启恢复、发布重试和检索。首演范围与整轮验收分开。按实际可运行提交打 Tag，各增量按[协作规范](project-operation-rules.md)评审发布。
 
 ## 主要风险
 
@@ -53,12 +42,20 @@ I1 对账号、草稿、检索和采纳分别以 [#5](https://github.com/laiduo1
 | 票数不一致，旧决定影响后续状态 | Jiu-Sui2025、1608472939 | 冻结测试时钟，核对同帖串行顺序、决定编号和事件键 | 重放临界投票、两次隐藏及旧采纳 |
 | 里程碑验收未通过 | 组长与对应负责人 | 拆出未通过项并记录工时、影响与补测安排，先推迟扩展，保留必交范围 | 复核修复结果与验收表 |
 
-## 回顾记录
+## 迭代回顾
 
-每轮在对应里程碑的回顾 Issue 或文档 PR 填写以下字段，下一轮计划会上逐项检查。未运行的项目保留为待验证。
+每轮由负责人对照里程碑复核目标、差异原因、测试证据和改进效果。轮间交换结对或评审对象。
 
-| 轮次 | 实际版本与日期 | 完成项、未完成项及原因 | 测试证据与未结缺陷 | 改进动作、负责人和复查日 |
-| --- | --- | --- | --- | --- |
-| I1 | 待发布 | 待回顾 | 待执行 | 待确认 |
-| I2 | 待发布 | 待回顾 | 待执行 | 待确认 |
-| I3 | 待发布 | 待回顾 | 待执行 | 待确认 |
+### I1 基础社区与投稿
+
+本轮 [7 条故事与 21 项任务](https://github.com/laiduo12345/SECourseDesign/milestone/1)均已关闭。以 [`e1ade73`](https://github.com/laiduo12345/SECourseDesign/commit/e1ade739028741b57d0a5f12024ae193ce54817f) 复验投稿、检索、外链和问答。详见[最终验收和原始记录](testing/i1/final/README.md)及[版本变更](../CHANGELOG.md)。发布 PR 的人工批准、合并和版本标签另行记录。
+
+| 计划与实际差异 | 调整与验证 | 下一轮行动 |
+| --- | --- | --- |
+| 首演时的最小样本不便展示翻页及多角色操作 | [#114](https://github.com/laiduo12345/SECourseDesign/issues/114) 提供 20 账号、60 篇公开帖的独立演示库。继续用空库核对私稿隔离，用演示库核对采纳和裁定。 | I2 对采集中断、补缺和通知分别保留可重复初始化的样本。 |
+| [#116](https://github.com/laiduo12345/SECourseDesign/issues/116) 改用页码翻页，旧 QT-01 未覆盖新增的可见总数查询 | 对两组请求显式传页码和条数，校验第一页内容及可见总数。浏览器同时复验返回焦点和筛选重置。 | 变更查询参数或索引时，逐项对照浏览器请求和压测脚本。 |
+| 举报、治理和通知随 [#103](https://github.com/laiduo12345/SECourseDesign/pull/103) 提前集成 | 单列[已有实测](testing/story-acceptance.md#治理与通知)。I1 放行仍按本轮七条故事核对。 | I2 补验来源采集、故障隔离、精选与通知全链路。 |
+
+- **发布冲突。** 多窗口编辑时，旧窗口可能发布未经确认的新稿。[#106](https://github.com/laiduo12345/SECourseDesign/pull/106) 让发布请求携带草稿版本，冲突返回 409。核对[私稿与发布测试](testing/story-acceptance.md#us-02)时同时检查版本冲突与同键重试。
+- **回执恢复。** 响应丢失或页面重载后，推荐人需要找回处理结果。[#109](https://github.com/laiduo12345/SECourseDesign/pull/109) 增加本人及按稿件查询的入口，[#111](https://github.com/laiduo12345/SECourseDesign/pull/111) 覆盖审核裁定与重复提交。后续跨入口测试应同时核对[发帖数、回执与私稿隔离](testing/story-acceptance.md#us-03)。
+- **恢复验证。** [双账号演示](testing/i1/72/README.md)使用同一数据卷重建应用。数据卷丢失时的备份恢复由 [DEP-T4](detail/deployment.md#部署验收与证据) 单独验证。

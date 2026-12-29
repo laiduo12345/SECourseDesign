@@ -1,29 +1,27 @@
 # DevForum 概要设计规约
 
-设计基线 v1.0 · 待评审
-
 [需求规格说明书](../srs.md) · [需求分析规约](../requirements-analysis.md) · [设计追溯矩阵](traceability.md) · [评审记录](review.md)
 
 DevForum 将站内经验和外部资料汇聚到可追溯的讨论帖。一次外链提交可以是新帖、与已有原文关联或进入人工核实。只有公开并获管理员批准的帖子才具备精选资格。治理导致帖子不可见时，搜索、首页、板块、专题和旧链接均不返回正文。
 
 ## 设计索引
 
-以下各项对应同一设计基线。按编号可从架构决策追溯到领域模型、数据库约束和接口契约。
+按编号可从架构决策追溯到领域模型、数据库约束和接口契约。
 
 | 编号 | 位置 | 设计责任 |
 | --- | --- | --- |
 | ARCH-01 | [系统架构](architecture.md) | 架构图、8 个逻辑模块、部署与故障路径 |
 | ADR-01～06 | [架构决策目录](../adr/README.md) | 分别记录浏览器端、应用边界、持久化、检索、采集和部署的选择、理由与取舍 |
-| ER-01 | `docs/design/community.md` | 身份、权限、帖子、草稿、讨论、采纳历史 |
-| ER-02 | `docs/design/intake.md` | 原文身份、输入回执、版本、订阅和审核 |
-| ER-03 | `docs/design/curation.md` | 集中评价、精选决定、首页展示历史 |
-| ER-04 | `docs/design/governance.md` | 举报、知识条目、专题、通知与审计 |
-| DB-01 | `db/README.md`、`db/schema.sql`、`db/verify.py` | PostgreSQL 关系结构、范式说明、完整建表和并发验证 |
-| API-01 | [接口分类与手册](../../api/README.md)、[OpenAPI 契约](../../api/openapi.yaml)、[校验脚本](../../api/verify.py) | 7 类共 76 个 HTTP 操作的参数、响应及错误示例，另列内部调用和外部订阅 |
+| ER-01 | [社区与问答](community.md) | 身份、权限、帖子、草稿、讨论、采纳历史 |
+| ER-02 | [外链与采集](intake.md) | 原文身份、输入回执、版本、订阅和审核 |
+| ER-03 | [评价与精选](curation.md) | 集中评价、精选决定、首页展示历史 |
+| ER-04 | [治理与通知](governance.md) | 举报、知识条目、专题、通知与审计 |
+| DB-01 | [数据库说明](../../db/README.md)、[表结构](../../db/schema.sql)、[约束测试](../../db/verify.py) | PostgreSQL 关系结构、范式说明、完整建表和并发验证 |
+| API-01 | [接口分类与手册](../../api/README.md)、[OpenAPI 契约](../../api/openapi.yaml)、[校验脚本](../../api/verify.py) | HTTP 操作的参数、响应及错误示例，另列内部调用和外部订阅 |
 
 ## 总体设计
 
-浏览器端采用 Vue 3、TypeScript 和 Vite。Nginx 提供静态资源及同源 API 入口。FastAPI 用 Pydantic 校验请求，应用服务组织事务，同步 SQLAlchemy 和 psycopg 访问 PostgreSQL。单机上由 Docker Compose 管理组件，API 和采集 Worker 从同一 Python 代码启动。I1 可省略 Worker。应用迭代后用 Alembic 管理迁移。
+浏览器端采用 Vue 3、TypeScript 和 Vite。Nginx 提供静态资源及同源 API 入口。FastAPI 用 Pydantic 校验请求，应用服务组织事务，同步 SQLAlchemy 和 psycopg 访问 PostgreSQL。单机上由 Docker Compose 管理组件，基础部署包括 Web、API 和数据库，订阅采集设计复用 API 的 Python 代码并独立运行 Worker。数据库迁移使用 Alembic。
 
 后端采用模块化单体。identity 确认身份和操作范围，community 管理原帖和讨论，intake 汇聚三类输入，curation 管理评价与展示资格，moderation 执行治理并留痕，library 维护引用与勘误，notifications 投递事件，reading 组合可见内容。跨模块调用沿用同一事务。访问外部网络、解析订阅和后续重试均在业务写事务之外。
 
@@ -52,19 +50,8 @@ DevForum 将站内经验和外部资料汇聚到可追溯的讨论帖。一次�
 
 提问者只能采纳本题答案，旧请求重放不会覆盖后续改选。每次实际改选都保留独立历史和对应答主。真实业务事件与接收者唯一，重投不能重置已读或归档。消息展示与原文访问分别授权。
 
-## 增量边界与验收
+各轮交付和验收范围见[迭代计划](../iterations.md)，运行结果见[测试报告](../testing/story-acceptance.md)。公开展示外部条目时保留来源、署名、原文链接和可引用摘要，不默认转载全文。AI 建议标明来源，由人决定是否采用。
 
-| 增量 | 范围 | 对照场景 |
-| --- | --- | --- |
-| I1 | 身份、发帖、草稿、外链、种子、基础检索和问答，预置账号验证基础权限 | AC-06、07、10，成员推荐分支及采纳状态 |
-| I2 | RSS、Atom、采集候选、评价提名、精选、内容治理、核心通知和审计 | AC-01～03、05，案件与通知分支 |
-| I3 | 个人空间、专题、动态资格、集中评价、账号治理、完整消息与统计 | AC-04、08、09、11～13 |
-| E | 周报、跨文章关联、第三方 API 和 AI 建议 | 独立启用，关闭时主流程仍可完成 |
+## 设计校验
 
-公开展示外部条目保留来源、署名、原文链接和可引用摘要，不默认转载全文。涉及 AI 的建议须注明来源，由人决定是否采用。
-
-构件级设计应沿用本规约的模块边界和接口契约。评审结论记录在评审单中，运行时验收结果按增量关联到相应的需求与用例。
-
-## 整体验证
-
-将设计索引中的文件检出到同一工作目录后，使用 Python 3.10 或更高版本在仓库根目录运行 `python docs/design/check_design.py`。脚本核对架构决策记录、字段字典、建表脚本、图中字段、分析矩阵、OpenAPI 操作和本地链接。DB-01 和 API-01 另有独立的验证脚本。
+在仓库根目录运行 `python docs/design/check_design.py`，核对 ADR、字段字典、建表脚本、图源、追溯矩阵、接口操作和链接。其余检查见[测试计划](../testing/README.md)。

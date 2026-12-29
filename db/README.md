@@ -2,13 +2,15 @@
 
 [需求及验收判据](../docs/srs.md) · [初始化 DDL](schema.sql) · [约束用例](checks.sql) · [隔离运行器](verify.py)
 
-适用于 PostgreSQL 18 的 I1～I3 空库基线，共 53 张表、279 个字段。身份、帖子、采集、治理和消息保存在同一数据库中。可选 AI 建议与周报留给扩展版本。DDL 使用单事务和显式外键，不包含删除旧对象、重置已有库或替换生产数据的步骤。
+适用于 PostgreSQL 18 的 I1～I3 空库基线，共 53 张表、281 个字段。身份、帖子、采集、治理和消息保存在同一数据库中。可选 AI 建议与周报留给扩展版本。DDL 使用单事务和显式外键，不包含删除旧对象、重置已有库或替换生产数据的步骤。
+
+**升级准备。** 升级前备份，在无写入时段执行 Alembic 迁移。旧库的[草稿版本](upgrades/067_draft_version.sql)与[帖子版本](upgrades/074_post_version.sql)由基线迁移自动补齐。
 
 ## 四个领域的约束边界
 
 | 设计领域 | 表与字段 | 数据库保证 | 服务负责 |
 | --- | --- | --- | --- |
-| ER-01 社区与身份 | 22 表，98 列 | 登录名、会话摘要唯一。同帖父回复、同题采纳、一个当前答案 | 验证会话、管辖和对象归属，执行限流、草稿隐私与退出 |
+| ER-01 社区与身份 | 22 表，100 列 | 登录名、会话摘要唯一。同帖父回复、同题采纳、一个当前答案 | 验证会话、管辖和对象归属，执行限流、草稿隐私与退出 |
 | ER-02 外部内容 | 14 表，82 列 | 主地址与别名共享唯一空间，公开版本属于原文，一个原文至多一帖，一个已知地址至多一个待审项 | 规范化、语义规则、来源启停、首个主地址与版本一起创建、批次汇总 |
 | ER-03 评价与精选 | 8 表，41 列 | 当前选择唯一、一票一个复核、每帖一个开放候选、每榜同帖唯一 | 资格判定、窗口次序、门槛、裁定权限与首榜探索 |
 | ER-04 治理与知识 | 9 表，58 列 | 目标二选一、决定与案件目标一致、首次结案唯一、专题去重、事件与收件人唯一 | 恢复前置状态、审计追加、通知接收者、可见性复验 |
@@ -39,15 +41,51 @@ python db/verify.py
 
 脚本只启动随机命名的临时容器。网络隔离，不映射端口，不挂载仓库或现有数据库，数据存在内存文件系统。通过容器内的 psql 在两个新空库各执行一次完整脚本，比较字段、约束与索引目录，再分别运行正反例。测试数据依赖空库分配的主键顺序，禁止在业务库单独执行 checks.sql。
 
-## 实测记录
+## 开发库、迁移基线与 I1 样本
 
-2026-12-17，Docker Linux，PostgreSQL 18.4 (Debian 18.4-1.pgdg13+1)。DDL 的 UTF-8 LF SHA-256 为 `ccc383c3442f7292199fffdc2c40a382d677a954c84eaca9cf73662763abea2e`。
+课堂展示使用[独立演示库](../deploy/README.md#local-demo)。[演示入口](../backend/samples/demo.py)在同一个事务中从 [01_base.sql](demo/01_base.sql) 开始加载数据、调用业务服务并[校验初始数据](demo/verify.sql)。脚本依赖临时表和运行时生成的口令散列，请通过入口运行。下文的 I1 小样本用于独立验收。
 
-| 场景 | 实测结果 |
-| --- | --- |
-| 两次空库初始化 | 各 53 表、279 列。字段、约束和索引清单相同 |
-| 采纳、外链、批次、选票、首榜、案件、专题与收件 | 两库的正反例均通过，错误分别检查唯一性、外键或检查约束 SQLSTATE |
-| 两会话竞争规范地址、当前票、首次结案 | 三次观察到 B 被 A 持锁阻塞。A 提交后 B 均返回 23505，各留一条 |
-| 换用新键，A 回滚 | 三次观察到同样阻塞，B 均成功，各留一条 |
+基线 DDL 仍以 [schema.sql](schema.sql) 为准。Alembic 的 [基线迁移](../backend/migrations/versions/0001_i1_baseline.py) 使用其冻结副本 [0001_i1_baseline.sql](../backend/migrations/sql/0001_i1_baseline.sql)。配置入口是 [alembic.ini](../backend/alembic.ini)，[环境变量样例](../.env.example)分别列出迁移连接和应用连接。**开发库**（`devforum`）与**测试库**（`devforum_test`）使用不同角色和连接，互不复用。
 
-测试证明基础数据库约束与冲突行为。实际服务的回执复用、资格计算、鉴权、NFR-01 端到端性能和 NFR-06 通知时限仍需应用联调。
+| 连接 | 用途 | 约束 |
+| --- | --- | --- |
+| `MIGRATION_DATABASE_URL` | Alembic 建表和后续升级 | 初始化管理员/迁移角色。首次空库需要 `CREATEROLE`，用于按 `DATABASE_URL` 幂等创建受限应用角色 |
+| `DATABASE_URL` | 应用、种子脚本、测试 | 受限角色 `app`。只有 DML 和序列使用权限，`audit_logs` 只能追加和查询 |
+| `TEST_DATABASE_URL` | 仅 pytest | 数据库名以 `_test` 结尾。测试在随机 schema 中运行，结束后删除该 schema |
+
+在仓库根目录激活 `backend/.venv` 后，首次初始化开发库：
+
+```powershell
+$env:MIGRATION_DATABASE_URL = 'postgresql+psycopg://postgres:<编码后的密码>@127.0.0.1:5432/devforum'
+$env:DATABASE_URL = 'postgresql+psycopg://app:<编码后的密码>@127.0.0.1:5432/devforum'
+python -m alembic -c backend/alembic.ini upgrade head
+python -m backend.samples.i1
+python -m backend.samples.i1 --verify
+```
+
+在 `backend/` 目录或容器内（工作目录 `/srv/backend`）运行时可省略 `-c backend/alembic.ini`，并把模块名换成 `samples.i1`。`upgrade head` 在空库建立 53 张基线表、281 个字段和 `member/moderator/admin` 三个角色，并按两个连接的环境变量创建/更新应用角色。**只在迁移成功后写入样本**。种子脚本不建表、不创建角色。
+
+- **已有库升级**：先备份，再运行同一 `upgrade head`。若库是由旧 `schema.sql` 建立且尚无 `alembic_version`，基线迁移会幂等补齐草稿和帖子的 `draft_version`、`ix_author_drafts`、`post_version`，核对 53 张表/281 个字段后只登记版本，不重建或清空数据。字段数量仍不符或库不完整会直接报错，此时不要手工 stamp，应按实际版本升级或改用隔离测试库。已登记版本的库由 Alembic 正常增量升级。
+- **重复启动**：再次运行 `upgrade head` 不会再执行已登记的基线。再次运行样本命令按登录名、板块名、标签名、作者/类型/标题和规范 URL 更新同一批行，不新增重复账号或帖子。样本账号的角色、版主授权、时间字段会被重置为下表状态。
+- **隔离测试库重建**：只创建/删除 `TEST_DATABASE_URL` 指向库内的随机 schema。不要对该连接运行种子。新增迁移测试见 [test_i1_db.py](../backend/tests/db/test_i1_db.py)，分别覆盖空 schema 迁移、旧 schema 接管和样本重放。重建测试库不会连接开发库。
+- **重启保留数据**：Compose 的 `db` 使用命名卷 `pgdata`，`docker compose restart db` 或 `down` 后再 `up`（不加 `-v`）都复用原卷。本地实例重启时复用同一数据目录。不要删除卷或重建开发库来验证重启。写入一份草稿后，重启前后用同一 `id`、`title`、`body_markdown`、`draft_version` 查询即可对照。
+
+### 样本 `i1-db-sample-2026.12-v1`
+
+样本由 [backend/samples/i1.py](../backend/samples/i1.py) 生成，全部为合成数据。演示口令（仅本地开发，不是任何真实凭据）为 `DevForum-Demo-Only-2026!`。可用 `DEVFORUM_SEED_PASSWORD` 覆盖，但覆盖后需用同一值重跑才能登录。注册时间相对执行时刻计算。
+
+| 登录名 | 角色/状态 | 注册时间 | 样本用途 |
+| --- | --- | --- | --- |
+| `jia` | `member` | 30 天前 | 甲：公开文章、外部原文、私有文章草稿、外链私稿 |
+| `yi` | `member` | 27 天前 | 乙：公开讨论、公开问题、私有文章草稿 |
+| `newbie` | `member`，无处置 | 12 小时前 | 新号：未满 7×24 小时 |
+| `qualified` | `member`，无处置 | 7×24 小时 + 1 小时 | 刚满 7 天的合资格账号（未构造高信誉提名门槛） |
+| `restricted` | `member`，生效 `throttle` | 60 天前 | 受限账号：限流至执行时刻后 2 天 |
+| `moderator` | `member` + `moderator`，仅授权“数据库” | 60 天前 | 版主：不能处置“后端工程” |
+| `admin` | `member` + `admin` | 90 天前 | 管理员：全站处置 |
+
+板块为“数据库”和“后端工程”。标签为 `PostgreSQL`、`FastAPI`、`索引`。公开帖包括 `样本：甲公开复盘（PostgreSQL 索引）`、`样本：乙公开讨论（FastAPI 依赖注入）`、`样本：乙公开提问（迁移后序列权限）`、`样本：合资格账号的公开复盘` 和 `样本：外链原文（主地址与别名）`。私稿包括 `样本：甲的私有草稿（PostgreSQL 索引）`、`样本：乙的私有草稿（FastAPI 事务）` 和 `样本：甲的外链草稿（未提交）`。外链原文的主地址为 `https://example.org/seed/article?id=7`，已确认别名为 `https://example.org/seed/mirror?id=7`，两者指向同一 `resources` 记录。外链草稿保留未规范化的 `original_url` 和推荐理由，不占用原文地址。
+
+`python -m backend.samples.i1 --verify` 只读检查以下断言：7 个账号的角色与板块授权、账号注册时长边界、受限账号有一条生效的限流记录、甲乙各有公开帖和私稿、8 条样本标题各只出现一次、主地址与别名同源且只对应一篇公开外链帖。脚本结尾也执行同一组检查。
+
+迁移、重启、并发约束与受限角色的验证结果见[测试报告](../docs/testing/story-acceptance.md)。

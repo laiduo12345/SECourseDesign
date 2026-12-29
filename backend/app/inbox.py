@@ -46,7 +46,9 @@ def inbox(
     cursor: Cursor = None,
     limit: Limit = 20,
 ):
-    with request.app.state.engine.begin() as db:
+    with request.app.state.engine.connect() as db:
+        # The rows, tab total and unread badge must describe the same snapshot.
+        db.execution_options(isolation_level="REPEATABLE READ")
         member = require_member(db, request)
         params = dict(m=member, archived=archived, only=unreadOnly, cursor=cursor, n=limit + 1)
         rows = (
@@ -63,12 +65,20 @@ def inbox(
             AND (CAST(:cursor AS text) IS NULL OR (i.delivered_at,i.event_key) <
                 (SELECT delivered_at,event_key FROM inbox_items
                  WHERE member_id=:m AND event_key=:cursor))
-            ORDER BY i.delivered_at DESC,i.event_key DESC LIMIT :n)
-            SELECT page.*, p.id AS pid, p.title FROM page
-            LEFT JOIN adoptions a ON page.kind='adoption'
-              AND a.id=CAST(substring(page."objectKey" FROM '^([1-9][0-9]{0,17})$') AS bigint)
-            LEFT JOIN posts p ON p.publication_state='public' AND p.id=coalesce(a.question_id,
-                CAST(substring(page."objectKey" FROM '^post/([1-9][0-9]{0,17})$') AS bigint))
+            ORDER BY i.delivered_at DESC,i.event_key DESC LIMIT :n),
+            parsed AS (
+              SELECT "eventKey", CAST(CASE
+                WHEN kind='adoption' THEN substring("objectKey" FROM '^([1-9][0-9]{0,18})$')
+                WHEN kind IN ('reply','restore') THEN substring("objectKey" FROM '^post/([1-9][0-9]{0,18})$')
+              END AS numeric) AS ref FROM page
+            ), targets AS (
+              SELECT "eventKey", CASE WHEN ref<=9223372036854775807 THEN CAST(ref AS bigint) END AS id
+              FROM parsed
+            )
+            SELECT page.*, p.id AS pid, p.title FROM page JOIN targets t USING ("eventKey")
+            LEFT JOIN adoptions a ON page.kind='adoption' AND a.id=t.id
+            LEFT JOIN posts p ON p.publication_state='public' AND p.id=
+                CASE WHEN page.kind='adoption' THEN a.question_id ELSE t.id END
             ORDER BY page."deliveredAt" DESC,page."eventKey" DESC"""),
                 params,
             )
@@ -96,12 +106,14 @@ def inbox(
             if row.pid:
                 item.update(postId=str(row.pid), postTitle=row.title)
             items.append(item)
-        total = db.scalar(
-            text("""SELECT count(*) FROM inbox_items WHERE member_id=:m
-            AND (archived_at IS NOT NULL)=:archived AND (NOT :only OR read_at IS NULL)"""),
+        counts = db.execute(
+            text("""SELECT count(*) FILTER (WHERE (archived_at IS NOT NULL)=:archived
+                AND (NOT :only OR read_at IS NULL)) AS total,
+                count(*) FILTER (WHERE archived_at IS NULL AND read_at IS NULL) AS unread
+                FROM inbox_items WHERE member_id=:m"""),
             params,
-        )
-        result = dict(items=items, unread=unread(db, member), total=total)
+        ).one()
+        result = dict(items=items, unread=counts.unread, total=counts.total)
         if len(rows) > limit:
             result["nextCursor"] = items[-1]["eventKey"]
         return result

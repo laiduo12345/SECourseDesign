@@ -227,6 +227,22 @@ def test_delivery_budget(actors):
     assert len({i["eventKey"] for i in first["items"] + second["items"]}) == 10
 
 
+def test_inbox_resolves_full_bigint_range_without_linking_missing_adoptions(actors, db):
+    from backend.app.delivery import deliver
+
+    owner, reader, _, _ = actors
+    with db.begin():
+        db.exec_driver_sql("ALTER TABLE posts ALTER COLUMN id RESTART WITH 1000000000000000001")
+    pid = question(owner)
+    send(reader, f"/posts/{pid}/comments", {"body": "回复"}, code=201)
+    with db.begin():
+        deliver(db, "adoption", 99, pid, [1])
+        deliver(db, "reply", 100, "post/9223372036854775808", [1])
+    page = get(owner, "/inbox")
+    assert page["total"] == page["unread"] == 3
+    assert [row["postId"] for row in page["items"] if "postId" in row] == [pid]
+
+
 def test_replayed_event_does_not_reset_read_state(actors, db):
     from backend.app.delivery import deliver
 

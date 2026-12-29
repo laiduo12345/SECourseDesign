@@ -51,6 +51,11 @@ async function refresh() {
   try {
     const data = await apiRequest<Schema['Inbox']>('/inbox?' + params)
     if (current !== generation) return
+    // A read/archive can empty the last cursor page while earlier items remain.
+    if (cursor.value && !data.items.length && data.total && tab.value !== 'reports') {
+      await router.replace({path:'/inbox', query:{tab:tab.value}})
+      return
+    }
     inbox.value = data
     session.unread = data.unread
     offline.value = false

@@ -93,6 +93,20 @@ it('links public targets and requests unread pages from the server', async () =>
     expect(view.text()).toContain('原内容暂不可访问')
   } finally { view.unmount() }
 })
+it('returns to the first unread page when a write empties the last page',async()=>{
+  request.mockResolvedValueOnce({items:[message],total:21,unread:21})
+    .mockResolvedValueOnce({unread:20})
+    .mockResolvedValueOnce({items:[],total:20,unread:20})
+    .mockResolvedValueOnce({items:[{...message,message:'仍有未读'}],total:20,unread:20})
+  const view=await mountInbox('/inbox?tab=unread&cursor=reply%2F2')
+  try {
+    await vi.advanceTimersByTimeAsync(1)
+    await view.get('article .plain').trigger('click')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(view.text()).toContain('仍有未读')
+    expect(request.mock.calls[3][0]).toBe('/inbox?archived=false&unreadOnly=true')
+  } finally {view.unmount()}
+})
 it('opens the report result directly instead of placing it below messages',async()=>{
   request.mockImplementation(async path => path==='/reports/4' ? {reportId:'4',status:'closed'} : {items:[message],unread:1})
   const view=await mountInbox('/inbox?report=4')

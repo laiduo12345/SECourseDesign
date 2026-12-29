@@ -82,9 +82,7 @@ function back() {
   if (window.history.state?.fromPosts) router.back()
   else void router.push('/')
 }
-function jumpToDiscussion() {
-  document.getElementById(post.value?.summary.kind === 'question' ? 'answers' : 'comments')?.scrollIntoView()
-}
+const sidebar = ref<InstanceType<typeof PostSidebar>>()
 function http(url: string) {
   try { return ['https:', 'http:'].includes(new URL(url).protocol) } catch { return false }
 }
@@ -98,7 +96,8 @@ function http(url: string) {
         <RouterLink v-if="boards[post.summary.boardId]" :to="{path:'/',query:{boardId:post.summary.boardId}}">
           {{ boards[post.summary.boardId] }}
         </RouterLink>
-        <a class="jump" :href="post.summary.kind === 'question' ? '#answers' : '#comments'" @click.prevent="jumpToDiscussion">
+        <a class="jump" :href="post.summary.kind === 'question' ? '#answers' : '#comments'"
+          @click.prevent="sidebar?.jump(post.summary.kind === 'question' ? 'answers' : 'comments')">
           {{ post.summary.kind === 'question' ? '查看答案' : '查看评论' }} ↓
         </a>
       </template>
@@ -153,7 +152,7 @@ function http(url: string) {
           </template>
         </Discussion>
       </div>
-      <PostSidebar :post="post.summary" :resume="resume?.id === post.summary.id ? resume.top : undefined" @restored="resume = undefined" />
+      <PostSidebar ref="sidebar" :post="post.summary" :resume="resume?.id === post.summary.id ? resume.top : undefined" @restored="resume = undefined" />
     </div>
     <p v-else class="message" role="status">正在加载帖子…</p>
   </main>

@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { inject, nextTick, onMounted, onUnmounted, ref, type Ref } from 'vue'
+import { inject, nextTick, onMounted, onUnmounted, ref, watch, type Ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { apiRequest, type Schema } from '../api/client'
 import { kindName } from '../posts'
 
 import { articleProgress } from './articleProgress'
 
 const props = defineProps<{ post: Schema['PostSummary']; resume?: number }>()
+const route = useRoute()
+const router = useRouter()
 const emit = defineEmits<{ restored: [] }>()
 const searchHost = inject<Ref<HTMLElement | undefined> | undefined>('searchHost', undefined)
 const list = ref<HTMLElement>()
@@ -69,21 +72,28 @@ function track() {
   void nextTick(reveal)
 }
 function jump(id: string) {
-  const target = sections.find(section => section.id === id)
-  if (!target) return
   if (sheet.value?.open) sheet.value.close()
-  history.replaceState(history.state, '', '#' + id)
-  target.focus({preventScroll:true})
-  target.scrollIntoView()
-  schedule()
+  const hash = '#' + id
+  if (route.hash === hash) restorePosition()
+  else void router.replace({ path:route.path, query:route.query, hash })
 }
+defineExpose({ jump })
 let cancelRestore: (() => void) | undefined
+watch(() => route.hash, () => {
+  if (route.name !== 'post' || route.params.postId !== props.post.id) return
+  cancelRestore?.()
+  if (route.hash) restorePosition()
+}, {flush:'post'})
 function restorePosition() {
   const y = props.resume
-  const anchor = location.hash.slice(1)
+  const anchor = route.hash.slice(1)
+  const target = sections.find(section => section.id === anchor)
   const align = () => {
     if (y !== undefined) window.scrollTo(0, y)
-    else if (anchor) jump(anchor)
+    else if (target) {
+      target.focus({preventScroll:true})
+      target.scrollIntoView()
+    }
     schedule()
   }
   if (y !== undefined) emit('restored')

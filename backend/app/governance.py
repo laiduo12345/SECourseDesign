@@ -242,7 +242,9 @@ def reports(
     start: datetime | None = Query(None, alias="from"),
     to: datetime | None = None,
 ):
-    with request.app.state.engine.begin() as db:
+    with request.app.state.engine.connect() as db:
+        # Keep scope, counts and rows consistent if another moderator acts mid-read.
+        db.execution_options(isolation_level="REPEATABLE READ")
         boards = scope(db, require_member(db, request))
         filters = ["true"]
         params = {"n": limit + 1}

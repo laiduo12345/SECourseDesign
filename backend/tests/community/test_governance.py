@@ -119,6 +119,21 @@ def test_closure_and_restoration(actors, db):
         )
 
 
+def test_report_counts_ignore_cursor_and_respect_moderator_boards(actors, db):
+    owner, reader, mod, other = actors
+    pid = question(owner)
+    for body in ("第一条", "第二条"):
+        comment = send(reader, f"/posts/{pid}/comments", dict(body=body), code=201)
+        send(owner, "/reports", dict(commentId=comment["commentId"], category="广告", description=body), code=201)
+    first = get(mod, "/reports?closed=false&limit=1")
+    second = get(mod, "/reports?closed=false&limit=1&cursor=" + first["nextCursor"])
+    assert first["pendingCount"] == second["pendingCount"] == 2
+    assert first["items"][0]["report"] != second["items"][0]["report"]
+    with db.begin():
+        db.execute(text("UPDATE board_grants SET board_id=2 WHERE member_id=4"))
+    assert get(other, "/reports?closed=false") == dict(items=[], pendingCount=0, closedCount=0)
+
+
 def test_scope_and_stale_decision(actors, db):
     owner, reader, mod, other = actors
     pid = question(owner)

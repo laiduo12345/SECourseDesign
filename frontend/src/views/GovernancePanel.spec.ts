@@ -85,3 +85,39 @@ it('isolates direct moderation from the case list and requires confirmation', as
     expect(view.get('textarea').element.value).toBe('')
   } finally {view.unmount()}
 })
+
+it('refreshes after a competing closure without retrying the stale proposal', async()=>{
+  const {view}=await show()
+  try {
+    await view.get('textarea').setValue('只用于案件一')
+    await view.get('article .danger').trigger('click')
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify({message:'状态已变化'}),{status:409}))
+      .mockResolvedValueOnce(response({items:cases.slice(1),pendingCount:1,closedCount:1}))
+    await view.get('dialog .danger').trigger('click')
+    await flushPromises()
+    expect(view.get('dialog').element.open).toBe(false)
+    expect(view.get('[role=alert]').text()).toContain('案件 #1')
+    expect(view.find('#case-1').exists()).toBe(false)
+    expect(view.get('textarea').element.value).toBe('')
+    expect(fetcher.mock.calls.filter(([,init])=>init.method==='POST')).toHaveLength(1)
+  } finally {view.unmount()}
+})
+
+it('does not lose an unconfirmed receipt when another case is inspected',async()=>{
+  const {view}=await show()
+  try {
+    for(const id of ['1','2','1']){
+      await view.get('#case-'+id).trigger('click')
+      await view.get('textarea').setValue('理由'+id)
+      await view.get('article .danger').trigger('click')
+      fetcher.mockRejectedValueOnce(new Error('lost'))
+      await view.get('dialog .danger').trigger('click')
+      await flushPromises()
+      await view.get('dialog [autofocus]').trigger('click')
+    }
+    const keys=fetcher.mock.calls.slice(1).map(([,init])=>init.headers.get('Idempotency-Key'))
+    expect(keys[0]).toBeTruthy()
+    expect(keys[0]).toBe(keys[2])
+    expect(keys[0]).not.toBe(keys[1])
+  } finally {view.unmount()}
+})

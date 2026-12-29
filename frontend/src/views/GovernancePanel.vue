@@ -31,7 +31,8 @@ const error = ref(''), failure = ref('')
 const busy = ref(false), loading = ref(false)
 const cursor = ref('')
 let generation = 0
-let attempt: Proposal | undefined
+const attempts = new Map<string,Proposal>()
+const changed = ref('')
 
 function subject(item: Entry) {
   return 'commentId' in item.target ? '回复 #' + item.target.commentId : '帖子 #' + item.target.postId
@@ -39,7 +40,9 @@ function subject(item: Entry) {
 function reset() {
   ++generation
   confirmation.value?.close()
-  attempt = proposal.value = undefined
+  attempts.clear()
+  proposal.value = undefined
+  changed.value = ''
   busy.value = loading.value = opened.value = false
   queue.value = decision.value = undefined
   reasons.value = {}
@@ -88,6 +91,7 @@ onBeforeUnmount(() => { ++generation })
 function change(next: Mode) {
   if (busy.value || mode.value === next) return
   ++generation
+  changed.value = ''
   mode.value = next
   loading.value = opened.value = false
   selected.value = undefined
@@ -109,7 +113,7 @@ async function back() {
   await nextTick()
   document.getElementById('case-' + selected.value)?.focus()
 }
-function propose(action:Action) {
+async function propose(action:Action) {
   const item = current.value
   const isManual = mode.value === 'manual'
   if (!reason.value.trim() || busy.value || loading.value) return
@@ -121,17 +125,19 @@ function propose(action:Action) {
   const path = isManual ? '/moderation-decisions' + (action === 'restore' ? '/' + number.value + '/restoration' : '') :
     '/reports/' + item!.report.reportId + '/closure'
   const text = reason.value.trim()
-  if (!attempt || attempt.action !== action || attempt.draft !== draft.value || attempt.reason !== text) {
-    attempt = {action,title,object,path,reason:text,key:crypto.randomUUID(),draft:draft.value}
-  }
-  proposal.value = attempt
-  failure.value = ''
-  confirmation.value?.showModal()
+  const intent = JSON.stringify([draft.value,action,text])
+  proposal.value = attempts.get(intent) ?? {action,title,object,path,reason:text,key:crypto.randomUUID(),draft:draft.value}
+  failure.value = changed.value = ''
+  await nextTick()
+  if (proposal.value) confirmation.value?.showModal()
 }
 async function confirm() {
   const p = proposal.value
   if (!p || busy.value || draft.value !== p.draft || reason.value.trim() !== p.reason) return
   const id = generation
+  // A cancelled dialog does not invalidate the receipt of an unconfirmed write.
+  const intent = JSON.stringify([p.draft,p.action,p.reason])
+  attempts.set(intent,p)
   busy.value = true
   failure.value = ''
   const body = { reason:p.reason, action:p.action === 'restore' ? undefined : p.action,
@@ -141,7 +147,10 @@ async function confirm() {
     if (id !== generation) return
     decision.value = data
     delete reasons.value[p.draft]
-    attempt = undefined
+    for (const [key, prior] of attempts) {
+      if (prior.draft === p.draft) attempts.delete(key)
+    }
+    proposal.value = undefined
     confirmation.value?.close()
     busy.value = false
     if (mode.value === 'manual') {
@@ -155,7 +164,17 @@ async function confirm() {
     if (!queue.value?.items.length && cursor.value && !error.value) await load('')
     if (current.value && opened.value) await select(current.value)
   } catch (e) {
-    if (id === generation && !denied(e)) failure.value = explain(e)
+    if (id !== generation || denied(e)) return
+    if (e instanceof ApiError && [404,409].includes(e.status) && mode.value === 'pending') {
+      // Never invite a blind resubmission after a competing closure.
+      attempts.delete(intent)
+      confirmation.value?.close()
+      proposal.value = undefined
+      decision.value = undefined
+      changed.value = p.object + ' 的状态已变化，请核对最新队列。'
+      busy.value = opened.value = false
+      await load('')
+    } else failure.value = explain(e)
   } finally { if (id === generation) busy.value = false }
 }
 </script>
@@ -172,6 +191,7 @@ async function confirm() {
       <button :aria-pressed="mode==='closed'" :disabled="busy" @click="change('closed')">已结案 <span>{{ queue?.closedCount }}</span></button>
       <button :aria-pressed="mode==='manual'" :disabled="busy" @click="change('manual')">手动处置</button>
     </nav>
+    <p v-if="changed" role="alert" class="notice">{{ changed }}</p>
     <p v-if="decision" class="notice" role="status">
       已记录决定 #{{ decision.decisionId }} · {{ decision.reason }}
       <button class="plain" aria-label="关闭提示" @click="decision=undefined">×</button>

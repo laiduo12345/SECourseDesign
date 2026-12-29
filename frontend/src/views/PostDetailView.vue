@@ -6,6 +6,7 @@ import { useSession } from '../session'
 import ReportForm from '../community/ReportForm.vue'
 import PostManagement from '../community/PostManagement.vue'
 import Discussion from '../community/Discussion.vue'
+import { provideDiscussionInputs } from '../community/discussionInputs'
 import MarkdownBody from '../components/MarkdownBody.vue'
 import { dateText, kindName } from '../posts'
 import Avatar from '../components/Avatar.vue'
@@ -16,6 +17,7 @@ import '../reading.css'
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
+const clearInputs = provideDiscussionInputs()
 const report = ref<InstanceType<typeof ReportForm>>()
 const boards = ref<Record<string,string>>({})
 onMounted(async () => {
@@ -43,11 +45,13 @@ async function load(afterEdit = false) {
   try {
     const data = await apiRequest<Schema['Post']>('/posts/' + route.params.postId)
     if (current !== generation) return
+    if (data.summary.locked) clearInputs()
     post.value = data
     saved.value = afterEdit
   } catch (e) {
     if (current !== generation) return
     missing.value = e instanceof ApiError && e.status === 404
+    if (missing.value || (e instanceof ApiError && e.status === 403)) clearInputs()
     error.value = missing.value ? '帖子已不可用或无权访问。' : explain(e)
   }
 }
@@ -68,7 +72,10 @@ function deleted() {
   if (window.history.state?.fromPosts) router.back()
   else void router.replace('/')
 }
-watch(() => route.params.postId, () => void load(), { immediate: true })
+watch(() => route.params.postId, () => {
+  clearInputs()
+  void load()
+}, { immediate: true })
 onMounted(() => document.addEventListener('visibilitychange', revisit))
 onBeforeUnmount(() => {
   ++generation

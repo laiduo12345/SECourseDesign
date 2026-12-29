@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, apiRequest, explain, isWriteRejected, writeOptions, type Schema } from '../api/client'
 import DraftEditor from '../components/DraftEditor.vue'
@@ -23,7 +23,46 @@ type SaveAttempt = { data: Schema['Draft']; key: string }
 let pendingSave: SaveAttempt | undefined
 let active = true
 
-onUnmounted(() => { active = false })
+const editor = ref<InstanceType<typeof DraftEditor>>()
+const dialog = ref<HTMLDialogElement>()
+let resolveLeave: ((leave: boolean) => void) | undefined
+let submitted = false
+
+function finish(leave: boolean) {
+  dialog.value?.close()
+  resolveLeave?.(leave)
+  resolveLeave = undefined
+}
+async function saveAndLeave() {
+  dialog.value?.close()
+  const data = await editor.value?.prepareSave()
+  if (data) await save(data)
+  finish(Boolean(data && !error.value && !editor.value?.dirty))
+}
+const removeGuard = router.beforeEach((to, from) => {
+  if (submitted || to.path === from.path || !editor.value?.dirty) return true
+  if (busy.value || resolveLeave) return false
+  return new Promise<boolean>(resolve => {
+    resolveLeave = resolve
+    dialog.value?.showModal()
+  })
+})
+function beforeUnload(e: BeforeUnloadEvent) {
+  if (!submitted) {
+    e.preventDefault()
+    e.returnValue = true
+  }
+}
+watch(() => editor.value?.dirty, dirty => {
+  if (dirty) window.addEventListener('beforeunload', beforeUnload)
+  else window.removeEventListener('beforeunload', beforeUnload)
+})
+onUnmounted(() => {
+  active = false
+  removeGuard()
+  finish(false)
+  window.removeEventListener('beforeunload', beforeUnload)
+})
 
 async function loadBoards() {
   catalogError.value = ''
@@ -94,7 +133,9 @@ async function save(data: Schema['Draft']) {
   busy.value = true
   try {
     const result = await persist(data)
-    notice.value = '已保存到私有草稿 #' + result.draftId + ' · 版本 ' + result.version
+    editor.value?.markSaved()
+    notice.value = '已保存到私有草稿 #' + result.draftId + ' · 版本 ' + result.version +
+      (editor.value?.dirty ? '。公开摘要或其他稿件类型的内容未随草稿保存，请先处理后再离开。' : '')
   } catch (e) {
     showError(e)
   } finally {
@@ -129,6 +170,7 @@ async function publish(data?: Schema['Draft'], summary?: string) {
       const request = writeOptions('POST', payload, key)
       request.headers = { ...request.headers, 'X-Draft-Version': String(version) }
       const receipt = await apiRequest<Schema['Receipt']>('/recommendations', request)
+      submitted = true
       if (active) await router.replace({
         name: 'receipt', params: { receiptId: receipt.receiptId },
         query: { draftId: payload.draftId },
@@ -140,6 +182,7 @@ async function publish(data?: Schema['Draft'], summary?: string) {
     const request = writeOptions('POST', undefined, attempt.key)
     request.headers = { ...request.headers, 'X-Draft-Version': String(attempt.version) }
     const result = await apiRequest<Schema['PublishResult']>('/drafts/' + attempt.draftId + '/publication', request)
+    submitted = true
     if (active) await router.replace({ name: 'post', params: { postId: result.postId } })
   } catch (e) {
     if (isWriteRejected(e)) {
@@ -160,7 +203,7 @@ async function publish(data?: Schema['Draft'], summary?: string) {
       ? '/receipts/drafts/' + draftId : '/receipts'">
       {{ draftId && loaded?.content.kind === 'external' ? '查看此稿推荐回执' : '我的推荐回执' }}
     </RouterLink>
-    <h1>{{ draftId ? '编辑草稿' : '投稿' }}</h1>
+    <h1>{{ draftId ? '编辑草稿' : '投稿' }} <span v-if="editor?.dirty" class="unsaved">有未保存的内容</span></h1>
     <p v-if="catalogError" role="alert" class="error">
       板块加载失败。{{ catalogError }}
       <button type="button" @click="loadBoards">重试</button>
@@ -171,7 +214,7 @@ async function publish(data?: Schema['Draft'], summary?: string) {
     </p>
     <template v-else>
       <p v-if="loaded?.state === 'pending'" role="status">稿件待审核，当前仅可查看。</p>
-      <DraftEditor :boards="boards" :initial="loaded?.content" :busy="busy || !!publication || !!recommendation"
+      <DraftEditor ref="editor" :boards="boards" :initial="loaded?.content" :busy="busy || !!publication || !!recommendation"
         :read-only="loaded?.state === 'pending'" publish-enabled
         @input="notice = ''" @change="notice = ''" @save="save" @submit="publish">
         <template #feedback>
@@ -187,6 +230,16 @@ async function publish(data?: Schema['Draft'], summary?: string) {
         </template>
       </DraftEditor>
     </template>
+    <dialog ref="dialog" aria-labelledby="leave-title" @cancel.prevent="finish(false)">
+      <h2 id="leave-title">离开编辑页？</h2>
+      <p v-if="publication || recommendation">上次提交的结果还未确认，建议留在此页重试。</p>
+      <p v-else>还有内容未保存。保存后可从草稿箱继续编辑，公开摘要仅随外链推荐提交。</p>
+      <div>
+        <button type="button" class="plain discard" @click="finish(true)">放弃并离开</button>
+        <button type="button" autofocus @click="finish(false)">继续编辑</button>
+        <button v-if="!publication && !recommendation" type="button" class="primary" @click="saveAndLeave">保存并离开</button>
+      </div>
+    </dialog>
   </main>
 </template>
 
@@ -195,4 +248,10 @@ async function publish(data?: Schema['Draft'], summary?: string) {
 .draft-page { max-width: none; padding: 0; font-size: 14px }
 .draft-page > p { margin: 12px 0 }
 .saved { color: #087047; margin-bottom: 6px }
+.unsaved { color: #98520e; background: #fff1d5; border-radius: 6px; padding: 4px 8px; font-size: 13px; font-weight: 500; vertical-align: middle }
+dialog { width: min(460px,94vw); padding: 24px }
+dialog p { color: var(--text); margin: 12px 0 24px }
+dialog div { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; justify-content: end }
+.discard { margin-right: auto; color: var(--danger) }
+@media (max-width:440px) { dialog { padding: 18px } dialog div { gap: 7px } dialog button { padding-inline: 8px } }
 </style>

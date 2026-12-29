@@ -11,9 +11,9 @@ const pages = computed(() => {
   const end = last.value
   const start = Math.max(2, Math.min(props.page - 1, end - 3))
   const result = [1]
-  if (start > 2) result.push(0)
+  if (start > 2) result.push(start === 3 ? 2 : 0)
   for (let i = start; i < end && i < start + 3; i++) result.push(i)
-  if (end > start + 3) result.push(0)
+  if (end > start + 3) result.push(end === start + 4 ? end - 1 : 0)
   if (end > 1) result.push(end)
   return result
 })

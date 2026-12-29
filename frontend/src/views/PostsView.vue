@@ -38,6 +38,7 @@ const total = ref(0)
 const results = ref<HTMLElement>()
 let focusPage = false
 let current = 0
+let correcting: { token: number; path: string } | undefined
 const applied = reactive({...defaultFilters})
 const hasChanges = computed(() => form.q !== applied.q)
 const boardNames = computed(() => Object.fromEntries(catalog.value.boards.map(b => [b.id,b.name])))
@@ -96,8 +97,17 @@ async function load() {
     total.value = result.total ?? result.items.length
     const last = Math.max(1, Math.ceil(total.value / size.value))
     if (page.value > last) {
-      void router.replace({path:'/', query:{...query(applied), ...pageQuery(last, size.value)}})
-      return
+      // The server already clamped this response to its last visible page.
+      // Only normalize the URL. A second read could see a different snapshot.
+      const target = {path:'/', query:{...query(applied), ...pageQuery(last, size.value)}}
+      correcting = { token, path: router.resolve(target).fullPath }
+      try {
+        await router.replace(target)
+      } finally {
+        if (correcting?.token === token) correcting = undefined
+      }
+      if (token !== current) return
+      page.value = last
     }
     items.value = result.items
     busy.value = false
@@ -145,7 +155,8 @@ function switchEntry(entry: string) {
   const external = entry === 'external'
   apply({ entry: external ? 'latest' : entry, kind: external ? 'external' : '', source: '', sort: 'latest' })
 }
-watch(() => route.fullPath, () => {
+watch(() => route.fullPath, path => {
+  if (correcting?.token === current && correcting.path === path) return
   const next = {...defaultFilters}
   for (const key of Object.keys(next) as (keyof Filters)[]) {
     const value = route.query[key]

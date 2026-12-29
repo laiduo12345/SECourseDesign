@@ -17,4 +17,6 @@ it('keeps first and last reachable, limits page buttons and rejects invalid jump
   await view.setProps({ page: 91 })
   expect(view.get('[aria-label="下一页"]').attributes('disabled')).toBeDefined()
   expect(view.get('input').element.value).toBe('')
+  await view.setProps({ page:3, total:60 })
+  expect(view.findAll('.numbers button').map(b => b.text())).toEqual(['‹','1','2','3','4','5','6','›'])
 })

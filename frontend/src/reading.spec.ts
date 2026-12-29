@@ -110,6 +110,21 @@ it('uses ranking only on the featured list and clears incompatible filters when 
   wrapper.unmount()
 })
 
+it('uses the clamped response once and keeps subsequent navigation live', async () => {
+  const request = vi.fn().mockResolvedValueOnce(page('42',41)).mockResolvedValueOnce(page('2',41))
+  const { wrapper,router } = await setup(request,'/?page=900&limit=20&tag=SQL')
+  await flushPromises()
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(router.currentRoute.value.query).toMatchObject({page:'3',limit:'20',tag:'SQL'})
+  expect(wrapper.get('li h2').text()).toBe('标题42')
+  expect(wrapper.get('.pager [aria-current]').text()).toBe('3')
+  await wrapper.get('[aria-label="上一页"]').trigger('click')
+  await flushPromises()
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(request.mock.lastCall?.[0]).toContain('page=2&limit=20')
+  wrapper.unmount()
+})
+
 it('uses the library API entry and leaves no invented votes or page totals', async () => {
   const request = vi.fn().mockResolvedValue(page('1',40))
   const { wrapper } = await setup(request,'/?entry=library')

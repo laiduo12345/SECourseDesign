@@ -2,8 +2,8 @@
 import { nextTick, ref, watch, onBeforeUnmount } from 'vue'
 import PageNav from '../components/PageNav.vue'
 import { ANSWERS, ROOTS, REPLIES, useDiscussionPages } from './useDiscussionPages'
-import { dateText } from '../posts'
-import Avatar from '../components/Avatar.vue'
+import { dateText, shortDate } from '../posts'
+import DiscussionAuthor from './DiscussionAuthor.vue'
 import { useDiscussionInputs } from './discussionInputs'
 
 const props = defineProps<{
@@ -12,6 +12,7 @@ const props = defineProps<{
   canReport?: boolean
   locked?: boolean
   canWrite: boolean
+  owner?: string
   isAuthor: boolean
   request: <T>(path: string, options?: RequestInit) => Promise<T>
 }>()
@@ -127,10 +128,9 @@ async function submit(kind: 'comments' | 'answers' | 'adoption', answerNo?: numb
       <p v-else-if="!answers.length" class="muted">还没有答案。</p>
       <article v-for="row in answers" :key="row.answerNo" :id="'answer-' + row.answerNo" tabindex="-1" :class="{adopted: row.adopted}">
         <div class="meta">
-          <Avatar :seed="row.authorId" :size="28" />
-          <strong>答案 {{ row.answerNo }}</strong>
-          <a :href="'/members/' + row.authorId">成员 {{ row.authorId }}</a>
-          <time v-if="row.createdAt" :datetime="row.createdAt">{{ dateText(row.createdAt) }}</time>
+          <DiscussionAuthor :id="row.authorId" :name="row.authorName" :owner="owner" />
+          <span>答案 {{ row.answerNo }}</span>
+          <time v-if="row.createdAt" :title="dateText(row.createdAt)" :datetime="row.createdAt">{{ shortDate(row.createdAt) }}</time>
           <mark v-if="row.adopted">已采纳</mark>
         </div>
         <p>{{ row.body }}</p>
@@ -153,11 +153,10 @@ async function submit(kind: 'comments' | 'answers' | 'adoption', answerNo?: numb
         <article v-for="(item, idx) in [t.root, ...(t.rows ?? t.preview)]"
           :key="item.commentId" :class="{child: idx > 0}">
           <div class="meta">
-            <Avatar :seed="item.authorId" :size="26" />
-            <a :href="'/members/' + item.authorId">成员 {{ item.authorId }}</a>
+            <DiscussionAuthor :id="item.authorId" :name="item.authorName" :owner="owner" />
+            <span v-if="idx" class="to">回复 {{ item.parentName }} <span>#{{ item.parentId }}</span></span>
             <span>#{{ item.commentId }}</span>
-            <span v-if="idx">回复 #{{ item.parentId }}</span>
-            <time v-if="item.createdAt" :datetime="item.createdAt">{{ dateText(item.createdAt) }}</time>
+            <time v-if="item.createdAt" :title="dateText(item.createdAt)" :datetime="item.createdAt">{{ shortDate(item.createdAt) }}</time>
           </div>
           <p>{{ item.body }}</p>
           <div v-if="canWrite || canReport" class="comment-actions">
@@ -167,7 +166,7 @@ async function submit(kind: 'comments' | 'answers' | 'adoption', answerNo?: numb
           </div>
           <form v-if="canWrite && parent === item.commentId" @submit.prevent="submit('comments')">
             <textarea :id="'reply-text-' + item.commentId" v-model="replies[item.commentId]" :aria-label="'回复 #' + item.commentId"
-              rows="3" :disabled="busy" required :placeholder="'回复成员 ' + item.authorId + '…'" />
+              rows="3" :disabled="busy" required :placeholder="'回复 ' + (item.authorName || '成员 ' + item.authorId) + ' · #' + item.commentId + '…'" />
             <button type="button" :disabled="busy" @click="cancelReply(item.commentId)">取消回复</button>
             <button class="primary" :disabled="busy || fetchingComments || t.loading || !replies[item.commentId]?.trim()">发送回复</button>
           </form>
@@ -204,13 +203,20 @@ h2 span { font-size: 13px; color: var(--muted); padding: 1px 8px; border-radius:
 .thread .more { margin-left: 34px }
 h2 .locate { font-size: 13px; font-weight: 500; margin-left: auto; color: #097048 }
 article { padding: 16px 0 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere }
-.meta strong { color: var(--ink) }
+.meta { flex-wrap: wrap; gap: 6px 10px }
+.to { overflow-wrap: anywhere; color: var(--text) }
+.to span { color: var(--muted) }
+.meta time { margin-left: auto; white-space: nowrap }
+.meta mark { margin-left: 0 }
 article p { white-space: pre-wrap; color: var(--text); margin: 9px 0; line-height: 1.8 }
 .child { border-top: 0; border-left: 2px solid var(--line); margin: 0 0 10px 14px; padding: 6px 0 6px 18px }
 .adopted { background: #effaf5; border: 1px solid #b9e7ce; border-radius: 10px; padding: 14px 17px; margin: 12px 0 }
 .adopted + article { border: 0 }
 mark { margin-left: auto; background: #d3f2e2; color: #086440; padding: 3px 9px; border-radius: 6px; font-weight: 600 }
-.comment-actions { display: flex; gap: 16px }
+.comment-actions { display: flex; align-items: center; gap: 16px; min-height: 32px }
+.comment-actions button { color: var(--muted); font-size: 13px; padding-block: 6px }
+.comment-actions button:hover { text-decoration: underline }
+.comment-actions button:last-child:not(:first-child) { margin-left: auto }
 button { font-size: 14px }
 .more, .comment-actions button:first-child { color: var(--blue) }
 .more { margin-bottom: 10px }

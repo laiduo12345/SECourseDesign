@@ -4628,6 +4628,14 @@ components:
       type: object
       additionalProperties: false
       properties:
+        authorName:
+          type: string
+          minLength: 1
+          description: 作者的公开昵称，缺失时使用成员编号
+        parentName:
+          type: string
+          minLength: 1
+          description: 可见父评论的作者显示名，隐藏或不存在时省略
         replyCount:
           type: integer
           minimum: 0
@@ -4678,6 +4686,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        authorName:
+          type: string
+          minLength: 1
+          description: 作者的公开昵称，缺失时使用成员编号
         answerNo:
           type: integer
           minimum: 1

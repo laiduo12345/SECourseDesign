@@ -51,11 +51,15 @@ async function load(afterEdit = false) {
     error.value = missing.value ? '帖子已不可用或无权访问。' : explain(e)
   }
 }
+let resume: { id: string; top: number } | undefined
 function revisit() {
   if (document.hidden) return
   // Keep the author's input and original version together across tab switches.
   if (action.value) deferredRefresh = true
-  else void load()
+  else {
+    if (post.value) resume = { id: post.value.summary.id, top: window.scrollY }
+    void load()
+  }
 }
 function cancel(refresh: boolean) {
   action.value = undefined
@@ -149,7 +153,7 @@ function http(url: string) {
           </template>
         </Discussion>
       </div>
-      <PostSidebar :post="post.summary" />
+      <PostSidebar :post="post.summary" :resume="resume?.id === post.summary.id ? resume.top : undefined" @restored="resume = undefined" />
     </div>
     <p v-else class="message" role="status">正在加载帖子…</p>
   </main>

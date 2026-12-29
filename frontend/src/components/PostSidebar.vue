@@ -1,15 +1,61 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { apiRequest, type Schema } from '../api/client'
 import { kindName } from '../posts'
 
-const props = defineProps<{ post: Schema['PostSummary'] }>()
+import { articleProgress } from './articleProgress'
+
+const props = defineProps<{ post: Schema['PostSummary']; resume?: number }>()
+const emit = defineEmits<{ restored: [] }>()
+const list = ref<HTMLElement>()
+const sheet = ref<HTMLDialogElement>()
+const opened = ref(false)
+const progress = ref(0)
+const copyLabel = ref('复制章节链接')
+let frame = 0
+let observer: ResizeObserver | undefined
+let timer: number | undefined
+let article: HTMLElement | null
+function reveal() {
+  const box = list.value
+  const selected = box?.querySelector('[aria-current]')
+  if (!box || !selected) return
+  const bounds = box.getBoundingClientRect()
+  const row = selected.getBoundingClientRect()
+  if (row.top < bounds.top) box.scrollTop -= bounds.top - row.top
+  else if (row.bottom > bounds.bottom) box.scrollTop += row.bottom - bounds.bottom
+}
+async function showSheet() {
+  opened.value = true
+  await nextTick()
+  sheet.value?.showModal()
+  reveal()
+}
+async function copyLink() {
+  const url = new URL(location.href)
+  url.hash = active.value
+  try {
+    await navigator.clipboard.writeText(url.href)
+    copyLabel.value = '链接已复制'
+  } catch {
+    window.prompt('复制章节链接', url.href)
+  }
+  window.clearTimeout(timer)
+  timer = window.setTimeout(() => copyLabel.value = '复制章节链接', 1800)
+}
+function schedule() {
+  if (!frame) frame = requestAnimationFrame(track)
+}
 const links = ref<{ id: string; label: string; depth?: number }[]>([])
 const active = ref('post-start')
 const related = ref<Schema['PostSummary'][]>([])
 let sections: HTMLElement[] = []
 function track() {
-  const offset = (document.querySelector('.site-header')?.clientHeight || 0) + 45
+  frame = 0
+  const top = (document.querySelector('.site-header')?.clientHeight || 0) + 16
+  const offset = top + 28
+  if (article) progress.value = articleProgress(article.getBoundingClientRect(), top, window.innerHeight)
+  if (opened.value && window.innerWidth > 800) sheet.value?.close()
   let current = 'post-start'
   for (const section of sections) {
     if (section.getBoundingClientRect().top <= offset) current = section.id
@@ -18,11 +64,16 @@ function track() {
     current = sections.at(-1)?.id ?? current
   }
   active.value = current
+  void nextTick(reveal)
 }
 function jump(id: string) {
-  const target = document.getElementById(id)
-  target?.focus({preventScroll:true})
-  target?.scrollIntoView()
+  const target = sections.find(section => section.id === id)
+  if (!target) return
+  sheet.value?.close()
+  history.replaceState(history.state, '', '#' + id)
+  target.focus({preventScroll:true})
+  target.scrollIntoView()
+  schedule()
 }
 onMounted(async () => {
   const headings = document.querySelectorAll<HTMLElement>('#post-start .markdown :is(h1,h2,h3)')
@@ -36,26 +87,59 @@ onMounted(async () => {
   if (props.post.kind === 'question') links.value.push({id:'answers', label:'独立答案'})
   links.value.push({id:'comments', label:props.post.kind === 'question' ? '追问与评论' : '评论'})
   sections = links.value.flatMap(link => document.getElementById(link.id) ?? [])
-  track()
-  window.addEventListener('scroll', track, {passive:true})
+  article = document.getElementById('post-start')
+  if (article && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(schedule)
+    observer.observe(article)
+  }
+  window.addEventListener('scroll', schedule, {passive:true})
+  window.addEventListener('resize', schedule)
+  frame = requestAnimationFrame(() => {
+    if (props.resume !== undefined) {
+      window.scrollTo(0, props.resume)
+      emit('restored')
+    } else if (location.hash) jump(location.hash.slice(1))
+    track()
+  })
   const query = new URLSearchParams({ boardId: props.post.boardId, limit: '5' })
   try {
     const page = await apiRequest<Schema['PostPage']>('/posts?' + query)
     related.value = page.items.filter(row => row.id !== props.post.id).slice(0,4)
   } catch { /* Other posts are optional. */ }
 })
-onUnmounted(() => window.removeEventListener('scroll', track))
+onUnmounted(() => {
+  observer?.disconnect()
+  window.removeEventListener('scroll', schedule)
+  window.removeEventListener('resize', schedule)
+  cancelAnimationFrame(frame)
+  window.clearTimeout(timer)
+})
 </script>
 
 <template>
   <aside class="sidebar post-sidebar">
-    <nav class="panel side-card contents" aria-label="本页目录">
-      <h2>本页目录</h2>
-      <a v-for="link in links" :key="link.id" :href="'#'+link.id"
-        :aria-current="link.id === active ? 'location' : undefined"
-        :style="{paddingLeft: (link.depth ? 16 + link.depth * 6 : 12) + 'px'}"
-        @click.prevent="jump(link.id)">{{ link.label }}</a>
-    </nav>
+    <button class="toc-open" aria-haspopup="dialog" @click="showSheet">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M1 3h2m2 0h10M1 8h2m2 0h10M1 13h2m2 0h10"/>
+      </svg>目录 <b>{{ progress }}%</b>
+    </button>
+    <dialog id="toc-sheet" ref="sheet" aria-label="本页目录" @close="opened = false" @click.self="sheet?.close()" />
+    <Teleport to="#toc-sheet" :disabled="!opened">
+      <nav class="panel side-card contents" aria-label="本页目录">
+        <h2>本页目录 <button v-if="opened" type="button" class="plain" @click="sheet?.close()">关闭</button>
+          <button v-else class="plain" aria-live="polite" @click="copyLink">{{ copyLabel }}</button>
+        </h2>
+        <div class="meter">正文阅读进度 <strong>{{ progress }}%</strong></div>
+        <progress aria-label="正文阅读进度" :value="progress" max="100" />
+        <div ref="list" class="chapters">
+          <a v-for="link in links" :key="link.id" :href="'#'+link.id"
+            :aria-current="link.id === active ? 'location' : undefined"
+            :style="{paddingLeft: (link.depth ? 12 + link.depth * 6 : 12) + 'px'}"
+            @click.prevent="jump(link.id)">{{ link.label }}</a>
+        </div>
+        <button v-if="opened" class="plain copy" aria-live="polite" @click="copyLink">{{ copyLabel }}</button>
+      </nav>
+    </Teleport>
     <section v-if="related.length" class="panel side-card related">
       <h2>同板块讨论</h2>
       <RouterLink v-for="row in related" :key="row.id" :to="'/posts/' + row.id">
@@ -67,7 +151,20 @@ onUnmounted(() => window.removeEventListener('scroll', track))
 
 <style scoped>
 .post-sidebar { position: sticky; top: calc(var(--header) + 16px) }
-.contents { max-height: min(45vh, 440px); overflow: auto }
+.toc-open { display: none }
+.chapters { max-height: min(40vh, 370px); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; overflow-wrap: anywhere }
+.meter { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted) }
+.meter strong, .toc-open b, .copy { color: var(--blue); font-variant-numeric: tabular-nums }
+progress { appearance: none; display: block; width: 100%; height: 5px; margin: 7px 0 15px; border: none; border-radius: 3px; background: var(--subtle); overflow: hidden }
+progress::-webkit-progress-bar { background: var(--subtle) }
+progress::-webkit-progress-value { background: var(--blue) }
+progress::-moz-progress-bar { background: var(--blue) }
+.contents a:focus-visible { outline-offset: -2px }
+#toc-sheet { width: 100%; margin: auto 0 0; padding: 0; max-width: none; border-radius: 18px 18px 0 0 }
+#toc-sheet .contents { border: none; padding-bottom: max(16px, env(safe-area-inset-bottom)) }
+#toc-sheet .chapters { max-height: 52dvh }
+#toc-sheet a { padding-block: 10px }
+.copy { margin-top: 12px; width: 100% }
 .contents a { display: block; border-left: 2px solid var(--line); padding: 6px 0; color: var(--muted) }
 .contents [aria-current] { border-color: var(--blue); color: var(--blue); font-weight: 600; background: linear-gradient(90deg, var(--soft), white) }
 .related a { display: block; color: var(--text); padding: 10px 0 }
@@ -77,6 +174,8 @@ onUnmounted(() => window.removeEventListener('scroll', track))
 .post-sidebar a:hover { color: var(--blue); text-decoration: none }
 @media(max-width: 800px) {
   .post-sidebar { position: static; margin-top: 16px }
-  .contents { display: none }
+  .post-sidebar > .contents { display: none }
+  .toc-open { display: flex; align-items: center; gap: 6px; position: fixed; right: 14px; bottom: max(18px, env(safe-area-inset-bottom)); z-index: 3; padding: 10px 14px; font-size: 14px; border-radius: 24px; box-shadow: 0 3px 16px #19396522 }
+  :global(body:has(textarea:focus) .toc-open) { display: none }
 }
 </style>

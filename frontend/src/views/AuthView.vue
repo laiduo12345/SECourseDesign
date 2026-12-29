@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSession } from '../session'
 import { explain } from '../api/client'
 
 const props = defineProps<{ register: boolean }>()
 const session = useSession()
 const router = useRouter()
+const route = useRoute()
 const login = ref('')
 const password = ref('')
 const busy = ref(false)
@@ -24,7 +25,7 @@ async function submit() {
   try {
     await session.authenticate(props.register, { login: login.value, password: password.value })
     // App handles successful sign-in, including resuming a protected receipt.
-    if (props.register) await router.replace('/login')
+    if (props.register) await router.replace({ path: '/login', query: route.query })
   } catch (e) {
     error.value = explain(e)
   } finally {
@@ -44,7 +45,7 @@ async function submit() {
       <button class="primary" :disabled="busy">{{ busy ? '正在提交…' : register ? '注册' : '登录' }}</button>
     </form>
     <p class="muted">{{ register ? '已有账号？' : '没有账号？' }}
-      <RouterLink :to="register ? '/login' : '/register'">{{ register ? '去登录' : '注册账号' }}</RouterLink>
+      <RouterLink :to="{ path: register ? '/login' : '/register', query: route.query }">{{ register ? '去登录' : '注册账号' }}</RouterLink>
     </p>
   </main>
 </template>

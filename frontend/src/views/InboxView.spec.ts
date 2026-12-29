@@ -9,6 +9,7 @@ vi.mock('../session', () => ({ useSession: () => ({ staff: false }) }))
 vi.mock('../api/client', () => ({ apiRequest: vi.fn(), explain: () => '查询失败' }))
 
 const request = vi.mocked(apiRequest)
+const mountInbox = () => mount(InboxView, { global: { stubs: { RouterLink: true } } })
 const message = {
   kind: 'reply', eventKey: 'reply/1', message: '收到回复', read: false,
   archived: false, deliveredAt: '2026-12-27T08:30:00Z',
@@ -29,7 +30,7 @@ afterEach(() => {
 
 it('renders slow polls and continues polling without overlapping requests', async () => {
   request.mockImplementation(() => delayed({ unread: 1, items: [message] }, 5000))
-  const view = mount(InboxView)
+  const view = mountInbox()
   try {
     await vi.advanceTimersByTimeAsync(5000)
     expect(request).toHaveBeenCalledTimes(1)
@@ -44,7 +45,7 @@ it('keeps the archive visible when the previous inbox response arrives late', as
   request.mockImplementation(path => path.includes('archived=true')
     ? delayed({unread: 1, items: []}, 50)
     : delayed({unread: 1, items: [message]}, 300))
-  const view = mount(InboxView)
+  const view = mountInbox()
   try {
     await view.get('section button').trigger('click')
     await vi.advanceTimersByTimeAsync(400)
@@ -62,7 +63,7 @@ it.each([true, false])('ignores an earlier report lookup (failed = %s)', async f
       return value
     })
   })
-  const view = mount(InboxView)
+  const view = mountInbox()
   try {
     for (const id of ['1', '2']) {
       await view.get('input').setValue(id)

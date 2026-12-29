@@ -8,6 +8,8 @@ const items = ref<Draft[]>([])
 const cursor = ref('')
 const loading = ref(false)
 const deleting = ref('')
+const confirmation = ref<HTMLDialogElement>()
+const selected = ref<Draft>()
 const loaded = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -34,11 +36,18 @@ async function load(append = false) {
   }
 }
 
+function requestDelete(draft: Draft) {
+  if (removalKeys.get(draft.draftId)?.version === draft.version) return remove(draft)
+  selected.value = draft
+  confirmation.value?.showModal()
+}
+
 async function remove(draft: Draft) {
   if (loading.value || deleting.value || draft.state !== 'draft') return
+  confirmation.value?.close()
+  selected.value = undefined
   const prior = removalKeys.get(draft.draftId)
   const retry = prior?.version === draft.version
-  if (!retry && !window.confirm('删除这份草稿？删除后无法继续编辑。')) return
   const key = retry ? prior.key : crypto.randomUUID()
   removalKeys.set(draft.draftId, { version: draft.version, key })
   deleting.value = draft.draftId
@@ -66,7 +75,7 @@ onMounted(() => void load())
 <template>
   <main class="panel composer">
     <div class="draft-links">
-      <RouterLink to="/submit">新建稿件</RouterLink>
+      <RouterLink class="primary" to="/submit">新建稿件</RouterLink>
       <RouterLink to="/receipts">我的推荐回执</RouterLink>
     </div>
     <h1>我的草稿箱</h1>
@@ -90,19 +99,35 @@ onMounted(() => void load())
             查看此稿推荐回执
           </RouterLink>
         </div>
-        <button v-if="draft.state === 'draft'" type="button" :disabled="loading || !!deleting"
-          @click="remove(draft)">
-          {{ deleting === draft.draftId ? '正在删除…' : '删除草稿' }}
+        <button v-if="draft.state === 'draft'" class="plain" type="button" :disabled="loading || !!deleting"
+          @click="requestDelete(draft)">
+          {{ deleting === draft.draftId ? '正在删除…' : removalKeys.get(draft.draftId)?.version === draft.version ? '重试删除' : '删除草稿' }}
         </button>
       </li>
     </ul>
     <button v-if="cursor" type="button" :disabled="loading || !!deleting" @click="load(true)">加载更多</button>
+    <dialog ref="confirmation" aria-labelledby="delete-heading" @close="selected = undefined">
+      <h2 id="delete-heading">删除草稿</h2>
+      <p>确定删除《{{ selected?.content.title || '未命名草稿' }}》吗？删除后无法恢复。</p>
+      <div>
+        <button type="button" autofocus @click="confirmation?.close()">取消</button>
+        <button type="button" class="primary" @click="selected && remove(selected)">确认删除</button>
+      </div>
+    </dialog>
   </main>
 </template>
 
 <style scoped>
-.draft-links { display: flex; gap: 18px; flex-wrap: wrap }
-.draft-list { list-style: none; padding: 0 }
+.draft-links { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; font-size: 14px; float: right }
+.draft-list { clear: both; list-style: none; padding: 0 }
+.draft-list li > div > a:first-child { font-weight: 600; color: var(--ink); font-size: 17px }
+.draft-list .muted { font-size: 13px }
+.draft-list .plain { color: var(--danger); font-size: 14px }
+dialog { width: min(420px, 92vw); padding: 24px }
+dialog div { display: flex; gap: 12px; justify-content: end }
+dialog p { margin: 16px 0 22px }
+dialog .primary { background: var(--danger) }
+@media(max-width: 600px) { .draft-links { float: none; margin-bottom: 18px } }
 .draft-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
   gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
 .draft-list li > div { min-width: 0 }

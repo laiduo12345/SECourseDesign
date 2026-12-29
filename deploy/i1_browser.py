@@ -26,10 +26,11 @@ def sign_in(page, credentials, *, register):
         page.locator('input[type="password"]').fill(credentials[1])
         page.locator("form button").click()
         page.wait_for_url(path)
-    expect(button(page, "退出")).to_be_visible()
+    expect(button(page, "账号菜单")).to_be_visible()
 
 
 def logout(page):
+    button(page, "账号菜单").click()
     with page.expect_response(
         lambda r: r.url.endswith("/session") and r.request.method == "DELETE"
     ) as event:
@@ -68,9 +69,12 @@ def snapshot(draft):
 
 def search(page, keyword, tag=None):
     page.goto("/")
-    page.locator('input[type="search"]').fill(keyword)
     if tag:
+        button(page, "筛选").click()
         page.locator('select[aria-label="标签"]').select_option(tag)
+        button(page, "应用筛选").click()
+        expect(page.locator(".chips")).to_contain_text(tag)
+    page.locator('input[type="search"]').fill(keyword)
     with page.expect_response(lambda r: "/api/v1/posts?" in r.url and keyword in r.url) as event:
         button(page, "搜索").click()
     response = event.value

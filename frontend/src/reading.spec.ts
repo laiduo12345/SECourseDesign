@@ -24,7 +24,7 @@ async function setup(request: ReturnType<typeof vi.fn>, path='/') {
     {path:'/posts/:postId',name:'post',component:PostDetailView},
   ]})
   await router.push(path)
-  const wrapper = mount(RouterView,{global:{plugins:[createPinia(),router],stubs:{Discussion:true}}})
+  const wrapper = mount(RouterView,{global:{plugins:[createPinia(),router],stubs:{Discussion:true,PostSidebar:true}}})
   await flushPromises()
   return {wrapper,router}
 }
@@ -85,4 +85,35 @@ it('renders code but excludes raw HTML, images and unsafe link protocols',()=>{
   expect(wrapper.findAll('a')).toHaveLength(1)
   expect(wrapper.get('a').attributes('href')).toBe('https://example.org')
   expect(wrapper.get('pre code').text()).toContain('x < y')
+})
+
+it('uses ranking only on the featured list and clears incompatible filters when changing tabs', async () => {
+  const request = vi.fn().mockResolvedValue(page('1','A'))
+  const { wrapper,router } = await setup(request,'/?tag=SQL&source=test&kind=external')
+  const select = async (name:string) => {
+    await wrapper.findAll('.tabs button').find(b => b.text() === name)!.trigger('click')
+    await flushPromises()
+  }
+  expect(wrapper.get('.tabs').text()).not.toContain('关注')
+  await select('精选')
+  expect(router.currentRoute.value.query).toEqual({entry:'featured',sort:'rank',tag:'SQL'})
+  await select('问答')
+  expect(router.currentRoute.value.query).toEqual({entry:'questions',sort:'latest',tag:'SQL'})
+  await wrapper.get('.chips button').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.query).toEqual({entry:'questions',sort:'latest'})
+  await select('外链')
+  expect(router.currentRoute.value.query).toEqual({entry:'latest',sort:'latest',kind:'external'})
+  expect(request.mock.calls.every(([url]) => !url.includes('cursor='))).toBe(true)
+  wrapper.unmount()
+})
+
+it('uses the library API entry and leaves no invented votes or page totals', async () => {
+  const request = vi.fn().mockResolvedValue(page('1','A'))
+  const { wrapper } = await setup(request,'/?entry=library')
+  expect(request.mock.calls[0][0]).toContain('entry=library')
+  expect(wrapper.get('h1').text()).toBe('知识库')
+  expect(wrapper.find('.votes').exists()).toBe(false)
+  expect(wrapper.get('.message').text()).toContain('加载更多')
+  wrapper.unmount()
 })

@@ -1,53 +1,101 @@
 :root {
-  font-family: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: #19243b;
-  background: #f5f7fb;
-  --blue: #275adb;
-  --ink: #19243b;
-  --line: #e1e6ef;
-  --muted: #62708a;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --blue: #245ce0;
+  --ink: #101b32;
+  --text: #35435a;
+  --line: #dfe6f0;
+  --muted: #5e6d85;
+  --danger: #b42326;
+  --subtle: #f0f4f9;
+  --soft: #edf4ff;
+  --header: 62px;
+  color: var(--ink);
+  background: #f4f6fa;
   font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
 }
 * { box-sizing: border-box }
+html { scroll-padding-top: calc(var(--header) + 16px) }
+html:has(.editor-footer) { scroll-padding-bottom: 90px }
+html:has(dialog[open]) { overflow: hidden }
 body, h1, h2, h3, p { margin: 0 }
-body { font-size: 15px; line-height: 1.65 }
-.wrap { width: min(1120px, 92%); margin: auto }
+body { font-size: 15px; line-height: 1.6 }
+h1 { font-size: 25px; letter-spacing: -.025em; line-height: 1.4 }
+h2 { font-size: 18px }
+.wrap { width: min(1160px, calc(100% - 64px)); margin: auto }
 a { color: var(--blue); text-decoration: none }
-a:hover { text-decoration: underline; text-underline-offset: 4px }
-.site-header { border-bottom: 1px solid var(--line); background: #fff }
-.bar, nav, .brand, .notice { display: flex; align-items: center; gap: 20px }
-.bar { min-height: 70px; justify-content: space-between }
-.brand { font: 750 23px "Segoe UI", sans-serif; letter-spacing: -.9px; gap: 9px; color: var(--ink) }
-.brand svg { color: var(--blue) }
-.brand:hover { text-decoration: none }
-.identity { overflow-wrap: anywhere; color: var(--muted); font-size: 14px }
-button, input, select, textarea { color: inherit; font: inherit; background: white; border: 1px solid #cfd6e3; border-radius: 8px; padding: 9px 13px }
+a:hover { text-decoration: underline; text-underline-offset: 3px }
+button, input, select, textarea { color: inherit; font: inherit; background: white; border: 1px solid #cfd8e6; border-radius: 8px; padding: 8px 12px }
 input, textarea, select { min-width: 0; max-width: 100% }
 textarea { resize: vertical }
 button, select { cursor: pointer }
-button:hover { color: var(--blue); border-color: #98b4fc }
-:focus-visible { outline: 3px solid #6f9eff; outline-offset: 3px }
+button:hover:not(:disabled) { color: var(--blue); border-color: #98b4fc }
+:focus-visible { outline: 3px solid #6790ed; outline-offset: 2px }
 button:disabled { opacity: .55; cursor: default }
-.primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: 8px; border: 0; padding: 9px 21px; font-weight: 600; background: var(--blue); color: white }
-.primary:hover { background: #1544b9; color: white; text-decoration: none }
+.primary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; border: 0; padding: 9px 18px; font-weight: 600; background: var(--blue); color: white }
+.primary:hover:not(:disabled) { background: #1745bb; color: white; text-decoration: none }
 .plain { padding: 4px 0; background: transparent; color: var(--muted); border: 0 }
-.notice { padding: 9px 16px; justify-content: space-between; margin: 18px 0; border-radius: 9px; background: #e6efff; color: #18459e }
+.notice { display: flex; align-items: center; gap: 16px; padding: 9px 16px; justify-content: space-between; margin: 18px 0; border-radius: 9px; background: #e6efff; color: #18459e }
 .muted { color: var(--muted) }
-.error { color: #b02a24 }
-.panel { background: white; border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 4px 16px rgb(26 47 91 / 3%) }
-.auth, .composer { max-width: 440px; padding: clamp(24px,4vw,44px); margin: clamp(38px,10vh,104px) auto }
-.composer { max-width: 780px; margin-top: 36px }
+.error { color: var(--danger) }
+.panel { background: white; border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 2px 5px #0f172a05 }
+dialog { color: var(--ink); border: 0; border-radius: 14px; box-shadow: 0 18px 48px #0f172a2b }
+dialog::backdrop { background: #0f172a66 }
+[aria-invalid=true] { border-color: var(--danger) }
+
+.site-header { position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--line); background: white }
+.bar, .bar nav, .brand, .bell { display: flex; align-items: center }
+.bar { min-height: var(--header); gap: 20px; font-size: 14px; white-space: nowrap }
+.brand { font: 800 20px "Segoe UI",sans-serif; letter-spacing: -.8px; gap: 7px; color: var(--ink) }
+.brand svg { color: var(--blue) }
+.bar a:hover { text-decoration: none }
+.main-nav { gap: 3px; margin-right: auto }
+.main-nav a { font-weight: 600; padding: 7px 12px; border-radius: 8px; color: var(--text) }
+.main-nav a:hover, .main-nav a.chosen { color: var(--blue); background: var(--soft) }
+.search-host { flex: 0 1 332px; min-width: 0 }
+.account { gap: 15px }
+.account .primary { padding: 7px 15px }
+.bell { position: relative; justify-content: center; color: var(--text); width: 36px; height: 39px }
+.bell:hover { color: var(--blue) }
+.bell span { position: absolute; top: 0; right: -3px; min-width: 19px; font-size: 11px; text-align: center; background: var(--blue); color: white; border-radius: 20px; border: 1px solid white }
+.auth, .composer { max-width: 440px; padding: clamp(22px,4vw,40px); margin: clamp(38px,10vh,104px) auto }
+.composer { max-width: 840px; margin: 26px auto 68px; padding: clamp(18px,3vw,32px); overflow-wrap: anywhere }
 .eyebrow { color: var(--blue); font-size: 12px; font-weight: 700; letter-spacing: .16em }
-.auth h1, .composer h1 { margin: 7px 0 24px; font-size: 30px }
-.auth form, .composer form { display: grid; gap: 20px }
-.auth label, .composer label { display: grid; gap: 7px; font-weight: 600 }
-.auth input, .composer input, .composer textarea { font-weight: 400 }
+.auth h1, .composer h1 { margin: 8px 0 22px }
+.auth form, .composer form { display: grid; gap: 18px }
+.auth label, .composer label { display: grid; gap: 6px; font-weight: 600 }
+.auth input, .composer :is(input, select, textarea) { font-weight: 400 }
 .auth .muted { margin-top: 24px; text-align: center; font-size: 14px }
-@media(max-width: 580px) {
-  .bar { gap: 8px; min-height: 62px; flex-wrap: wrap; padding: 10px 0 }
-  nav { gap: 12px; margin-left: auto; flex-wrap: wrap; justify-content: flex-end }
-  .brand { font-size: 19px; gap: 5px }
-  .brand svg { width: 27px }
-  .primary { padding: 8px 14px }
-  .identity { max-width: 68px; font-size: 12px }
+
+@media(max-width: 920px) {
+  .wrap { width: calc(100% - 36px) }
+  .bar { gap: 12px }
+  .account { gap: 9px }
+  .main-nav a { padding-inline: 8px }
+}
+@media(max-width: 760px) {
+  :root { --header: 100px }
+  .wrap { width: calc(100% - 24px) }
+  .bar { min-height: 54px; flex-wrap: wrap; padding: 7px 0; gap: 7px }
+  .brand { font-size: 18px; gap: 4px }
+  .brand svg { width: 24px }
+  .search-host { order: 1; flex: 1 0 100%; margin-bottom: 2px }
+  .account { gap: 7px }
+  .account .primary { padding: 8px 12px }
+  .main-nav { gap: 0 }
+  .main-nav .staff-nav { display: none }
+  .main-nav a { padding: 7px; font-size: 13px }
+  .composer { margin-top: 14px }
+  input, textarea { font-size: 16px }
+}
+@media(max-width: 480px) {
+  .account .primary span { display: none }
+  .account .primary { padding: 9px 10px }
+  .main-nav a:first-child { display: none }
+}
+@media(max-width: 359px) {
+  .bar, .account { gap: 3px }
+  .brand { font-size: 16px }
+  .brand svg { width: 20px }
+  .main-nav a { padding-inline: 4px }
 }

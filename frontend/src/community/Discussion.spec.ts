@@ -21,12 +21,44 @@ it('escapes comments and reloads current adoption after a stale receipt', async 
   await flushPromises()
   expect(wrapper.find('img').exists()).toBe(false)
   expect(wrapper.findAll('article')).toHaveLength(4)
-  await wrapper.findAll('article')[2].get('button').trigger('click')
+  await wrapper.get('#answer-1 button').trigger('click')
   await flushPromises()
   expect(wrapper.findAll('mark')).toHaveLength(1)
-  expect(wrapper.findAll('article')[3].get('mark').text()).toBe('已采纳')
+  expect(wrapper.get('#answer-2 mark').text()).toBe('已采纳')
   expect(request.mock.calls.filter(([path]) => path.endsWith('/answers'))).toHaveLength(2)
   await wrapper.setProps({postId:'2', question:false})
   await flushPromises()
   expect(wrapper.text()).not.toContain('独立答案')
+})
+
+it('keeps top-level and inline inputs separate, including when a long thread is folded', async () => {
+  const writes: unknown[] = []
+  const items = Array.from({length: 5}, (_, index) => ({
+    commentId:String(index + 1), authorId:'1', body:'评论' + index,
+    ...(index ? {parentId:String(index)} : {}),
+  }))
+  const request = async (_path:string, options?: RequestInit) => {
+    if (options) writes.push(JSON.parse(String(options.body)))
+    return { items }
+  }
+  const wrapper = mount(Discussion, { attachTo:document.body, props: {
+    question:false, canWrite:true, isAuthor:false, postId:'1', request:request as any
+  }})
+  try {
+    await flushPromises()
+    expect(wrapper.findAll('#comments article')).toHaveLength(3)
+    await wrapper.get('#comments > form textarea').setValue('另发一条评论')
+    await wrapper.get('.thread .more').trigger('click')
+    expect(wrapper.findAll('.thread .child')).toHaveLength(4)
+    await wrapper.get('#reply-button-5').trigger('click')
+    expect(document.activeElement).toBe(wrapper.get('#reply-text-5').element)
+    await wrapper.get('#reply-text-5').setValue('回复最后一条')
+    await wrapper.get('#reply-button-3').trigger('click')
+    expect(wrapper.get<HTMLTextAreaElement>('#reply-text-3').element.value).toBe('')
+    await wrapper.get('#reply-button-5').trigger('click')
+    await wrapper.get('article form').trigger('submit')
+    await flushPromises()
+    expect(writes).toEqual([{body:'回复最后一条', parentId:'5'}])
+    expect(wrapper.get<HTMLTextAreaElement>('#comments > form textarea').element.value).toBe('另发一条评论')
+  } finally { wrapper.unmount() }
 })

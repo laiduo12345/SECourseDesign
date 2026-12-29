@@ -47,7 +47,7 @@ async function setup(member = '7', post = original, role = 'member', grants: str
     {path:'/members/:memberId', name:'member', component:{template:'<main>成员主页</main>'}},
   ]})
   await router.push('/posts/81')
-  const view = mount(RouterView, {global:{plugins:[pinia,router],stubs:{Discussion:true,ReportForm:true}}})
+  const view = mount(RouterView, {global:{plugins:[pinia,router],stubs:{Discussion:true,ReportForm:true,PostSidebar:true}}})
   await flushPromises()
   async function click(label: string) {
     const button = view.findAll('button').find(b => b.text() === label)

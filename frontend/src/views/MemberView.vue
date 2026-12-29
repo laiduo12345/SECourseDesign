@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { ApiError, apiRequest, explain, writeOptions, type Schema } from '../api/client'
-import { dateText, kindName } from '../posts'
+import { dateText, excerpt, kindName } from '../posts'
+import Avatar from '../components/Avatar.vue'
 import { useSession } from '../session'
 
 const props = defineProps<{ memberId: string }>()
@@ -148,6 +149,7 @@ async function save() {
     <template v-else-if="profile">
       <header class="profile-heading">
         <img v-if="avatar" :src="avatar" alt="" width="64" height="64" referrerpolicy="no-referrer" />
+        <Avatar v-else :seed="memberId" :size="60" />
         <div>
           <h1>{{ profile.profile.nickname }}</h1>
           <p class="muted">{{ profile.publicCount }} 项公开贡献</p>
@@ -189,7 +191,7 @@ async function save() {
           <li v-for="item in items" :key="item.id">
             <RouterLink :to="{ name: 'post', params: { postId: item.id } }">{{ item.title }}</RouterLink>
             <p class="muted">{{ kindName[item.kind] }} · {{ dateText(item.publishedAt) }}</p>
-            <p v-if="item.excerpt">{{ item.excerpt }}</p>
+            <p v-if="item.excerpt" class="excerpt">{{ excerpt(item.excerpt) }}</p>
           </li>
         </ul>
         <button v-if="cursor" type="button" :disabled="worksLoading" @click="loadWorks(true)">加载更多</button>
@@ -200,7 +202,7 @@ async function save() {
 
 <style scoped>
 .member-page { overflow-wrap: anywhere }
-.profile-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+.profile-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-block: 24px 18px }
 .profile-heading h1, .profile-heading p { margin: 0 }
 .profile-heading img { border-radius: 50%; object-fit: cover }
 .profile-heading button { margin-inline-start: auto }
@@ -210,4 +212,6 @@ async function save() {
 .profile-works ul { list-style: none; padding: 0 }
 .profile-works li { border-top: 1px solid var(--line); padding: 12px 0 }
 .profile-works li p { margin: 4px 0 0 }
+.profile-works li > a { color: var(--ink); font-weight: 600; font-size: 17px }
+.profile-works .muted { font-size: 13px }
 </style>

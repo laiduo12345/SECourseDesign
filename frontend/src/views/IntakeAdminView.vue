@@ -383,8 +383,15 @@ async function decide() {
 </template>
 
 <style scoped>
-.intake { overflow-wrap: anywhere }
-.intake > section { display: grid; gap: 12px; margin-top: 28px }
+.intake { overflow-wrap: anywhere; max-width: 1160px; background: transparent; border: none; box-shadow: none; padding: 0; display: grid; gap: 20px; align-items: start }
+.intake h1 { grid-column: 1 / -1; margin: 0 }
+.intake > section { min-width: 0; display: grid; grid-template-columns: minmax(0,1fr); gap: 14px; background: white; padding: clamp(14px, 2vw, 24px); border-radius: 14px; border: 1px solid var(--line) }
+.candidate { font-size: 14px }
+.candidate h3 { font-size: 16px }
+.candidate ul { margin: 0; padding-left: 19px }
+.candidate > button { justify-self: start; color: var(--blue) }
+form.candidate { background: #f7faff; border-color: #c0d3fb }
+@media(min-width: 1000px) { .intake { grid-template-columns: repeat(2,minmax(0,1fr)) } }
 .seed-row, .candidate { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px }
 .actions { display: flex; flex-wrap: wrap; gap: 8px }
 @media (min-width: 640px) {

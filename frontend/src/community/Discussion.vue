@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import type { Schema } from '../api/client'
 import { dateText } from '../posts'
 import Avatar from '../components/Avatar.vue'
+import { useDiscussionInputs } from './discussionInputs'
 
 type Comment = Schema['Comment']
 type Answer = Schema['Answer']
@@ -19,9 +20,7 @@ const props = defineProps<{
 const emit = defineEmits<{ report: [commentId: string] }>()
 const comments = ref<Comment[]>([])
 const answers = ref<Answer[]>([])
-const parent = ref<string>()
-const comment = ref('')
-const replies = ref<Record<string,string>>({})
+const { parent, comment, replies, answer, keys } = useDiscussionInputs(props.postId)
 const expanded = ref(new Set<string>())
 const loading = ref(false)
 const answerLimit = ref(5)
@@ -45,11 +44,9 @@ async function cancelReply(id: string) {
   await nextTick()
   document.getElementById('reply-button-' + id)?.focus()
 }
-const answer = ref('')
 const busy = ref(false)
 const error = ref('')
 let generation = 0
-const keys = new Map<string,string>()
 // A retry can only belong to the latest unconfirmed adoption intent.
 let pendingAdoption: { answerNo: number, key: string } | undefined
 
@@ -114,20 +111,34 @@ async function refresh(version: number) {
   }
 }
 
-watch(() => [props.postId, props.question], () => {
+watch(() => [props.postId, props.question], (_, previous) => {
   comments.value = []
   answers.value = []
-  parent.value = undefined
-  comment.value = answer.value = error.value = ''
-  replies.value = {}
+  if (previous) {
+    parent.value = undefined
+    comment.value = answer.value = ''
+    replies.value = {}
+    keys.clear()
+  }
+  error.value = ''
   expanded.value.clear()
   answerLimit.value = 5
   threadLimit.value = 8
-  keys.clear()
   pendingAdoption = undefined
   busy.value = false
   void refresh(++generation)
 }, {immediate: true})
+
+watch(comments, () => {
+  if (!parent.value) return
+  const thread = threads.value.findIndex(group => group.some(c => c.commentId === parent.value))
+  if (thread < 0) {
+    if (!error.value) parent.value = undefined
+    return
+  }
+  threadLimit.value = Math.max(threadLimit.value, thread + 1)
+  expanded.value.add(threads.value[thread][0].commentId)
+})
 
 function retryRead() {
   error.value = ''

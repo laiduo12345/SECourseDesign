@@ -43,8 +43,16 @@ watch(() => [session.ready, session.memberId, route.name], () => {
 })
 
 async function logout() {
+  if (leaving.value) return
+  const member = session.memberId
   leaving.value = true
   try {
+    // Clearing the session unmounts the editor. Run its route guard while
+    // the current member can still save a draft or cancel the navigation.
+    if (route.name === 'submit' || route.name === 'draft') {
+      const cancelled = await router.replace('/')
+      if (cancelled || member !== session.memberId) return
+    }
     await session.logout()
     await router.replace('/')
   } catch (e) {

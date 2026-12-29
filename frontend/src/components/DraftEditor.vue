@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, useId, watch } from 'vue'
+import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
 import type { Schema } from '../api/client'
 import { kindName } from '../posts'
 import MarkdownBody from './MarkdownBody.vue'
@@ -58,6 +58,26 @@ function readTags(value: string) {
   return [...tags]
 }
 
+const savedForm = ref('')
+const dirty = computed(() => !props.readOnly && JSON.stringify(form) !== savedForm.value)
+function markSaved() {
+  // Public summaries and fields for an inactive kind are never sent with the draft.
+  savedForm.value = JSON.stringify({
+    ...form, summary: '', bodyMarkdown: external.value ? '' : form.bodyMarkdown,
+    privateNotes: external.value ? form.privateNotes : '', originalUrl: external.value ? form.originalUrl : '',
+    source: external.value ? form.source : '', reason: external.value ? form.reason : '',
+  })
+}
+const unsavedExtras = computed(() => {
+  const fields = []
+  if (form.summary) fields.push('外链公开摘要')
+  if (external.value ? form.bodyMarkdown : form.privateNotes || form.originalUrl || form.source || form.reason) {
+    fields.push('切换稿件类型前填写的内容')
+  }
+  return fields.join('和')
+})
+defineExpose({ dirty, unsavedExtras, markSaved, prepareSave: () => prepare('save') })
+
 watch(() => props.initial, draft => {
   Object.assign(form, {
     kind: draft?.kind ?? 'article',
@@ -72,6 +92,7 @@ watch(() => props.initial, draft => {
     reason: draft?.reason ?? '',
   })
   clearErrors()
+  markSaved()
 }, { immediate: true })
 
 function validOriginalUrl(value: string) {
@@ -83,7 +104,7 @@ function validOriginalUrl(value: string) {
   }
 }
 
-async function emitDraft(action: 'save' | 'submit') {
+async function prepare(action: 'save' | 'submit') {
   if (props.busy || props.readOnly) return
   clearErrors()
   const draft: Draft = {
@@ -120,6 +141,12 @@ async function emitDraft(action: 'save' | 'submit') {
     return
   }
 
+  return draft
+}
+
+async function emitDraft(action: 'save' | 'submit') {
+  const draft = await prepare(action)
+  if (!draft) return
   if (action === 'save') emit('save', draft)
   else if (external.value && form.summary.trim()) emit('submit', draft, form.summary.trim())
   else emit('submit', draft)

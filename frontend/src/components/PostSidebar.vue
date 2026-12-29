@@ -71,11 +71,42 @@ function track() {
 function jump(id: string) {
   const target = sections.find(section => section.id === id)
   if (!target) return
-  sheet.value?.close()
+  if (sheet.value?.open) sheet.value.close()
   history.replaceState(history.state, '', '#' + id)
   target.focus({preventScroll:true})
   target.scrollIntoView()
   schedule()
+}
+let cancelRestore: (() => void) | undefined
+function restorePosition() {
+  const y = props.resume
+  const anchor = location.hash.slice(1)
+  const align = () => {
+    if (y !== undefined) window.scrollTo(0, y)
+    else if (anchor) jump(anchor)
+    schedule()
+  }
+  if (y !== undefined) emit('restored')
+  // Until the first batch of answers renders, the comment section is too high.
+  const discussion = document.querySelector('.discussion[aria-busy="true"]')
+  const belowArticle = y !== undefined
+    ? y + window.innerHeight > (article?.getBoundingClientRect().bottom ?? 0) + window.scrollY
+    : anchor === 'comments' || anchor === 'answers'
+  if (!discussion || !belowArticle) return align()
+  const events = new AbortController()
+  const pending = new MutationObserver(() => {
+    if (discussion.getAttribute('aria-busy') === 'true') return
+    cancelRestore?.()
+    align()
+  })
+  cancelRestore = () => {
+    pending.disconnect()
+    events.abort()
+  }
+  pending.observe(discussion, { attributes: true, attributeFilter: ['aria-busy'] })
+  for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+    window.addEventListener(event, cancelRestore, { signal: events.signal, passive: true })
+  }
 }
 onMounted(async () => {
   const headings = document.querySelectorAll<HTMLElement>('#post-start .markdown :is(h1,h2,h3)')
@@ -97,10 +128,7 @@ onMounted(async () => {
   window.addEventListener('scroll', schedule, {passive:true})
   window.addEventListener('resize', schedule)
   frame = requestAnimationFrame(() => {
-    if (props.resume !== undefined) {
-      window.scrollTo(0, props.resume)
-      emit('restored')
-    } else if (location.hash) jump(location.hash.slice(1))
+    restorePosition()
     track()
   })
   const query = new URLSearchParams({ boardId: props.post.boardId, limit: '5' })
@@ -110,6 +138,7 @@ onMounted(async () => {
   } catch { /* Other posts are optional. */ }
 })
 onUnmounted(() => {
+  cancelRestore?.()
   observer?.disconnect()
   window.removeEventListener('scroll', schedule)
   window.removeEventListener('resize', schedule)

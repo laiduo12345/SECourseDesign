@@ -117,8 +117,11 @@ def after(cursor, scope, numeric):
 
 
 def posts(
-    request, *, entry, q, board, kind, tag, quality, source, sort, cursor, limit, author
+    request, *, entry, q, board, kind, tag, quality, source, sort, cursor, limit, author,
+    page_number=None,
 ):
+    if page_number is not None and cursor:
+        raise invalid()
     if any("\x00" in field for field in (q, tag, source) if field):
         raise invalid()
     conditions = ["p.publication_state = 'public'"]
@@ -167,6 +170,9 @@ def posts(
         params["q"] = q
 
     with request.app.state.engine.connect() as db:
+        if page_number is not None:
+            # Count and page must describe the same visible set, including follows.
+            db.execution_options(isolation_level="REPEATABLE READ")
         if entry == "following":
             params["viewer"] = require_member(db, request)
             conditions.append("""(
@@ -182,13 +188,22 @@ def posts(
             params["stamp"], params["key"] = after(cursor, scope, entry == "featured")
             conditions.append(f"({order}, p.id) < (:stamp, :key)")
 
+        total = None
+        params["skip"] = 0
+        if page_number is not None:
+            total = db.scalar(
+                text(f"SELECT count(*) FROM posts p {joins} WHERE {' AND '.join(conditions)}"),
+                params,
+            )
+            params["skip"] = min(page_number - 1, max(total - 1, 0) // limit) * limit
+
         # Select keys first so neither multi-tag matches nor rendering fields change pagination.
         rows = db.execute(
             text(f"""
             WITH page AS (
                 SELECT p.id, {order} AS sort_key FROM posts p {joins}
                 WHERE {" AND ".join(conditions)}
-                ORDER BY sort_key DESC, p.id DESC LIMIT :size
+                ORDER BY sort_key DESC, p.id DESC LIMIT :size OFFSET :skip
             )
             SELECT {FIELDS}, left({BODY}, 180) AS body, page.sort_key
             FROM page JOIN posts p ON p.id = page.id {JOINS}
@@ -197,7 +212,7 @@ def posts(
             params,
         ).all()
 
-    page = PostPage(items=[summary(row) for row in rows[:limit]])
+    page = PostPage(items=[summary(row) for row in rows[:limit]], total=total)
     if len(rows) > limit:
         last = rows[limit - 1]
         value = last.sort_key if entry == "featured" else last.sort_key.isoformat()

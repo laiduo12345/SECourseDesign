@@ -4,6 +4,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { apiRequest, explain, type Schema } from '../api/client'
 import { useSession } from '../session'
 import Avatar from '../components/Avatar.vue'
+import PageNav from '../components/PageNav.vue'
 import FeedFilters from '../components/FeedFilters.vue'
 import SearchBox from '../components/SearchBox.vue'
 import PostStatus from '../components/PostStatus.vue'
@@ -30,9 +31,14 @@ const catalogError = ref('')
 const items = ref<Schema['PostSummary'][]>([])
 const busy = ref(false)
 const error = ref('')
-const cursor = ref('')
+const sizes = [10, 20, 50]
+const size = ref(10)
+const page = ref(1)
+const total = ref(0)
+const results = ref<HTMLElement>()
+let focusPage = false
 let current = 0
-let pages = 0
+let correcting: { token: number; path: string } | undefined
 const applied = reactive({...defaultFilters})
 const hasChanges = computed(() => form.q !== applied.q)
 const boardNames = computed(() => Object.fromEntries(catalog.value.boards.map(b => [b.id,b.name])))
@@ -69,44 +75,59 @@ async function catalogLoad() {
     catalogError.value = explain(e)
   }
 }
-async function page(token: number) {
-  const params = new URLSearchParams(query(applied))
-  if (cursor.value) params.set('cursor', cursor.value)
-  const result = await apiRequest<Schema['PostPage']>('/posts?' + params)
-  if (token !== current) return
-  items.value.push(...result.items)
-  cursor.value = result.nextCursor || ''
-  pages++
+function pageQuery(n: number, limit: number) {
+  return { ...(n > 1 && {page:String(n)}), ...(limit !== sizes[0] && {limit:String(limit)}) }
 }
-async function load(append = false) {
-  if (append && (busy.value || !cursor.value || hasChanges.value)) return
+function go(n: number, limit = size.value) {
+  if (busy.value || hasChanges.value) return
+  focusPage = true
+  void router.push({ path:'/', query:{...query(applied), ...pageQuery(n, limit)} })
+}
+async function load() {
   const token = ++current
-  const restore = !append && position.url === route.fullPath
-  const count = restore ? position.pages : 1
-  if (!append) {
-    items.value = []
-    cursor.value = ''
-    pages = 0
-  }
+  const restore = position.url === route.fullPath && position.member === (session.memberId || '')
+  items.value = []
+  total.value = 0
   busy.value = true
   error.value = ''
   try {
-    for (let i = 0; i < count; i++) {
-      await page(token)
-      if (current !== token || !cursor.value) break
+    const params = new URLSearchParams({...query(applied), page:String(page.value), limit:String(size.value)})
+    const result = await apiRequest<Schema['PostPage']>('/posts?' + params)
+    if (current !== token) return
+    total.value = result.total ?? result.items.length
+    const last = Math.max(1, Math.ceil(total.value / size.value))
+    if (page.value > last) {
+      // The server already clamped this response to its last visible page.
+      // Only normalize the URL. A second read could see a different snapshot.
+      const target = {path:'/', query:{...query(applied), ...pageQuery(last, size.value)}}
+      correcting = { token, path: router.resolve(target).fullPath }
+      try {
+        await router.replace(target)
+      } finally {
+        if (correcting?.token === token) correcting = undefined
+      }
+      if (token !== current) return
+      page.value = last
     }
-    if (restore && current === token) {
-      await nextTick()
-      document.getElementById(position.focus)?.focus({preventScroll: true})
-      window.scrollTo(0, position.scroll)
+    items.value = result.items
+    busy.value = false
+    await nextTick()
+    if (current !== token) return
+    if (restore) {
+      const link = document.getElementById(position.focus)
+      if (link) {
+        link.focus({preventScroll: true})
+        window.scrollTo(0, position.scroll)
+      } else results.value?.focus()
+    } else if (focusPage) {
+      results.value?.focus({preventScroll: true})
     }
+    position.url = ''
+    focusPage = false
   } catch (e) {
     if (current === token) error.value = explain(e)
   } finally {
-    if (current === token) {
-      busy.value = false
-      if (restore) position.url = ''
-    }
+    if (current === token) busy.value = false
   }
 }
 
@@ -118,7 +139,7 @@ function apply(changes: Partial<Filters> = {}) {
     filters.sort = 'rank'
     filters.quality = ''
   } else if (filters.sort === 'rank') filters.sort = 'latest'
-  const target = { path:'/', query:query(filters) }
+  const target = { path:'/', query:{...query(filters), ...pageQuery(1, size.value)} }
   if (router.resolve(target).fullPath === route.fullPath) {
     Object.assign(form, filters)
     void load()
@@ -134,7 +155,8 @@ function switchEntry(entry: string) {
   const external = entry === 'external'
   apply({ entry: external ? 'latest' : entry, kind: external ? 'external' : '', source: '', sort: 'latest' })
 }
-watch(() => route.fullPath, () => {
+watch(() => route.fullPath, path => {
+  if (correcting?.token === current && correcting.path === path) return
   const next = {...defaultFilters}
   for (const key of Object.keys(next) as (keyof Filters)[]) {
     const value = route.query[key]
@@ -142,16 +164,19 @@ watch(() => route.fullPath, () => {
   }
   if (route.name !== 'home') return
   if (next.entry === 'following' && !session.memberId) {
-    void router.replace({ path: '/', query: { ...route.query, entry: 'latest' } })
+    void router.replace({ path: '/', query: { ...route.query, page:undefined, entry: 'latest' } })
     return
   }
   Object.assign(form, next)
   Object.assign(applied, next)
+  const n = Number(route.query.page)
+  page.value = Number.isInteger(n) && n > 0 && n <= 2147483647 ? n : 1
+  size.value = sizes.find(v => String(v) === route.query.limit) ?? sizes[0]
   void load()
 }, {immediate:true})
 onBeforeRouteLeave(to => {
   if (to.name === 'post') {
-    Object.assign(position, {url:route.fullPath, pages:Math.max(pages,1), scroll:window.scrollY, focus:'post-' + to.params.postId})
+    Object.assign(position, {url:route.fullPath, member:session.memberId || '', scroll:window.scrollY, focus:'post-' + to.params.postId})
   }
 })
 onBeforeUnmount(() => { ++current })
@@ -193,7 +218,7 @@ void catalogLoad()
           </button>
           <button class="plain" @click="clear">清除全部</button>
         </div>
-        <ul class="results">
+        <ul ref="results" class="results" tabindex="-1" :aria-label="'帖子列表第 ' + page + ' 页'">
           <li v-for="item in items" :key="item.id">
             <RouterLink v-if="item.authorId" :to="'/members/' + item.authorId" tabindex="-1" aria-hidden="true">
               <Avatar :seed="item.authorId" />
@@ -224,16 +249,15 @@ void catalogLoad()
         </ul>
         <div class="message" aria-live="polite">
           <p v-if="busy" role="status">正在加载…</p>
-          <p v-else-if="error" role="alert">{{ error }} <button @click="load(!!cursor && !hasChanges)">重试</button></p>
+          <p v-else-if="error" role="alert">{{ error }} <button @click="load()">重试</button></p>
           <button v-else-if="hasChanges" @click="apply()">应用新条件</button>
           <div v-else-if="!items.length" class="empty">
             <h2>{{ emptyTitle }}</h2>
             <button v-if="chips.length" @click="clear">清除筛选</button>
             <RouterLink v-else-if="library || form.entry !== 'latest'" to="/">浏览最新帖子 →</RouterLink>
           </div>
-          <template v-else-if="cursor">
-            <span>已显示 {{ items.length }} 篇</span><button @click="load(true)">加载更多</button>
-          </template>
+          <PageNav v-else-if="total > sizes[0] || size !== sizes[0]" label="帖子" :page="page" :size="size" :total="total"
+            :sizes="sizes" @go="go" @resize="go(1, $event)" />
           <p v-else>已显示全部 {{ items.length }} 篇帖子</p>
         </div>
       </section>

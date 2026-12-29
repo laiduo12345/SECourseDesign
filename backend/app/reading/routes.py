@@ -48,6 +48,7 @@ def posts(
     source: NonEmpty | Absent = None,
     sort: Literal["latest", "updated", "rank"] = "latest",
     cursor: NonEmpty | Absent = None,
+    page: Annotated[int, Query(ge=1, le=2147483647)] | Absent = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     authorId: Identifier | Absent = None,
 ) -> PostPage:
@@ -62,6 +63,7 @@ def posts(
         source=source,
         sort=sort,
         cursor=cursor,
+        page_number=page,
         limit=limit,
         author=authorId,
     )

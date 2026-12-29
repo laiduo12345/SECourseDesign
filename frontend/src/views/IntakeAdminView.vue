@@ -27,6 +27,7 @@ const batchError = ref('')
 const batchAttempt = ref<WriteAttempt<Schema['SeedBatch']>>()
 const batchResults = ref<Receipt[]>([])
 const candidates = ref<Candidate[]>([])
+const activeCursor = ref('')
 const nextCursor = ref<string>()
 const queueBusy = ref(false)
 const queueError = ref('')
@@ -95,9 +96,10 @@ function reconcileSelection() {
     return
   }
   const id = selected.value.candidateId
+  remember()
   selected.value = candidates.value.find(item => item.candidateId === id)
   if (!selected.value) {
-    drafts.delete(id)
+    // A new arrival can move an unresolved item onto another cursor page.
     opened.value = false
     selectionNotice.value = '候选 #' + id + ' 已不在当前待审列表，请重新选择。'
   }
@@ -117,7 +119,7 @@ async function loadBoards() {
   }
 }
 
-async function loadQueue(cursor?: string) {
+async function loadQueue(cursor = activeCursor.value): Promise<void> {
   if (!admin.value) return
   const version = accessVersion
   const request = ++queueRequest
@@ -128,7 +130,18 @@ async function loadQueue(cursor?: string) {
   try {
     const page = await apiRequest<Schema['CandidatesPage']>('/candidates?' + query)
     if (!hasAccess(version) || request !== queueRequest) return
-    candidates.value = page.items.filter(item => item.status === 'pending')
+    const pending = page.items.filter(item => item.status === 'pending')
+    if (cursor && !pending.length && !decisionAttempt.value) {
+      await loadQueue('')
+      return
+    }
+    if (cursor !== activeCursor.value && !decisionAttempt.value) {
+      remember()
+      selected.value = undefined
+      opened.value = false
+    }
+    activeCursor.value = cursor
+    candidates.value = pending
     nextCursor.value = page.nextCursor
     reconcileSelection()
   } catch (e) {
@@ -158,6 +171,7 @@ watch(admin, granted => {
   batchAttempt.value = undefined
   batchResults.value = []
   candidates.value = []
+  activeCursor.value = ''
   nextCursor.value = undefined
   selected.value = undefined
   decisionAttempt.value = undefined
@@ -283,6 +297,8 @@ async function decide(confirmed = false) {
   }
   const version = accessVersion
   const { data, key } = decisionAttempt.value
+  // Keep the only valid retry accessible if the viewport becomes narrow.
+  opened.value = true
   decisionBusy.value = true
   decisionError.value = ''
   try {
@@ -308,8 +324,8 @@ async function decide(confirmed = false) {
     if (isWriteRejected(e)) {
       decisionAttempt.value = undefined
       reconcileSelection()
-      if (e instanceof ApiError && e.status === 409) await loadQueue()
-      if (!hasAccess(version)) return
+      if (e instanceof ApiError && [404,409].includes(e.status)) await loadQueue()
+      if (!hasAccess(version) || selected.value?.candidateId !== candidate.candidateId) return
     }
     decisionError.value = decisionAttempt.value ? '暂时未确认裁定结果，请重试同一次裁定。' : explain(e)
   } finally {
@@ -397,8 +413,9 @@ async function decide(confirmed = false) {
               <span>{{ origin(item.originalUrl) || item.attribution || '未提供有效网址' }}</span>
               <em v-if="item.matches.length">{{ item.matches.length }} 篇相似原文</em>
             </button>
-            <div v-if="nextCursor" class="actions">
-              <button :disabled="queueBusy || !!decisionAttempt || decisionBusy" @click="cancelDecision(); loadQueue(nextCursor)">下一页 →</button>
+            <div v-if="activeCursor || nextCursor" class="actions pages">
+              <button v-if="activeCursor" :disabled="queueBusy || !!decisionAttempt || decisionBusy" @click="loadQueue('')">回到首批</button>
+              <button v-if="nextCursor" :disabled="queueBusy || !!decisionAttempt || decisionBusy" @click="loadQueue(nextCursor)">下一页 →</button>
             </div>
           </section>
 

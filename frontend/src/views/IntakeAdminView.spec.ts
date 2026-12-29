@@ -297,3 +297,43 @@ it('keeps candidate drafts separate and confirms the chosen match without writin
     expect(handler).toHaveBeenCalledOnce()
   } finally {view.unmount(); vi.unstubAllGlobals()}
 })
+
+it('refreshes the active cursor and retains reasons when moving through the queue',async()=>{
+  const handler=vi.fn(async (path:string)=>path===queuePath
+    ? answer({items:[sample],nextCursor:'3'})
+    : answer({items:[{...sample,candidateId:'2',title:'下一页候选'}]}))
+  const view=await setupQueue(handler)
+  try {
+    await view.get('.review textarea').setValue('第一条的理由')
+    await view.get('.pages button').trigger('click')
+    await flushPromises()
+    expect(view.get('#decision-heading').text()).toBe('下一页候选')
+    await view.get('.review select').setValue('return')
+    await view.get('.review textarea').setValue('第二条的理由')
+    await view.get(refreshButton).trigger('click')
+    await flushPromises()
+    expect(handler.mock.calls.at(-1)?.[0]).toBe(queuePath+'&cursor=3')
+    expect(view.get<HTMLTextAreaElement>('.review textarea').element.value).toBe('第二条的理由')
+    expect(view.get<HTMLSelectElement>('.review select').element.value).toBe('return')
+    await view.get('.pages button').trigger('click')
+    await flushPromises()
+    expect(view.get<HTMLTextAreaElement>('.review textarea').element.value).toBe('第一条的理由')
+  } finally {view.unmount();vi.unstubAllGlobals()}
+})
+
+it('keeps an unconfirmed desktop decision visible if the viewport narrows',async()=>{
+  const view=await setupQueue(async path=>{
+    if (path===queuePath) return answer({items:[sample]})
+    throw new Error('offline')
+  })
+  try {
+    // Desktop renders the first detail without an explicit selection.
+    await view.get('.review select').setValue('return')
+    await view.get('.review textarea').setValue('需补充资料')
+    await view.get(formSelector).trigger('submit')
+    await view.get('dialog .primary').trigger('click')
+    await flushPromises()
+    expect(view.get('.workspace').classes()).toContain('opened')
+    expect(view.get('.review [type=submit]').text()).toBe('重试裁定')
+  } finally {view.unmount();vi.unstubAllGlobals()}
+})

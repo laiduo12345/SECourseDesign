@@ -43,6 +43,8 @@ python db/verify.py
 
 ## 开发库、迁移基线与 I1 样本
 
+课堂展示使用[独立演示库](../deploy/README.md#local-demo)。[演示入口](../backend/samples/demo.py)在同一个事务中从 [01_base.sql](demo/01_base.sql) 开始加载数据、调用业务服务并[校验初始数据](demo/verify.sql)。脚本依赖临时表和运行时生成的口令散列，请通过入口运行。下文的 I1 小样本用于独立验收。
+
 基线 DDL 仍以 [schema.sql](schema.sql) 为准。Alembic 的 [基线迁移](../backend/migrations/versions/0001_i1_baseline.py) 使用其冻结副本 [0001_i1_baseline.sql](../backend/migrations/sql/0001_i1_baseline.sql)。配置入口是 [alembic.ini](../backend/alembic.ini)，[环境变量样例](../.env.example)分别列出迁移连接和应用连接。**开发库**（`devforum`）与**测试库**（`devforum_test`）使用不同角色和连接，互不复用。
 
 | 连接 | 用途 | 约束 |

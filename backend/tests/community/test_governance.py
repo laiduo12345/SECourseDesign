@@ -94,6 +94,8 @@ def test_closure_and_restoration(actors, db):
     assert get(owner, url)["items"] == []
     for client in (reader, owner):
         assert sum(x["kind"] == "closed" for x in get(client, "/inbox")["items"]) == 1
+    assert "objectKey" not in get(reader, "/inbox")["items"][0]
+    assert get(owner, "/inbox")["items"][0]["objectKey"] == "report/" + report["reportId"]
     send(
         other,
         "/moderation-decisions/" + decision["decisionId"] + "/restoration",
@@ -156,6 +158,8 @@ def test_scope_and_stale_decision(actors, db):
     send(mod, path, data)
     send(mod, restore, dict(reason="旧决定"), code=409)
     get(reader, "/posts/" + pid, 404)
+    restored = next(i for i in get(owner, "/inbox")["items"] if i["kind"] == "restore")
+    assert "postTitle" not in restored and "postId" not in restored
 
 
 def test_delivery_budget(actors):
@@ -203,7 +207,15 @@ def test_delivery_budget(actors):
         send(reader, "/inbox/actions", dict(eventKey=event, action="read"))["unread"]
         == 19
     )
+    page = get(reader, "/inbox?unreadOnly=true&limit=2")
+    assert page["total"] == 19 and len(page["items"]) == 2
+    rest = get(reader, "/inbox?unreadOnly=true&cursor=" + page["nextCursor"])
+    assert len(rest["items"]) == 17
+    assert all(not item["read"] for item in page["items"] + rest["items"])
+    adopted = next(i for i in inbox["items"] if i["kind"] == "adoption")
+    assert adopted["postId"] and adopted["postTitle"]
     assert send(reader, "/inbox/actions", dict(action="read_all"))["unread"] == 0
+    assert get(reader, "/inbox?unreadOnly=true")["items"] == []
     send(reader, "/inbox/actions", dict(eventKey=event, action="archive"))
     assert [
         item["eventKey"] for item in get(reader, "/inbox?archived=true")["items"]
@@ -213,6 +225,22 @@ def test_delivery_budget(actors):
     first = get(reader, "/inbox?limit=5")
     second = get(reader, "/inbox?limit=5&cursor=" + first["nextCursor"])
     assert len({i["eventKey"] for i in first["items"] + second["items"]}) == 10
+
+
+def test_inbox_resolves_full_bigint_range_without_linking_missing_adoptions(actors, db):
+    from backend.app.delivery import deliver
+
+    owner, reader, _, _ = actors
+    with db.begin():
+        db.exec_driver_sql("ALTER TABLE posts ALTER COLUMN id RESTART WITH 1000000000000000001")
+    pid = question(owner)
+    send(reader, f"/posts/{pid}/comments", {"body": "回复"}, code=201)
+    with db.begin():
+        deliver(db, "adoption", 99, pid, [1])
+        deliver(db, "reply", 100, "post/9223372036854775808", [1])
+    page = get(owner, "/inbox")
+    assert page["total"] == page["unread"] == 3
+    assert [row["postId"] for row in page["items"] if "postId" in row] == [pid]
 
 
 def test_replayed_event_does_not_reset_read_state(actors, db):
@@ -229,6 +257,7 @@ def test_replayed_event_does_not_reset_read_state(actors, db):
 
     replay()
     first = get(owner, "/inbox")
+    assert first["items"][0]["postId"] == str(pid)
     assert first["unread"] == len(first["items"]) == 1
     send(owner, "/inbox/actions", dict(action="read", eventKey=f"reply/{event}"))
     replay()

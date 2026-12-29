@@ -22,8 +22,8 @@ watch(() => session.suspended, paused => {
 const library = computed(() => route.name === 'home' && route.query.entry === 'library')
 const searchHost = ref<HTMLElement>()
 provide('searchHost', searchHost)
-watch(() => [session.memberId, route.name], async (_, __, onCleanup) => {
-  if (!session.memberId || route.name === 'inbox') return
+watch(() => [session.memberId, route.name, route.hash === '#governance'], async (_, __, onCleanup) => {
+  if (!session.memberId || (route.name === 'inbox' && route.hash !== '#governance')) return
   let active = true
   onCleanup(() => { active = false })
   try {

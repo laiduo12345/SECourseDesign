@@ -236,6 +236,7 @@ def reports(
     request: Request,
     boardId: Identifier | None = None,
     status: State | None = None,
+    closed: bool | None = None,
     cursor: Cursor = None,
     limit: Limit = 20,
     start: datetime | None = Query(None, alias="from"),
@@ -259,6 +260,19 @@ def reports(
             if value is not None:
                 filters.append(cond)
                 params[name] = value
+        counts = db.execute(
+            text(
+                """SELECT count(*) FILTER (WHERE r.status!='closed') AS pending,
+                count(*) FILTER (WHERE r.status='closed') AS closed
+                FROM reports r LEFT JOIN comments c ON r.comment_id=c.id
+                JOIN posts p ON p.id=coalesce(r.post_id,c.post_id) WHERE """
+                + " AND ".join(filters)
+            ),
+            params,
+        ).one()
+        if closed is not None:
+            filters.append("(r.status='closed')=:closed")
+            params["closed"] = closed
         if cursor:
             filters.append(
                 "(r.priority,r.id)<(SELECT priority,id FROM reports WHERE id=:cursor)"
@@ -292,7 +306,7 @@ def reports(
                     priority=r.priority,
                 )
             )
-        result = {"items": items}
+        result = {"items": items, "pendingCount": counts.pending, "closedCount": counts.closed}
         if len(rows) > limit:
             result["nextCursor"] = str(rows[limit - 1].id)
         return result

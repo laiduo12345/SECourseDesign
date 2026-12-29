@@ -2,7 +2,7 @@
 
 DevForum 面向分享工程经验的开发者。成员可以撰写复盘、推荐站外原文、参与问答，版主和管理员负责内容治理。
 
-[从零部署](deploy/README.md) · [CI 状态](https://github.com/laiduo12345/SECourseDesign/actions) · [里程碑](https://github.com/laiduo12345/SECourseDesign/milestones) · [版本标签](https://github.com/laiduo12345/SECourseDesign/tags) · [贡献图](https://github.com/laiduo12345/SECourseDesign/graphs/contributors)
+[本机演示与账号](deploy/README.md#本机演示) · [从零部署](deploy/README.md) · [CI 状态](https://github.com/laiduo12345/SECourseDesign/actions) · [里程碑](https://github.com/laiduo12345/SECourseDesign/milestones) · [版本标签](https://github.com/laiduo12345/SECourseDesign/tags) · [贡献图](https://github.com/laiduo12345/SECourseDesign/graphs/contributors)
 
 ## 项目章程
 

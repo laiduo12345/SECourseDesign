@@ -140,3 +140,71 @@ it('restores inputs across a visibility recheck but never transfers them to a di
     expect(wrapper.find('#reply-text-1').exists()).toBe(false)
   } finally { wrapper.unmount(); vi.restoreAllMocks() }
 })
+
+it('keeps drafts behind a recovery dialog only for the same member', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.open=true }
+  HTMLDialogElement.prototype.close = function () { this.open=false }
+  const state = createPinia()
+  const session = useSession(state)
+  let member = '2'
+  vi.stubGlobal('fetch', async (url:string) => {
+    if (url.endsWith('/session')) {
+      if (!member) throw new Error('offline')
+      return response({memberId:member,csrfToken:'verified'})
+    }
+    return response(url.endsWith('/catalog') ? catalog : {unread:0})
+  })
+  const router = createRouter({ history:createMemoryHistory(), routes:[
+    {path:'/',name:'home',component:{template:'<main/>'}},
+    {path:'/submit',name:'submit',component:DraftView,meta:{memberOnly:true}},
+    ...['login','register','drafts','receipts','inbox','members/:memberId'].map(path => ({
+      path:'/'+path, component:{template:'<main />'},
+    })),
+  ]})
+  await router.push('/submit')
+  const view = mount(App,{global:{plugins:[state,router]}})
+  try {
+    await flushPromises()
+    await view.get('textarea').setValue('草稿')
+    for (const next of ['2','3']) {
+      member = ''
+      await session.restore()
+      expect(view.get<HTMLDialogElement>('dialog[aria-labelledby="recover-title"]').element.open).toBe(true)
+      expect(view.get('textarea').isVisible()).toBe(false)
+      await router.push('/')
+      expect(router.currentRoute.value.path).toBe('/submit')
+      expect(view.find('dialog[aria-labelledby="leave-title"][open]').exists()).toBe(false)
+      member = next
+      await session.restore()
+      await flushPromises()
+      expect(view.get('textarea').element.value).toBe(next==='2' ? '草稿' : '')
+    }
+  } finally { view.unmount() }
+})
+
+it('waits for session recovery before consuming the original scroll position', async()=>{
+  vi.spyOn(document,'hidden','get').mockReturnValue(false)
+  const y = vi.spyOn(window,'scrollY','get').mockReturnValue(5310)
+  let reads=0
+  vi.stubGlobal('fetch',async (url:string)=>{
+    if (url.endsWith('/catalog')) return response(catalog)
+    if (url.includes('/comments?')) return response({items:[]})
+    if (url.endsWith('/session')) throw new Error('offline')
+    reads++
+    return response({version:1,summary:{id:'1',title:'原帖',kind:'article',tags:[],boardId:'1',publishedAt:'2026-01-01'}})
+  })
+  const {wrapper}=await setup('/posts/1')
+  try {
+    const session=useSession()
+    session.ready=true
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flushPromises()
+    expect(session.suspended).toBe(true)
+    expect(reads).toBe(1)
+    y.mockReturnValue(0)
+    session.$patch({ready:true,suspended:false})
+    await flushPromises()
+    expect(reads).toBe(2)
+    expect(wrapper.get('post-sidebar-stub').attributes('resume')).toBe('5310')
+  } finally {wrapper.unmount();vi.restoreAllMocks()}
+})

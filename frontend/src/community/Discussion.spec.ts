@@ -64,3 +64,33 @@ it('keeps top-level and inline inputs separate, including when a long thread is 
     expect(wrapper.get<HTMLTextAreaElement>('#comments > form textarea').element.value).toBe('另发一条评论')
   } finally { wrapper.unmount() }
 })
+
+it.each([['answer-2','write-answer'],['comment-3','write-comment'],['reply-2-9-3-12','reply-text-12']])(
+  'resumes a login intent after asynchronous pages resolve (%s)', async (intent, id) => {
+    const request = vi.fn(async (path:string) => path.includes('threadId=9')
+      ? {items:[{commentId:'9',authorId:'1',replyCount:12},{commentId:'12',authorId:'2',parentId:'9'}],total:12}
+      : {items:path.includes('comments') ? [{commentId:'9',authorId:'1',replyCount:12}] : [],total:30})
+    const view = mount(Discussion,{attachTo:document.body,props:{
+      question:true,canWrite:true,isAuthor:false,postId:'1',intent:'#write-'+intent,request:request as any,
+    }})
+    try {
+      await flushPromises()
+      expect(document.activeElement?.id).toBe(id)
+      expect(view.emitted('resumed')).toHaveLength(1)
+      expect(request.mock.calls.some(([path])=>path.includes('page='+intent.split('-')[1]))).toBe(true)
+    } finally { view.unmount() }
+  })
+
+it.each([true,false])('focuses an explanation when a reply cannot be resumed (locked=%s)',async locked=>{
+  const view=mount(Discussion,{attachTo:document.body, props:{
+    question:true,canWrite:!locked,locked,isAuthor:false,postId:'1',intent:'#write-reply-1-9-1-12',
+    request:vi.fn(async()=>({items:[]})) as any,
+  }})
+  try {
+    await flushPromises()
+    expect(document.activeElement?.textContent).toContain(locked?'帖子已锁定':'原回复已不可见')
+    expect(view.find('#reply-text-12').exists()).toBe(false)
+    await view.get('.notice button').trigger('click')
+    expect(document.activeElement?.id).toBe('comments')
+  } finally {view.unmount()}
+})

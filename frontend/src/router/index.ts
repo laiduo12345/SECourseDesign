@@ -9,7 +9,7 @@ export const router = createRouter({
   scrollBehavior(to, from) {
     if (from.name === 'post' && to.name === 'home') return false
     // PostSidebar aligns section links after the article and discussion render.
-    if (to.name === 'post' && to.hash && to.path === from.path) return false
+    if (to.name === 'post' && (to.hash || from.hash.startsWith('#write-')) && to.path === from.path) return false
     return {top: 0}
   },
   routes: [

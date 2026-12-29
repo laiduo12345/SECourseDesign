@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import { apiRequest, explain, onSessionInvalid, setCsrfToken, type Schema } from './api/client'
+import { ApiError, apiRequest, explain, onSessionInvalid, setCsrfToken, type Schema } from './api/client'
 
 export const useSession = defineStore('session', () => {
   const memberId = ref<string>()
@@ -13,6 +13,7 @@ export const useSession = defineStore('session', () => {
       (roles.value.includes('moderator') && grantedBoards.value.includes(boardId))
   }
   const ready = ref(false)
+  const suspended = ref(false)
   const notice = ref('')
   const failure = ref('')
   let generation = 0
@@ -20,6 +21,7 @@ export const useSession = defineStore('session', () => {
   let pending: Promise<void> | undefined
 
   function accept(value?: Schema['Session']) {
+    suspended.value = false
     clearTimeout(timer)
     setCsrfToken(value?.csrfToken || null)
     if (memberId.value !== value?.memberId) unread.value = 0
@@ -44,7 +46,13 @@ export const useSession = defineStore('session', () => {
       accept(value)
     }).catch(e => {
       if (generation !== current) return
-      accept()
+      // Keep this account's keyed view mounted only while identity is uncertain.
+      if (memberId.value && !(e instanceof ApiError && [401, 403].includes(e.status))) {
+        clearTimeout(timer)
+        setCsrfToken(null, true)
+        suspended.value = true
+        ready.value = false
+      } else accept()
       failure.value = explain(e)
     }).finally(() => { pending = undefined })
     return pending
@@ -83,5 +91,5 @@ export const useSession = defineStore('session', () => {
     await restore()
   }
 
-  return { staff, roles, grantedBoards, canModerate, memberId, unread, ready, notice, failure, restore, authenticate, logout }
+  return { staff, roles, grantedBoards, canModerate, memberId, unread, ready, suspended, notice, failure, restore, authenticate, logout }
 })

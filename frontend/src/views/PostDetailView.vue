@@ -56,15 +56,30 @@ async function load(afterEdit = false) {
   }
 }
 let resume: { id: string; top: number } | undefined
-function revisit() {
-  if (document.hidden) return
+function rememberPosition() {
+  if (post.value) resume = { id: post.value.summary.id, top: window.scrollY }
+}
+function refreshDetail() {
   // Keep the author's input and original version together across tab switches.
   if (action.value) deferredRefresh = true
-  else {
-    if (post.value) resume = { id: post.value.summary.id, top: window.scrollY }
-    void load()
-  }
+  else void load()
 }
+async function revisit() {
+  if (document.hidden || session.suspended) return
+  rememberPosition()
+  if (session.ready && session.memberId) {
+    // Join the shell's session check. Reloading underneath the recovery dialog
+    // would consume the saved scroll position while the document is hidden.
+    const current = generation, member = session.memberId
+    await session.restore()
+    if (generation !== current || !session.ready || session.memberId !== member) return
+  }
+  refreshDetail()
+}
+watch(() => session.suspended, (paused, previous) => {
+  if (paused && !resume) rememberPosition()
+  if (previous && !paused && session.ready && session.memberId) refreshDetail()
+})
 function cancel(refresh: boolean) {
   action.value = undefined
   if (refresh || deferredRefresh) void load()
@@ -78,6 +93,7 @@ function deleted() {
 }
 watch(() => route.params.postId, () => {
   clearInputs()
+  resume = undefined
   void load()
 }, { immediate: true })
 onMounted(() => document.addEventListener('visibilitychange', revisit))
@@ -152,10 +168,12 @@ function http(url: string) {
         <ReportForm v-if="session.memberId" ref="report" :key="session.memberId + ':' + post.summary.id" :post-id="post.summary.id" />
         <Discussion :can-report="!!session.memberId" @report="id => report?.open(id)" class="discussion"
           :post-id="post.summary.id" :request="apiRequest" :locked="post.summary.locked"
+          :intent="route.hash" @resumed="router.replace({path:route.path, query:route.query})"
           :question="post.summary.kind === 'question'" :can-write="!!session.memberId && !post.summary.locked"
           :is-author="!!session.memberId && session.memberId === post.summary.authorId && !post.summary.locked">
-          <template #guest>
-            <p class="notice"><span><RouterLink :to="{path:'/login',query:{resume:route.fullPath}}">登录</RouterLink> 后可{{ post.summary.kind === 'question' ? '提交答案或' : '' }}发表评论</span></p>
+          <template #guest="{ hash, label }">
+            <RouterLink class="participate" :class="{ inline: label === '回复' }"
+              :to="{path:'/login',query:{resume:route.fullPath.split('#')[0] + hash}}">登录后{{ label }}</RouterLink>
           </template>
         </Discussion>
       </div>
@@ -166,6 +184,8 @@ function http(url: string) {
 </template>
 
 <style scoped>
+.participate { display: block; text-align: center; color: var(--blue); background: var(--soft); border-radius: 9px; padding: 12px; font-weight: 600 }
+.participate.inline { font-size: 14px; background: none; font-weight: 500; padding: 4px 0 }
 .detail-nav, .post-tools, .author-tools { display: flex; align-items: center; gap: 16px; font-size: 14px }
 .detail-nav { margin-bottom: 14px }
 .detail-nav a:not(.jump) { padding-left: 16px; border-left: 1px solid var(--line); color: var(--muted) }

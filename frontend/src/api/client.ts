@@ -10,9 +10,13 @@ export class ApiError extends Error {
 }
 
 let csrfToken: string | null = null
+let writesPaused = false
 let invalid: (expired: boolean) => void = () => {}
 
-export function setCsrfToken(token: string | null) { csrfToken = token }
+export function setCsrfToken(token: string | null, paused = false) {
+  csrfToken = token
+  writesPaused = paused
+}
 export function getCsrfToken() { return csrfToken }
 export function onSessionInvalid(handler: typeof invalid) { invalid = handler }
 
@@ -29,6 +33,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   const headers = new Headers(options.headers)
   const token = csrfToken
   const writing = !['GET', 'HEAD'].includes((options.method || 'GET').toUpperCase())
+  if (writing && writesPaused) throw new Error('请先恢复会话。')
   if (writing && token) headers.set('X-CSRF-Token', token)
   if (typeof options.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')

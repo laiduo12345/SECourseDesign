@@ -13,7 +13,7 @@ class Body(io.BytesIO):
 
 
 def test_full_read_and_timestamp(monkeypatch):
-    data = {"items": [{"id": str(i)} for i in range(10000, 9980, -1)]}
+    data = {"items": [{"id": str(i)} for i in range(10000, 9980, -1)], "total": 10000}
     response = Body(json.dumps(data).encode())
     stamps = iter([10, 20])
 
@@ -28,6 +28,34 @@ def test_full_read_and_timestamp(monkeypatch):
     row = perf.request_once("https://example.org", "latest")
     assert row.status == 200 and row.hits == 20 and not row.failure
     assert row.elapsed_ns == 10 and response.closed
+
+
+@pytest.mark.parametrize("case,total", [("latest", 10000), ("search", 167)])
+def test_paged_results_require_correct_total(monkeypatch, case, total):
+    assert perf.CASES[case]["page"] == "1" and perf.CASES[case]["limit"] == "20"
+    items = [
+        {"id": str(10000 - i)}
+        if case == "latest"
+        else {
+            "id": str(9984 - i * 60),
+            "boardId": "4",
+            "kind": "question",
+            "tags": ["PostgreSQL"],
+            "title": "索引与慢查询",
+        }
+        for i in range(20)
+    ]
+    data = {"items": items}
+    monkeypatch.setattr(
+        perf.urllib.request, "urlopen", lambda *a, **kw: Body(json.dumps(data).encode())
+    )
+    assert perf.request_once("url", case).failure == "mismatch"
+    data["total"] = total + 1
+    assert perf.request_once("url", case).failure == "mismatch"
+    data["total"] = total
+    assert not perf.request_once("url", case).failure
+    items.reverse()
+    assert perf.request_once("url", case).failure == "mismatch"
 
 
 def test_failed_transfers_and_wrong_results(monkeypatch):

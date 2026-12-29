@@ -22,15 +22,20 @@ else:
     from seed import SAMPLE
 
 CASES = {
-    "latest": {"entry": "latest"},
+    "latest": {"entry": "latest", "page": "1", "limit": "20"},
     "search": {
         "entry": "board",
         "boardId": "4",
         "kind": "question",
         "tag": "PostgreSQL",
         "q": "索引",
+        "page": "1",
+        "limit": "20",
     },
 }
+# Page-number requests include the visible count as well as the first page.
+# The search matches IDs 24, 84, ..., 9984 in qt01-v1.
+EXPECTED_TOTALS = {"latest": 10000, "search": 167}
 
 
 @dataclass
@@ -78,11 +83,12 @@ def request_once(url, case, context=None):
     else:
         if status == 200:
             try:
-                items = json.loads(body)["items"]
+                payload = json.loads(body)
+                items = payload["items"]
                 if not isinstance(items, list):
                     raise TypeError
                 hits = len(items)
-                if not matches(case, items):
+                if payload.get("total") != EXPECTED_TOTALS[case] or not matches(case, items):
                     failure = "mismatch"
             except (ValueError, TypeError, KeyError):
                 failure = "invalid_json"

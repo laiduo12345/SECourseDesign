@@ -31,6 +31,8 @@
 
 ## 实测结果
 
+**I1 最终复验**　[汇总与复现步骤](i1/final/README.md) · [双账号空库](i1/final/browser/results.json) · [分页、采纳与外链](i1/final/browser/scenarios.json) · [分页压测](i1/final/qt01/summary.json)。应用提交为 `e1ade73`。以下各故事保留原开发阶段的提交和检查范围。
+
 结果对应指定提交及样本。浏览器验收、自动化回归与性能测量分别列证。单个分支通过不代表整项跨迭代用例通过。[后端覆盖率](#后端覆盖率)按应用代码单独统计。
 
 ### <a id="us-01"></a>US-01 注册账号并在离开时安全退出
@@ -73,6 +75,10 @@
 两个板块共 28 条同词帖子，组合筛选命中 25 条，按 20 和 5 条分页，无重复或遗漏。仅私稿命中的词返回空结果。验证范围为 I1 常规入口的筛选、翻页和可见性。
 
 ### <a id="us-06"></a>US-06 多人同时检索时仍能及时看到结果
+
+**I1 最终验收**　在 `e1ade73` 使用带页码的请求，20 并发下最新列表 70,532 次、P95 为 117.0909 毫秒，组合检索 18,853 次、P95 为 407.7345 毫秒。两组 5xx、超时与结果错误均为 0，均满足 NFR-01。[环境、校验规则与原始记录](i1/final/README.md#qt-01)。
+
+**首次验收**　下列数据保留未传页码时的测量结果。
 
 [#10](https://github.com/laiduo12345/SECourseDesign/issues/10) · 复算版本 [e39b13a](https://github.com/laiduo12345/SECourseDesign/commit/e39b13a447be62593274f6d9360896c0d74e6fc0) · [测量汇总](https://github.com/laiduo12345/SECourseDesign/blob/e39b13a447be62593274f6d9360896c0d74e6fc0/docs/testing/qt01/summary.json)、[环境与复算](../../backend/perf/README.md)
 
@@ -125,6 +131,8 @@
 | 迁移与权限 | PostgreSQL 18.6 两个空库升级到同一基线，重复装载不增数据。旧帖保留，受限角色不能建表或修改审计。重启后草稿编号、标题、正文、版本一致。 | [#95](https://github.com/laiduo12345/SECourseDesign/pull/95) · [迁移实测](https://github.com/laiduo12345/SECourseDesign/blob/95738ea691b0e356b916f145273a0c0b63a3fb07/db/README.md?plain=1#L101-L113) |
 
 ## 后端覆盖率
+
+**I1 最终复验**　应用 `e1ade73`，后端 219 项通过。语句覆盖 2222/2293（96.90%），分支覆盖 564/634（88.96%）。详见[分组统计](i1/final/regression.json)和[执行命令](i1/final/README.md#复现方法)。下表保留原阶段记录。
 
 应用提交 [95738ea](https://github.com/laiduo12345/SECourseDesign/commit/95738ea691b0e356b916f145273a0c0b63a3fb07)，Python 3.13、PostgreSQL 18、Coverage.py 7.18.1。运行 `backend/tests` 的 204 项测试全部通过。统计范围为 `backend/app`，不含前端、迁移与测试脚本。使用工具默认排除规则，没有额外排除业务模块。
 

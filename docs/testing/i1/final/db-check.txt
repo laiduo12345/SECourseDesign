@@ -1,0 +1,10 @@
+PostgreSQL 18.4 (Debian 18.4-1.pgdg13+1)
+DDL SHA256 e6a8967e879b357d4dbef1da1928c665aefaccb23de8e04d6b1bb8a95dab11fc
+check1 53|281 schema and constraint checks PASS
+check2 53|281 schema and constraint checks PASS
+URL A commits, B conflicts PASS
+vote A commits, B conflicts PASS
+closure A commits, B conflicts PASS
+URL A rolls back, B succeeds PASS
+vote A rolls back, B succeeds PASS
+closure A rolls back, B succeeds PASS

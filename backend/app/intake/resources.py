@@ -94,6 +94,12 @@ def pending_candidate(
         )
         if matches:
             record_matches(db, candidate, matches)
+    else:
+        # A reviewer who saw fewer inputs must refresh before a batch decision.
+        db.execute(
+            text("UPDATE candidates SET review_version = review_version + 1 WHERE id = :id"),
+            {"id": candidate},
+        )
     if submission.draft_id is not None:
         params = {"candidate": candidate, "draft": submission.draft_id}
         db.execute(

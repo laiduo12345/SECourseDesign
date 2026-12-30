@@ -21,7 +21,7 @@ from backend.samples.i1 import run_seed, verify_seed
 from backend.tests.db.helpers import dsn, migration_config, upgrade
 
 ROOT = Path(__file__).resolve().parents[3]
-HEAD = "0003_i2_match_revision"
+HEAD = "0004_i2_candidate_review"
 BASELINE_TABLES = {
     "members", "profiles", "sessions", "roles", "member_roles", "boards",
     "board_grants", "account_restrictions", "posts", "external_drafts", "tags",
@@ -253,6 +253,12 @@ def test_match_upgrade_preserves_unversioned_evidence(empty_database_url, monkey
     command.upgrade(config, "head")
     with psycopg.connect(dsn(url)) as db:
         assert db.execute("SELECT matched_revision FROM candidate_matches").fetchone() == (None,)
+        assert db.execute("""
+            SELECT review_version, review_board_id, review_source, attribution, review_reason
+            FROM candidates
+        """).fetchone() == (1, None, None, None, "4/5")
+        with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
+            db.execute("UPDATE candidates SET review_version = 0")
         with pytest.raises(psycopg.errors.ForeignKeyViolation), db.transaction():
             db.execute("UPDATE candidate_matches SET matched_revision = 3")
         db.execute("UPDATE candidate_matches SET matched_revision = 1")
@@ -262,3 +268,9 @@ def test_match_upgrade_preserves_unversioned_evidence(empty_database_url, monkey
     command.upgrade(config, "head")
     with psycopg.connect(dsn(url)) as db:
         assert db.execute("SELECT matched_revision FROM candidate_matches").fetchone() == (None,)
+        assert db.execute("""
+            SELECT review_version, review_board_id, review_source, attribution, review_reason
+            FROM candidates
+        """).fetchone() == (1, None, None, None, "4/5")
+        with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
+            db.execute("UPDATE candidates SET review_version = 0")

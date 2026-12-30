@@ -288,7 +288,8 @@ CREATE TABLE seed_imports (
 CREATE TABLE resources (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     source_id bigint REFERENCES sources,
-    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    approved_source text
 );
 
 -- ER-02 · 原文主地址和别名
@@ -328,6 +329,10 @@ CREATE TABLE candidates (
     merged_into bigint REFERENCES candidates,
     resolved_resource_id bigint REFERENCES resources,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    review_version integer NOT NULL DEFAULT 1 CHECK (review_version > 0),
+    review_board_id bigint REFERENCES boards,
+    review_source text,
+    attribution text,
     CHECK ((status = 'merged') = (merged_into IS NOT NULL)),
     CHECK (id <> merged_into),
     CHECK ((status IN ('published','linked')) = (resolved_resource_id IS NOT NULL)),
@@ -367,6 +372,7 @@ CREATE TABLE intake_records (
     initial_outcome text NOT NULL CHECK (initial_outcome IN ('published','linked','pending','failed')),
     outcome text NOT NULL CHECK (outcome IN ('published','linked','pending','returned','failed')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    original_candidate_id bigint REFERENCES candidates,
     CHECK (num_nonnulls(member_id, seed_id, run_id) = 1),
     CHECK (draft_id IS NULL OR member_id IS NOT NULL),
     CHECK (outcome <> 'pending' OR candidate_id IS NOT NULL),

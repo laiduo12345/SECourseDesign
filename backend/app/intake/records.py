@@ -70,7 +70,10 @@ def _read(
     # A receipt is a reference, never a cached grant to read the original post.
     row = db.execute(
         text("""
-            SELECT r.id, r.outcome, p.id AS post, r.candidate_id, c.merged_into, d.reason
+            SELECT r.id, r.outcome, p.id AS post,
+                   COALESCE(r.original_candidate_id, r.candidate_id) AS candidate_id,
+                   CASE WHEN r.original_candidate_id IS NOT NULL THEN r.candidate_id
+                        ELSE c.merged_into END AS merged_into, d.reason
             FROM intake_records r
             LEFT JOIN posts p ON p.resource_id = r.resource_id AND p.publication_state = 'public'
             LEFT JOIN candidates c ON c.id = r.candidate_id

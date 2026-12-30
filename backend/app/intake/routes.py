@@ -11,8 +11,14 @@ from ..http import csrf_header, errors, session_cookie
 from ..identity.guards import require_member
 from ..identity.models import Identifier
 from . import review
+from .batch import batch_decide
+from .completion import complete_candidate
 from .models import (
+    BatchDecisionResult,
+    BatchDecisions,
     BatchResult,
+    Candidate,
+    CandidateEdit,
     CandidatesPage,
     IntakeDecision,
     Receipt,
@@ -83,6 +89,41 @@ def candidates(
         cursor=identifier(cursor) if cursor else None,
         limit=limit,
     )
+
+
+@router.put(
+    "/candidates/{candidateId}",
+    operation_id="completeCandidate",
+    response_model_exclude_none=True,
+    responses=errors(401, 403, 404, 409, 503),
+    openapi_extra={"parameters": [csrf_header]},
+)
+def complete(
+    candidateId: Identifier,
+    request: Request,
+    response: Response,
+    edit: CandidateEdit,
+    key: Key,
+) -> Candidate:
+    response.headers["Cache-Control"] = "no-store"
+    return complete_candidate(request, identifier(candidateId), edit, key)
+
+
+@router.post(
+    "/candidate-decisions",
+    operation_id="batchDecide",
+    response_model_exclude_none=True,
+    responses=errors(401, 403, 404, 409, 503),
+    openapi_extra={"parameters": [csrf_header]},
+)
+def batch_review(
+    request: Request,
+    response: Response,
+    decisions: BatchDecisions,
+    key: Key,
+) -> BatchDecisionResult:
+    response.headers["Cache-Control"] = "no-store"
+    return batch_decide(request, decisions, key)
 
 
 @router.post(

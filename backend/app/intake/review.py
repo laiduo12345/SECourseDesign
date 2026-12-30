@@ -1,4 +1,4 @@
-"""I1-18: administrator seed batches and single-candidate review (#79).
+"""Administrator seed batches and the shared single-candidate review transaction.
 
 Seed rows reuse :func:`app.intake.service.accept_input`; review decisions update
 the candidate, address, drafts, receipts, decision and audit row in one
@@ -8,6 +8,7 @@ transaction.  All queries use the caller-owned connection; no function commits.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 
 from fastapi import Request
 from sqlalchemy import Connection, bindparam, text
@@ -146,31 +147,37 @@ def list_candidates(
     q: str | None,
     cursor: int | None,
     limit: int,
+    candidate_id: int | None = None,
 ) -> CandidatesPage:
     if q and "\x00" in q:
         raise Rejected(422, "INVALID_INPUT", "搜索关键词无效。")
     rows = db.execute(
         text("""
             WITH first_input AS (
-                SELECT DISTINCT ON (candidate_id)
-                       candidate_id, original_url, submitted_data
+                SELECT DISTINCT ON (COALESCE(original_candidate_id, candidate_id))
+                       COALESCE(original_candidate_id, candidate_id) AS candidate_id,
+                       original_url, submitted_data
                 FROM intake_records
                 WHERE candidate_id IS NOT NULL
-                ORDER BY candidate_id, id
+                ORDER BY COALESCE(original_candidate_id, candidate_id), id
             )
             SELECT c.id, c.status, c.title, c.summary, c.review_reason,
                    c.merged_into, c.origin_source_id, c.address_id,
-                   CASE WHEN c.origin_source_id IS NOT NULL THEN ra.normalized_url
-                        ELSE COALESCE(fi.original_url, ra.normalized_url) END AS original_url,
-                   CASE WHEN fi.submitted_data->>'boardId' ~ '^[1-9][0-9]*$'
+                   c.review_version, c.review_source,
+                   CASE WHEN c.origin_source_id IS NOT NULL OR c.review_board_id IS NOT NULL
+                        THEN ra.normalized_url ELSE COALESCE(fi.original_url, ra.normalized_url)
+                   END AS original_url,
+                   CASE WHEN c.review_board_id IS NOT NULL THEN c.review_board_id::text
+                        WHEN fi.submitted_data->>'boardId' ~ '^[1-9][0-9]*$'
                         THEN fi.submitted_data->>'boardId' END AS board_id,
-                   NULLIF(fi.submitted_data->>'authorName', '') AS attribution,
+                   COALESCE(c.attribution, NULLIF(fi.submitted_data->>'authorName', '')) AS attribution,
                    CASE WHEN c.origin_source_id IS NULL
                         THEN NULLIF(fi.submitted_data->>'reason', '') END AS submitted_reason
             FROM candidates c
             LEFT JOIN first_input fi ON fi.candidate_id = c.id
             LEFT JOIN resource_addresses ra ON ra.id = c.address_id
-            WHERE (CAST(:source AS bigint) IS NULL OR c.origin_source_id = CAST(:source AS bigint))
+            WHERE (CAST(:candidate AS bigint) IS NULL OR c.id = :candidate)
+              AND (CAST(:source AS bigint) IS NULL OR c.origin_source_id = CAST(:source AS bigint))
               AND (CAST(:status AS text) IS NULL OR c.status = CAST(:status AS text))
               AND (
                     CAST(:q AS text) IS NULL
@@ -182,6 +189,7 @@ def list_candidates(
             LIMIT :size
         """),
         {
+            "candidate": candidate_id,
             "source": source_id,
             "status": status,
             "q": q,
@@ -217,12 +225,13 @@ def list_candidates(
             )
         receipt_rows = db.execute(
             text("""
-                SELECT i.candidate_id, i.id, i.member_id, i.seed_id, i.run_id,
+                SELECT c.id AS candidate_id, i.id, i.member_id, i.seed_id, i.run_id,
                        r.source_id, s.name AS source_name
-                FROM intake_records i
+                FROM candidates c
+                JOIN intake_records i ON c.id IN (i.candidate_id, i.original_candidate_id)
                 LEFT JOIN harvest_runs r ON r.id = i.run_id
                 LEFT JOIN sources s ON s.id = r.source_id
-                WHERE i.candidate_id IN :ids ORDER BY i.candidate_id, i.id
+                WHERE c.id IN :ids ORDER BY c.id, i.id
             """).bindparams(bindparam("ids", expanding=True)),
             {"ids": ids},
         ).mappings().all()
@@ -242,6 +251,8 @@ def list_candidates(
     items = [
         Candidate(
             candidateId=str(row["id"]),
+            version=row["review_version"],
+            source=row["review_source"],
             status=row["status"],
             title=row["title"],
             summary=row["summary"],
@@ -268,7 +279,7 @@ def _primary_receipt(db: Connection, candidate_id: int, viewer: int) -> IntakeRe
     receipt_id = db.scalar(
         text("""
             SELECT id FROM intake_records
-            WHERE candidate_id = :candidate ORDER BY id LIMIT 1
+            WHERE candidate_id = :candidate ORDER BY original_candidate_id IS NOT NULL, id LIMIT 1
         """),
         {"candidate": candidate_id},
     )
@@ -361,19 +372,34 @@ def _refresh_matches(
     matches = resources.compare_for_publication(
         db, policy, candidate["title"], candidate["summary"]
     )
-    known = set(
-        db.scalars(
-            text("SELECT resource_id FROM candidate_matches WHERE candidate_id = :id"),
+    known = dict(
+        db.execute(
+            text("""
+                SELECT resource_id, matched_revision
+                FROM candidate_matches WHERE candidate_id = :id
+            """),
             {"id": candidate["id"]},
-        )
+        ).all()
     )
-    additional = [match for match in matches if match.resource_id not in known]
+    # A legacy match without a pinned revision cannot establish a version change.
+    additional = [
+        m for m in matches
+        if m.resource_id not in known or known[m.resource_id] not in (None, m.revision)
+    ]
     if not additional:
         return False
+    # A newly preferred revision of a known article is also unseen evidence.
+    db.execute(
+        text("""
+            DELETE FROM candidate_matches WHERE candidate_id = :id AND resource_id IN :ids
+        """).bindparams(bindparam("ids", expanding=True)),
+        {"id": candidate["id"], "ids": [m.resource_id for m in additional]},
+    )
     resources.record_matches(db, candidate["id"], additional)
     db.execute(
         text("""
-            UPDATE candidates SET review_reason = review_reason || '，' || :evidence
+            UPDATE candidates SET review_version = review_version + 1,
+                review_reason = review_reason || '，' || :evidence
             WHERE id = :id
         """),
         {"id": candidate["id"], "evidence": resources.match_evidence(additional)},
@@ -432,17 +458,15 @@ def _restore_drafts(
     return restored
 
 
-def decide_candidate(
-    db: Connection,
-    *,
-    request: Request,
-    candidate_id: int,
-    reviewer: int,
-    decision: IntakeDecision,
-) -> IntakeReceipt | None:
-    """Return None only when new match evidence needs to commit before a 409."""
-    action, outcome, target_resource, reason = _decision_parts(decision)
+@dataclass
+class ReviewParties:
+    pre: RowMapping
+    authors: dict[int, int]
+    first_member: int | None
+    drafts: list[RowMapping]
 
+
+def lock_parties(db: Connection, candidate_id: int, reviewer: int) -> ReviewParties:
     pre = db.execute(
         text("""
             SELECT address_id, origin_draft_id, origin_source_id
@@ -462,7 +486,7 @@ def decide_candidate(
         text("""
             SELECT member_id FROM intake_records
             WHERE candidate_id = :candidate
-            ORDER BY id LIMIT 1
+            ORDER BY original_candidate_id IS NOT NULL, id LIMIT 1
         """),
         {"candidate": candidate_id},
     )
@@ -472,6 +496,57 @@ def decide_candidate(
         lock_member(db, member_id)
     _require_admin(db, reviewer, lock=True)
     drafts = _lock_drafts(db, list(authors))
+
+    return ReviewParties(pre, authors, first_member, drafts)
+
+
+def review_inputs(
+    db: Connection, candidate: RowMapping, parties: ReviewParties
+) -> list[RowMapping]:
+    candidate_id = candidate["id"]
+    pre, authors = parties.pre, parties.authors
+    drafts, first_member = parties.drafts, parties.first_member
+    # An input may have joined while we waited. Do not take additional member
+    # or draft locks after the address lock, which would reverse lock order.
+    if (
+        candidate["origin_draft_id"] != pre["origin_draft_id"]
+        or _draft_authors(db, candidate_id) != authors
+    ):
+        raise Rejected(409, "STATE_CONFLICT", "送审稿归属已变化，请刷新后重试。")
+    if any(draft["publication_state"] != "pending" for draft in drafts):
+        raise Rejected(409, "STATE_CONFLICT", "送审稿状态已变化，请刷新后重试。")
+    inputs = list(
+        db.execute(
+            text("""
+                SELECT id, member_id, seed_id, run_id, original_url,
+                       submitted_data, outcome, resource_id
+                FROM intake_records WHERE candidate_id = :candidate
+                ORDER BY original_candidate_id IS NOT NULL, id
+            """),
+            {"candidate": candidate_id},
+        ).mappings()
+    )
+
+    if inputs and inputs[0]["member_id"] != first_member:
+        raise Rejected(409, "STATE_CONFLICT", "候选提交人已变化，请刷新后重试。")
+
+    return inputs
+
+
+def decide_candidate(
+    db: Connection,
+    *,
+    request: Request,
+    candidate_id: int,
+    reviewer: int,
+    decision: IntakeDecision,
+    version: int | None = None,
+) -> IntakeReceipt | None:
+    """Return None only when new match evidence needs to commit before a 409."""
+    action, outcome, target_resource, reason = _decision_parts(decision)
+
+    parties = lock_parties(db, candidate_id, reviewer)
+    pre, drafts, first_member = parties.pre, parties.drafts, parties.first_member
 
     # Match harvest intake's source -> address -> candidate lock order.
     source = None
@@ -503,6 +578,9 @@ def decide_candidate(
     ):
         raise Rejected(409, "STATE_CONFLICT", "候选地址或来源已变化，请重试。")
 
+    if version is not None and version != candidate["review_version"]:
+        raise Rejected(409, "STATE_CONFLICT", "候选已更新，请刷新后重新核对。")
+
     existing = db.execute(
         text("""
             SELECT reviewer_id, outcome, reason, decided_at
@@ -526,31 +604,10 @@ def decide_candidate(
     if existing is not None:
         raise Rejected(409, "STATE_CONFLICT", "候选状态不一致，请刷新后重试。")
 
-    # An input may have joined while we waited. Do not take additional member
-    # or draft locks after the address lock, which would reverse lock order.
-    if (
-        candidate["origin_draft_id"] != pre["origin_draft_id"]
-        or _draft_authors(db, candidate_id) != authors
-    ):
-        raise Rejected(409, "STATE_CONFLICT", "送审稿归属已变化，请刷新后重试。")
-    if any(draft["publication_state"] != "pending" for draft in drafts):
-        raise Rejected(409, "STATE_CONFLICT", "送审稿状态已变化，请刷新后重试。")
-    inputs = list(
-        db.execute(
-            text("""
-                SELECT id, member_id, seed_id, run_id, original_url,
-                       submitted_data, outcome, resource_id
-                FROM intake_records WHERE candidate_id = :candidate ORDER BY id
-            """),
-            {"candidate": candidate_id},
-        ).mappings()
-    )
-
-    if inputs and inputs[0]["member_id"] != first_member:
-        raise Rejected(409, "STATE_CONFLICT", "候选提交人已变化，请刷新后重试。")
-
+    inputs = review_inputs(db, candidate, parties)
     before = {
         "status": candidate["status"],
+        "version": candidate["review_version"],
         "resourceId": str(candidate["resolved_resource_id"])
         if candidate["resolved_resource_id"] is not None
         else None,
@@ -595,10 +652,10 @@ def decide_candidate(
         if origin_draft_id is not None and origin is None:
             raise Rejected(409, "STATE_CONFLICT", "发起稿不存在，请刷新后重试。")
         if origin is not None:
-            board_id = origin["board_id"]
+            board_id = candidate["review_board_id"] or origin["board_id"]
             if board_id is None:
                 raise Rejected(422, "INVALID_INPUT", "发起稿缺少板块，不能发布。")
-            post_title = origin["title"]
+            post_title = candidate["title"] or origin["title"]
         else:
             first = inputs[0] if inputs else None
             if first is None:
@@ -608,7 +665,7 @@ def decide_candidate(
                 # K01 fixtures and older inputs have no subscription fingerprint.
                 if data["feedFingerprint"] != feed_fingerprint(source.protocol, source.feed_url):
                     raise Rejected(409, "STATE_CONFLICT", "采集来源已变更，不能发布旧条目。")
-            board_value = data.get("boardId")
+            board_value = candidate["review_board_id"] or data.get("boardId")
             if not board_value:
                 raise Rejected(422, "INVALID_INPUT", "候选缺少板块，不能发布。")
             board_id = identifier(str(board_value))
@@ -633,7 +690,14 @@ def decide_candidate(
             version_data.update(
                 authorName=submitted.get("authorName"), publishedAt=submitted.get("publishedAt")
             )
+        if candidate["attribution"]:
+            version_data["authorName"] = candidate["attribution"]
         new_resource = versions.create(db, candidate["origin_source_id"], version_data)
+        if candidate["review_source"]:
+            db.execute(
+                text("UPDATE resources SET approved_source = :name WHERE id = :id"),
+                {"name": candidate["review_source"], "id": new_resource},
+            )
         if db.execute(
             text("""
                 UPDATE resource_addresses
@@ -645,6 +709,12 @@ def decide_candidate(
             raise Rejected(409, "STATE_CONFLICT", "候选地址已被其他操作占用。")
 
         if origin is not None:
+            if candidate["review_board_id"] is not None:
+                # Apply approved metadata only when publishing, never edit a private draft.
+                db.execute(
+                    text("UPDATE posts SET board_id=:board, title=:title WHERE id=:id"),
+                    {"board": board_id, "title": post_title, "id": origin["id"]},
+                )
             published = community.publish(
                 db,
                 int(origin["author_id"]),
@@ -676,7 +746,8 @@ def decide_candidate(
     db.execute(
         text("""
             UPDATE candidates
-            SET status = :status, resolved_resource_id = :resource
+            SET status = :status, resolved_resource_id = :resource,
+                review_version = review_version + 1
             WHERE id = :candidate AND status = 'pending'
         """),
         {"status": new_status, "resource": new_resource, "candidate": candidate_id},
@@ -705,6 +776,7 @@ def decide_candidate(
         before=before,
         after={
             "status": new_status,
+            "version": candidate["review_version"] + 1,
             "resourceId": str(new_resource) if new_resource is not None else None,
             "postId": str(post_id) if post_id is not None else None,
             "restoredDraftIds": restored,
@@ -716,6 +788,8 @@ def decide_candidate(
 
 def get_candidates(request: Request, *, source_id, status, q, cursor, limit) -> CandidatesPage:
     with request.app.state.engine.connect() as db:
+        # The version must describe the same inputs and matches as the list row.
+        db.execution_options(isolation_level="REPEATABLE READ")
         member = require_member(db, request)
         _require_admin(db, member)
         return list_candidates(

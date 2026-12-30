@@ -32,7 +32,7 @@ it('imports a batch and reloads both candidate and receipt after a link decision
   const pending = { receiptId: '21', outcome: 'pending', candidateId: '3' }
   const linked = { receiptId: '21', outcome: 'linked', postId: '8' }
   const candidate = {
-    candidateId: '3', status: 'pending', title: '待裁定', reason: '发现相似原文', attribution: '来源作者', receiptIds: ['21'],
+    candidateId: '3', version: 1, status: 'pending', title: '待裁定', reason: '发现相似原文', attribution: '来源作者', receiptIds: ['21'],
     matches: [{ resourceId: '7', title: '相似原文', similarity: 0.9 }],
   }
   let decided = false
@@ -108,7 +108,7 @@ it.each([
   const requests = vi.fn((path: string, options: RequestInit) => {
     if (path === '/api/v1/catalog') return answer({ boards: [] })
     if (path === '/api/v1/candidates?status=pending') return answer({
-      items: decided ? [] : [{ candidateId: '5', status: 'pending', title: '待审核', reason: '需复核', matches: [] }],
+      items: decided ? [] : [{ candidateId: '5', version: 1, status: 'pending', title: '待审核', reason: '需复核', matches: [] }],
     })
     if (path === '/api/v1/candidates/5/decision') {
       expect(JSON.parse(String(options.body))).toEqual({ action, reason: '人工复核结果' })
@@ -139,7 +139,7 @@ it.each([
   }
 })
 
-const sample = { candidateId: '3', status: 'pending', title: '待审样本', reason: '相似标题', matches: [] }
+const sample = { candidateId: '3', version: 1, status: 'pending', title: '待审样本', reason: '相似标题', matches: [] }
 const pending = { receiptId: '21', outcome: 'pending', candidateId: '3' }
 const queuePath = '/api/v1/candidates?status=pending'
 const refreshButton = '[aria-labelledby=queue-heading] .actions button'

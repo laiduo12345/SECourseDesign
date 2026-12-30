@@ -41,10 +41,10 @@ def catalog(request: Request) -> Catalog:
 # External draft bodies can contain private notes. Only the approved revision's
 # summary is publishable. Do not join a candidate or another member's linked input.
 BODY = "CASE WHEN p.kind = 'external' THEN v.summary ELSE p.body_markdown END"
-SOURCE = """COALESCE(s.name, ed.source_name, (
+SOURCE = """COALESCE(r.approved_source, s.name, ed.source_name, (
     SELECT ir.submitted_data->>'source' FROM intake_records ir
     WHERE ir.resource_id = p.resource_id AND ir.outcome = 'published'
-    ORDER BY ir.id LIMIT 1
+    ORDER BY ir.original_candidate_id IS NOT NULL, ir.id LIMIT 1
 ))"""
 EXTERNAL = """
     LEFT JOIN resource_versions v ON (v.resource_id, v.revision) = (p.resource_id, p.public_revision)

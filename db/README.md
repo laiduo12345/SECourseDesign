@@ -2,7 +2,7 @@
 
 [需求及验收判据](../docs/srs.md) · [初始化 DDL](schema.sql) · [约束用例](checks.sql) · [隔离运行器](verify.py)
 
-适用于 PostgreSQL 18 的 I1～I3 空库基线，共 53 张表、283 个字段。身份、帖子、采集、治理和消息保存在同一数据库中。可选 AI 建议与周报留给扩展版本。DDL 使用单事务和显式外键，不包含删除旧对象、重置已有库或替换生产数据的步骤。
+适用于 PostgreSQL 18 的 I1～I3 空库基线，共 53 张表、289 个字段。身份、帖子、采集、治理和消息保存在同一数据库中。可选 AI 建议与周报留给扩展版本。DDL 使用单事务和显式外键，不包含删除旧对象、重置已有库或替换生产数据的步骤。
 
 **升级准备。** 升级前备份，在无写入时段执行 Alembic 迁移。旧库的[草稿版本](upgrades/067_draft_version.sql)与[帖子版本](upgrades/074_post_version.sql)由基线迁移自动补齐。
 
@@ -45,7 +45,7 @@ python db/verify.py
 
 课堂展示使用[独立演示库](../deploy/README.md#local-demo)。[演示入口](../backend/samples/demo.py)在同一个事务中从 [01_base.sql](demo/01_base.sql) 开始加载数据、调用业务服务并[校验初始数据](demo/verify.sql)。脚本依赖临时表和运行时生成的口令散列，请通过入口运行。下文的 I1 小样本用于独立验收。
 
-当前结构以 [schema.sql](schema.sql) 为准。Alembic 的 [I1 基线迁移](../backend/migrations/versions/0001_i1_baseline.py) 使用 [I1 冻结 SQL](../backend/migrations/sql/0001_i1_baseline.sql)，再依次执行 [I2 来源迁移](../backend/migrations/versions/0002_i2_sources.py)和[匹配版本迁移](../backend/migrations/versions/0003_i2_match_revision.py)。配置入口是 [alembic.ini](../backend/alembic.ini)，[环境变量样例](../.env.example)分别列出迁移连接和应用连接。**开发库**（`devforum`）与**测试库**（`devforum_test`）使用不同角色和连接，互不复用。
+当前结构以 [schema.sql](schema.sql) 为准。Alembic 的 [I1 基线迁移](../backend/migrations/versions/0001_i1_baseline.py) 使用 [I1 冻结 SQL](../backend/migrations/sql/0001_i1_baseline.sql)，再依次执行 [I2 来源迁移](../backend/migrations/versions/0002_i2_sources.py)、[匹配版本迁移](../backend/migrations/versions/0003_i2_match_revision.py)和[候选审核迁移](../backend/migrations/versions/0004_i2_candidate_review.py)。配置入口是 [alembic.ini](../backend/alembic.ini)，[环境变量样例](../.env.example)分别列出迁移连接和应用连接。**开发库**（`devforum`）与**测试库**（`devforum_test`）使用不同角色和连接，互不复用。
 
 | 连接 | 用途 | 约束 |
 | --- | --- | --- |
@@ -63,9 +63,10 @@ python -m backend.samples.i1
 python -m backend.samples.i1 --verify
 ```
 
-在 `backend/` 目录或容器内（工作目录 `/srv/backend`）运行时可省略 `-c backend/alembic.ini`，并把模块名换成 `samples.i1`。`upgrade head` 在空库建立 53 张基线表、283 个字段和 `member/moderator/admin` 三个角色，并按两个连接的环境变量创建/更新应用角色。**只在迁移成功后写入样本**。种子脚本不建表、不创建角色。
+在 `backend/` 目录或容器内（工作目录 `/srv/backend`）运行时可省略 `-c backend/alembic.ini`，并把模块名换成 `samples.i1`。`upgrade head` 在空库建立 53 张基线表、289 个字段和 `member/moderator/admin` 三个角色，并按两个连接的环境变量创建/更新应用角色。**只在迁移成功后写入样本**。种子脚本不建表、不创建角色。
 
 - **已有库升级**：先备份，再运行同一 `upgrade head`。若库是由旧 `schema.sql` 建立且尚无 `alembic_version`，基线迁移会幂等补齐草稿和帖子的 `draft_version`、`ix_author_drafts`、`post_version`，核对 53 张表/281 个字段后只登记版本，不重建或清空数据。字段数量仍不符或库不完整会直接报错，此时不要手工 stamp，应按实际版本升级或改用隔离测试库。随后与已登记版本的库一样执行 `0002_i2_sources`。旧来源默认板块留空，信誉越界时停止并列出前 20 个来源编号，人工核对后再升级。当前 `schema.sql` 仅供独立的结构比对库和测试使用，不要先导入再运行 Alembic。
+- **候选审核升级与回退**　停写并备份后执行 `upgrade head`。原候选版本从 1 开始，旧回执和原始快照保持不变。回退至 `0003_i2_match_revision` 将丢失补全的板块、来源说明、署名、版本与合并前归属。若已发生审核写入，请从升级前备份恢复，并核对停写时间与回执后再启用旧服务。
 - **匹配版本升级与回退**　先停 Worker 和 API 写入，备份后用新版迁移脚本执行 `upgrade head`。`0003_i2_match_revision` 增加可空的 `matched_revision` 及组合外键，历史匹配和分数保留，旧版本号留空。确认升级后启动新版 API 和 Worker。如需回退，先停写并备份当前库，再用新版脚本执行 `python -m alembic -c backend/alembic.ini downgrade 0002_i2_sources`，最后启动旧版应用。降级会删除匹配版本号，再次升级无法还原这些编号，需从备份恢复。
 - **重复启动**：再次运行 `upgrade head` 不会再执行已登记的基线。再次运行样本命令按登录名、板块名、标签名、作者/类型/标题和规范 URL 更新同一批行，不新增重复账号或帖子。样本账号的角色、版主授权、时间字段会被重置为下表状态。
 - **隔离测试库重建**：只创建/删除 `TEST_DATABASE_URL` 指向库内的随机 schema。不要对该连接运行种子。新增迁移测试见 [test_i1_db.py](../backend/tests/db/test_i1_db.py)，分别覆盖空 schema 迁移、旧 schema 接管和样本重放。重建测试库不会连接开发库。

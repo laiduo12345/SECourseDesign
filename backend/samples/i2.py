@@ -114,7 +114,7 @@ def run(db, mode, password=""):
     if target != TARGET:
         raise RuntimeError("数据库、模式或角色不匹配，拒绝操作")
     if db.execute("SELECT to_regclass('alembic_version')").fetchone()[0] is None or (
-        db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0003_i2_match_revision",)]
+        db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0004_i2_candidate_review",)]
     ):
         raise RuntimeError("请先升级 I2 数据库")
     if mode != "verify":

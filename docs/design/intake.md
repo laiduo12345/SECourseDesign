@@ -97,6 +97,7 @@
 | `id` | `bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | 与站内帖子独立的原文标识 |
 | `source_id` | `bigint REFERENCES sources` | 首次采集来源，成员投稿可空 |
 | `created_at` | `timestamptz NOT NULL DEFAULT clock_timestamp()` | 首次录入时间 |
+| `approved_source` | `text` | 审核确认的公开来源名称，来源身份仍由 source_id 确定 |
 
 ### resource_addresses · 原文主地址和别名
 
@@ -141,6 +142,10 @@
 | `merged_into` | `bigint REFERENCES candidates` | 并入的候选 |
 | `resolved_resource_id` | `bigint REFERENCES resources` | 审核确定的原文 |
 | `created_at` | `timestamptz NOT NULL DEFAULT clock_timestamp()` | 首次送审 |
+| `review_version` | `integer NOT NULL DEFAULT 1 CHECK (review_version > 0)` | 候选版本，输入、匹配依据、资料或状态改变时递增 |
+| `review_board_id` | `bigint REFERENCES boards` | 管理员核实的发布板块 |
+| `review_source` | `text` | 管理员填写的来源名称 |
+| `attribution` | `text` | 管理员核对的署名或引用说明 |
 
 - `CHECK ((status = 'merged') = (merged_into IS NOT NULL))`
 - `CHECK (id <> merged_into)`
@@ -185,6 +190,7 @@
 | `initial_outcome` | `text NOT NULL CHECK (initial_outcome IN ('published','linked','pending','failed'))` | 首次处理结果，统计按此重算 |
 | `outcome` | `text NOT NULL CHECK (outcome IN ('published','linked','pending','returned','failed'))` | 当前回执 |
 | `created_at` | `timestamptz NOT NULL DEFAULT clock_timestamp()` | 首次提交时间 |
+| `original_candidate_id` | `bigint REFERENCES candidates` | 合并前首次关联的候选，未转挂时为空 |
 
 - `CHECK (num_nonnulls(member_id, seed_id, run_id) = 1)`
 - `CHECK (draft_id IS NULL OR member_id IS NOT NULL)`

@@ -4,6 +4,7 @@ from pydantic import AnyHttpUrl, BaseModel, Field, RootModel, field_validator, m
 from pydantic.json_schema import SkipJsonSchema
 
 from ..drafts.models import OriginalUrl
+from ..errors import Error
 from ..identity.models import Identifier, NonEmpty
 
 
@@ -125,8 +126,33 @@ class SeedInput(BaseModel, extra="forbid"):
 CandidateInput = Annotated[HarvestInput | MemberInput | SeedInput, Field(discriminator="kind")]
 
 
+ReviewVersion = Annotated[int, Field(strict=True, ge=1)]
+
+
+class CandidateEdit(BaseModel, extra="forbid"):
+    version: ReviewVersion
+    title: NonEmpty
+    boardId: Identifier
+    originalUrl: OriginalUrl | SkipJsonSchema[None] = None
+    summary: str | SkipJsonSchema[None] = None
+    source: NonEmpty | SkipJsonSchema[None] = None
+    attribution: NonEmpty | SkipJsonSchema[None] = None
+
+    @model_validator(mode="after")
+    def validate_fields(self) -> Self:
+        for field in self.model_fields_set - {"version"}:
+            value = getattr(self, field)
+            if value is None or "\x00" in value or (field != "summary" and not value.strip()):
+                raise ValueError("invalid candidate metadata")
+        if self.originalUrl:
+            AnyHttpUrl(self.originalUrl)
+        return self
+
+
 class Candidate(BaseModel, extra="forbid"):
     candidateId: Identifier
+    version: ReviewVersion
+    source: NonEmpty | SkipJsonSchema[None] = None
     status: CandidateStatus
     title: NonEmpty | SkipJsonSchema[None] = None
     summary: str | SkipJsonSchema[None] = None
@@ -171,3 +197,22 @@ class IntakeDecision(RootModel[ApproveReturn | LinkDecision]):
     """One of approve/return or link, matching the OpenAPI oneOf body."""
 
     model_config = {"json_schema_extra": {"description": "人工审核决定"}}
+
+
+class ReviewItem(BaseModel, extra="forbid"):
+    candidateId: Identifier
+    version: ReviewVersion
+    decision: IntakeDecision
+
+
+class BatchDecisions(BaseModel, extra="forbid"):
+    items: list[ReviewItem] = Field(min_length=1)
+
+
+class ReviewResult(BaseModel, extra="forbid"):
+    candidateId: Identifier
+    result: Receipt | Error
+
+
+class BatchDecisionResult(BaseModel, extra="forbid"):
+    items: list[ReviewResult]

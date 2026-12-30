@@ -262,8 +262,10 @@ def test_only_current_evidence_counts_and_low_votes_block_approval(member, db):
     nominate(admin, 4)
     for actor in (member("reader1"), member("reader2"), voter):
         write(actor, VOTE, 4, "negative", direction="negative")
+    assert summary(admin, 4)["quality"] == "downranked"
     decide(admin, 4, key="decline", status=409)
-    assert decide(admin, 4, action="return")["featureState"] == "normal"
+    decide(admin, 4, action="return", status=409)
+    assert decide(admin, 4, action="restore_normal")["featureState"] == "normal"
     assert (
         db.scalar(
             text(

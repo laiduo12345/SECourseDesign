@@ -25,6 +25,7 @@ router = APIRouter(
 MESSAGES = {
     "reply": "你收到了一条新回复。",
     "adoption": "你的答案已被采纳。",
+    "featured": "你的帖子已入选精选。",
     "closed": "举报已结案。",
     "restore": "你的内容已恢复。",
 }
@@ -69,7 +70,7 @@ def inbox(
             parsed AS (
               SELECT "eventKey", CAST(CASE
                 WHEN kind='adoption' THEN substring("objectKey" FROM '^([1-9][0-9]{0,18})$')
-                WHEN kind IN ('reply','restore') THEN substring("objectKey" FROM '^post/([1-9][0-9]{0,18})$')
+                WHEN kind IN ('reply','restore','featured') THEN substring("objectKey" FROM '^post/([1-9][0-9]{0,18})$')
               END AS numeric) AS ref FROM page
             ), targets AS (
               SELECT "eventKey", CASE WHEN ref<=9223372036854775807 THEN CAST(ref AS bigint) END AS id

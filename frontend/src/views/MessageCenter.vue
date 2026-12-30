@@ -22,6 +22,7 @@ const result = ref<Schema['ReportResult']>()
 const states = { accepted:'已受理', verifying:'核实中', escalated:'已上报', closed:'已结案' }
 const kinds: Record<string,string> = {
   reply:'讨论回复', adoption:'答案采纳', accepted:'举报受理', closed:'案件结案', restore:'内容恢复',
+  featured:'帖子入选精选',
 }
 function destination(item: Item) {
   const report = /^report\/([1-9]\d*)$/.exec(item.objectKey || '')
@@ -181,7 +182,7 @@ onUnmounted(() => {
           <div class="body">
             <p>{{ item.message }}</p>
             <RouterLink v-if="link" :to="link.path">{{ link.label }} →</RouterLink>
-            <small v-else-if="['reply','adoption','restore'].includes(item.kind)">原内容暂不可访问</small>
+            <small v-else-if="['reply','adoption','restore','featured'].includes(item.kind)">原内容暂不可访问</small>
           </div>
           <div class="actions">
             <button v-if="!item.read" class="plain" :disabled="busy" @click="mark('read',item.eventKey)">标为已读</button>

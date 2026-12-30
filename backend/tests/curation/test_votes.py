@@ -2,46 +2,20 @@
 
 import json
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
 from threading import Barrier
 from time import monotonic, sleep
 
-import psycopg
 import pytest
 from sqlalchemy import text
 
 from backend.app.curation import VoteHooks, VoteTotals, effective_totals
 from backend.samples import i2
 from backend.tests.community.helpers import assert_contract, check_response
-from backend.tests.db.helpers import dsn
 from backend.tests.drafts.helpers import write_headers
-from backend.tests.identity.helpers import SESSION, client_for, headers, login
+from backend.tests.identity.helpers import SESSION, client_for, headers
 
-PASSWORD = "synthetic-example-only"
 POSTS = "/api/v1/posts"
 VOTE = "/posts/{postId}/vote"
-
-
-@pytest.fixture
-def clock(app, database_url):
-    with psycopg.connect(dsn(database_url)) as db:
-        db.execute("INSERT INTO roles VALUES ('moderator','版主'),('admin','管理员')")
-        i2.populate(db, PASSWORD)
-    clock = i2.FixtureClock()
-    app.state.vote_hooks = VoteHooks(clock=clock.now)
-    return clock
-
-
-@pytest.fixture
-def member(app, clock):
-    with ExitStack() as stack:
-
-        def start(name):
-            client = stack.enter_context(client_for(app))
-            login(client, {"login": name, "password": PASSWORD})
-            return client
-
-        yield start
 
 
 def vote(client, direction, key, post=2, status=200):

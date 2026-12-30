@@ -6,6 +6,7 @@ from pydantic.json_schema import SkipJsonSchema
 from ..community.shared import Key, identifier
 from ..drafts.models import Version
 from ..errors import Rejected
+from ..harvest.jobs import RunResult, manual
 from ..http import csrf_header, errors, session_cookie
 from ..identity.guards import require_member
 from ..identity.models import Identifier
@@ -25,6 +26,18 @@ from .service import accept_input
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(session_cookie)])
 
 CandidateStatus = Literal["pending", "published", "linked", "returned", "merged"]
+
+
+@router.post(
+    "/sources/{sourceId}/runs",
+    operation_id="harvest",
+    status_code=202,
+    responses=errors(401, 403, 404, 409),
+    openapi_extra={"parameters": [csrf_header]},
+)
+def harvest(sourceId: Identifier, request: Request, response: Response, key: Key) -> RunResult:
+    response.headers["Cache-Control"] = "no-store"
+    return manual(request, identifier(sourceId), key)
 
 
 @router.post(

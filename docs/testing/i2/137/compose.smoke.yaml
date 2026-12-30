@@ -1,0 +1,36 @@
+# Only for smoke.py's disposable project. The test server has no host port.
+services:
+  web:
+    ports: !override ["127.0.0.1:${SMOKE_PORT}:443"]
+    volumes:
+      - ${SMOKE_TLS}:/etc/nginx/tls:ro
+  fixture:
+    profiles: [harvest]
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    command: ["python", "-u", "-m", "http.server", "8001", "--directory", "samples/fixtures/i2"]
+    networks: [egress]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost',8001),timeout=1).close()"]
+      interval: 2s
+      retries: 15
+  worker:
+    depends_on:
+      fixture:
+        condition: service_healthy
+    command:
+      - python
+      - -c
+      - |
+        import logging, os
+        from urllib.parse import urlsplit
+        from sqlalchemy import create_engine
+        from app.harvest import egress, worker
+        def fetch(url):
+            assert url in ("http://fixture/feed.rss", "http://fixture/feed.atom", "http://fixture/manifest.json")
+            return egress._read(urlsplit(url), 8001, "fixture")
+        logging.basicConfig(level=logging.INFO)
+        worker.serve(create_engine(os.environ["DATABASE_URL"], hide_parameters=True), fetch)
+networks:
+  egress:
+    internal: true

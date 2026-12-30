@@ -12,6 +12,8 @@ services:
       interval: 3s
       retries: 30
   api:
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
     build:
       context: .
       dockerfile: deploy/api.Dockerfile
@@ -32,6 +34,18 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request,json; json.load(urllib.request.urlopen('http://localhost:8000/api/v1/session', timeout=3))"]
       interval: 5s
       retries: 20
+  worker:
+    profiles: [harvest]
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    command: ["python", "-m", "app.harvest.worker"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL}
+      HARVEST_HOSTS: ${HARVEST_HOSTS:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [data, egress]
   web:
     build:
       context: .
@@ -46,6 +60,7 @@ services:
       edge:
         ipv4_address: ${WEB_EDGE_IP:-10.239.83.2}
 networks:
+  egress: {}
   edge:
     ipam:
       config:

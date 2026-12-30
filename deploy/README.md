@@ -60,6 +60,8 @@ docker compose ps
 
 仅 web 对外发布 443。数据库就绪后 API 容器先执行 Alembic 迁移，移除迁移连接变量，再启动 Uvicorn。对外检查 `GET /api/v1/session` 返回 JSON，未知 API 路径应返回 404 JSON。升级已有库前先备份，见[数据库说明](../db/README.md)。
 
+订阅采集默认关闭。启用前在 `.env` 中将 `HARVEST_HOSTS` 设为获准的公开订阅主机及跳转主机，逗号分隔。执行 `docker compose --profile harvest up -d --wait worker` 启动同版镜像，执行 `docker compose --profile harvest stop worker` 单独停机。升级时先停 worker、重建 API，再按需启动 worker。详见 [I2 采集部署与隔离验证](../docs/testing/i2/137/README.md)。
+
 仅在隔离的 I1 验收环境运行下列[小样本](../db/README.md)命令。正式站点和上述本机演示库均不导入此样本。
 
 ```sh

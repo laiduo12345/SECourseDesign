@@ -158,6 +158,12 @@ def _check_source(db, run, key):
 def _finish(engine, run, lease, status, failure=None):
     retry_count = run.retry_count + int(status == "queued")
     with engine.begin() as db:
+        # PostgreSQL can evaluate a time-dependent UPDATE predicate before
+        # waiting on an unchanged row. Take the lock first, then check DB time.
+        try:
+            _lock(db, run, lease)
+        except LeaseLost:
+            return
         updated = db.scalar(
             text("""
                 UPDATE harvest_runs SET status=:status, failure=:failure, lease_until=NULL,

@@ -14,6 +14,7 @@ from backend.tests.community.helpers import assert_contract, check_response
 from backend.tests.drafts.helpers import write_headers
 
 from .helpers import RECEIPTS, counts
+from .test_review_transactions import wait_for_blocked
 
 ROUTE = "/harvest-runs/{runId}/retry"
 PATH = "/api/v1" + ROUTE.format(runId=1)
@@ -234,6 +235,28 @@ def test_loss_during_intake_rolls_back_item_and_receipt(engine, db):
         expire(db)
     assert worker.tick(engine, no_fetch, accept_item, now=EPOCH) == 1
     assert counts(db)[:6] == (2, 2, 2, 2, 1, 3)
+
+
+def test_finisher_waiting_on_unchanged_row_cannot_write_after_deadline(engine, db):
+    with db.begin():
+        old = db.execute(text("""
+            INSERT INTO harvest_runs(source_id,batch_key,status,lease_until)
+            VALUES (1,'blocked','running',clock_timestamp()+interval '1.5 seconds')
+            RETURNING *
+        """)).one()
+    # A pure row lock causes a wait without a row version change. PostgreSQL
+    # does not necessarily re-evaluate the original UPDATE predicate on wake.
+    with ThreadPoolExecutor(1) as pool:
+        with db.begin():
+            db.execute(text("SELECT id FROM harvest_runs FOR UPDATE"))
+            finish = pool.submit(worker._finish, engine, old, old.lease_until, "failed", "stale")
+            wait_for_blocked(db)
+            db.execute(text("""
+                SELECT pg_sleep(greatest(0,extract(epoch FROM lease_until-clock_timestamp()))+0.1)
+                  FROM harvest_runs
+            """))
+        finish.result(timeout=10)
+    assert state(db) == ("running", 0, None, False, False)
 
 
 def test_partial_failure_is_not_a_fetch_retry_and_manual_retry_skips_committed(engine, db, admin):

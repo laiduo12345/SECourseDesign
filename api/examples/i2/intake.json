@@ -10,6 +10,7 @@
       "items": [
         {
           "candidateId": "1",
+          "version": 1,
           "status": "linked",
           "title": "慢查询排查",
           "originalUrl": "https://articles.example.org/alias",
@@ -176,6 +177,33 @@
           "reason": "可信来源通过初筛",
           "occurredAt": "2026-12-25T00:00:00Z"
         }
+      ]
+    }
+  },
+  "mixed": {
+    "operationId": "batchDecide",
+    "actor": "admin",
+    "params": {},
+    "idempotencyKey": "batch",
+    "body": {
+      "items": [
+        {"candidateId":"1","version":1,"decision":{"action":"link","resourceId":"1","reason":"核实原文"}},
+        {"candidateId":"3","version":1,"decision":{"action":"approve","reason":"核实原文"}},
+        {"candidateId":"2","version":1,"decision":{"action":"approve","reason":"核实原文"}},
+        {"candidateId":"4","version":1,"decision":{"action":"return","reason":"缺少署名"}},
+        {"candidateId":"2","version":1,"decision":{"action":"return","reason":"核实原文"}},
+        {"candidateId":"999","version":1,"decision":{"action":"approve","reason":"核实原文"}}
+      ]
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {"candidateId":"1","result":{"receiptId":"2","outcome":"linked","postId":"1"}},
+        {"candidateId":"3","result":{"code":"INVALID_INPUT","message":"候选缺少原文链接，不能发布。"}},
+        {"candidateId":"2","result":{"receiptId":"3","outcome":"published","postId":"2"}},
+        {"candidateId":"4","result":{"receiptId":"5","outcome":"returned","reason":"缺少署名"}},
+        {"candidateId":"2","result":{"code":"STATE_CONFLICT","message":"候选已更新，请刷新后重新核对。"}},
+        {"candidateId":"999","result":{"code":"NOT_FOUND","message":"候选不存在。"}}
       ]
     }
   }

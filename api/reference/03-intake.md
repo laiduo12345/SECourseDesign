@@ -894,6 +894,8 @@ Cookie: df_session=demo-session
 | --- | --- | --- | --- |
 | `items` | Candidate[] | 是 | 条目列表 |
 | `items[].candidateId` | string | 是 | 候选编号，正整数的十进制字符串 |
+| `items[].version` | integer | 是 | 候选版本，补全和批量审核时原样回传，最小值 1 |
+| `items[].source` | string | 否 | 管理员核实的来源名称，不改变来源编号，最短长度 1 |
 | `items[].status` | string | 是 | 当前处理状态，可选值 `pending`、`published`、`linked`、`returned`、`merged` |
 | `items[].title` | string | 否 | 标题，最短长度 1 |
 | `items[].summary` | string | 否 | 摘要 |
@@ -930,6 +932,7 @@ Cookie: df_session=demo-session
   "items": [
     {
       "candidateId": "91",
+      "version": 1,
       "status": "pending",
       "title": "PostgreSQL 慢查询排查实践",
       "originalUrl": "https://example.org/article/7?utm_source=weekly",
@@ -964,7 +967,7 @@ Cookie: df_session=demo-session
 
 `PUT /api/v1/candidates/{candidateId}`　·　需要登录
 
-UC-10。限管理员，补全链接后重新查重，允许合并候选。
+UC-10。限管理员。传入读取时的 version，旧版本返回 409。省略的元数据沿用原值。命中已有原文则关联，命中待审项则返回原候选及 mergedInto，其他情况刷新匹配后留待审核。
 
 ### 请求参数
 
@@ -979,6 +982,7 @@ UC-10。限管理员，补全链接后重新查重，允许合并候选。
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `version` | integer | 是 | 候选版本，补全和批量审核时原样回传，最小值 1 |
 | `title` | string | 是 | 标题，最短长度 1 |
 | `summary` | string | 否 | 摘要 |
 | `originalUrl` | string (uri) | 否 | 原始文章链接，仅 HTTP(S) |
@@ -997,6 +1001,7 @@ Idempotency-Key: demo-request-67
 Content-Type: application/json
 
 {
+  "version": 1,
   "title": "PostgreSQL 慢查询排查实践",
   "originalUrl": "https://example.org/article/7?utm_source=weekly",
   "boardId": "3",
@@ -1009,6 +1014,8 @@ Content-Type: application/json
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `candidateId` | string | 是 | 候选编号，正整数的十进制字符串 |
+| `version` | integer | 是 | 候选版本，补全和批量审核时原样回传，最小值 1 |
+| `source` | string | 否 | 管理员核实的来源名称，不改变来源编号，最短长度 1 |
 | `status` | string | 是 | 当前处理状态，可选值 `pending`、`published`、`linked`、`returned`、`merged` |
 | `title` | string | 否 | 标题，最短长度 1 |
 | `summary` | string | 否 | 摘要 |
@@ -1042,6 +1049,7 @@ Content-Type: application/json
 ```json
 {
   "candidateId": "91",
+  "version": 1,
   "status": "pending",
   "title": "PostgreSQL 慢查询排查实践",
   "originalUrl": "https://example.org/article/7?utm_source=weekly",
@@ -1078,6 +1086,7 @@ Content-Type: application/json
 | 404 | 资源不存在或不可见 | `{"code": "NOT_FOUND", "message": "资源不存在或不可见。"}` |
 | 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
+| 503 | 查重服务或数据库暂不可用 | `{"code": "DEDUP_UNAVAILABLE", "message": "外链查重暂不可用，请稍后重试。"}` |
 
 <a id="op-batchdecide"></a>
 
@@ -1085,7 +1094,7 @@ Content-Type: application/json
 
 `POST /api/v1/candidate-decisions`　·　需要登录
 
-UC-10。限管理员，逐项事务、独立回执，失败项单列。
+UC-10。限管理员。每项须携带读取时的 version。按输入顺序逐项独立提交，版本冲突和资料不全等业务错误按项返回。原键重放复用结果，修改失败项后仅用新键提交需重试的条目。
 
 ### 请求参数
 
@@ -1101,6 +1110,7 @@ UC-10。限管理员，逐项事务、独立回执，失败项单列。
 | --- | --- | --- | --- |
 | `items` | object[] | 是 | 条目列表，最少元素 1 |
 | `items[].candidateId` | string | 是 | 候选编号，正整数的十进制字符串 |
+| `items[].version` | integer | 是 | 候选版本，补全和批量审核时原样回传，最小值 1 |
 | `items[].decision` | IntakeDecision | 是 | 单项复核决定 |
 | 方案 1 · `items[].decision.action` | string | 是 | 执行的动作，可选值 `approve`、`return` |
 | 方案 1 · `items[].decision.reason` | string | 是 | 须填写具体理由，最短长度 1 |
@@ -1122,6 +1132,7 @@ Content-Type: application/json
   "items": [
     {
       "candidateId": "91",
+      "version": 1,
       "decision": {
         "action": "link",
         "resourceId": "67",
@@ -1130,6 +1141,7 @@ Content-Type: application/json
     },
     {
       "candidateId": "92",
+      "version": 1,
       "decision": {
         "action": "return",
         "reason": "缺少可核验的署名。"
@@ -1189,3 +1201,4 @@ Content-Type: application/json
 | 404 | 资源不存在或不可见 | `{"code": "NOT_FOUND", "message": "资源不存在或不可见。"}` |
 | 409 | 请求键绑定其他内容或状态冲突 | `{"code": "IDEMPOTENCY_CONFLICT", "message": "同一请求键已绑定其他内容。"}` |
 | 422 | 请求字段不满足约束 | `{"code": "INVALID_INPUT", "message": "请求字段不满足约束。"}` |
+| 503 | 查重服务或数据库暂不可用 | `{"code": "DEDUP_UNAVAILABLE", "message": "外链查重暂不可用，请稍后重试。"}` |

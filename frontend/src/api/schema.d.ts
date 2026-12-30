@@ -834,7 +834,7 @@ export interface paths {
         get?: never;
         /**
          * 补充候选元数据
-         * @description UC-10。限管理员，补全链接后重新查重，允许合并候选。
+         * @description UC-10。限管理员。传入读取时的 version，旧版本返回 409。省略的元数据沿用原值。命中已有原文则关联，命中待审项则返回原候选及 mergedInto，其他情况刷新匹配后留待审核。
          */
         put: operations["completeCandidate"];
         post?: never;
@@ -855,7 +855,7 @@ export interface paths {
         put?: never;
         /**
          * 批量复核
-         * @description UC-10。限管理员，逐项事务、独立回执，失败项单列。
+         * @description UC-10。限管理员。每项须携带读取时的 version。按输入顺序逐项独立提交，版本冲突和资料不全等业务错误按项返回。原键重放复用结果，修改失败项后仅用新键提交需重试的条目。
          */
         post: operations["batchDecide"];
         delete?: never;
@@ -2653,6 +2653,7 @@ export interface components {
         };
         /**
          * @example {
+         *       "version": 1,
          *       "title": "PostgreSQL 慢查询排查实践",
          *       "originalUrl": "https://example.org/article/7?utm_source=weekly",
          *       "boardId": "3",
@@ -2660,6 +2661,8 @@ export interface components {
          *     }
          */
         CandidateEdit: {
+            /** @description 候选版本，补全和批量审核时原样回传。 */
+            version: number;
             /** @description 标题 */
             title: string;
             /** @description 摘要 */
@@ -2723,6 +2726,7 @@ export interface components {
         /**
          * @example {
          *       "candidateId": "91",
+         *       "version": 1,
          *       "status": "pending",
          *       "title": "PostgreSQL 慢查询排查实践",
          *       "originalUrl": "https://example.org/article/7?utm_source=weekly",
@@ -2752,6 +2756,10 @@ export interface components {
         Candidate: {
             /** @description 候选编号 */
             candidateId: string;
+            /** @description 候选版本，补全和批量审核时原样回传。 */
+            version: number;
+            /** @description 管理员核实的来源名称，不改变来源编号。 */
+            source?: string;
             /**
              * @description 当前处理状态
              * @enum {string}
@@ -2797,6 +2805,7 @@ export interface components {
          *       "items": [
          *         {
          *           "candidateId": "91",
+         *           "version": 1,
          *           "status": "pending",
          *           "title": "PostgreSQL 慢查询排查实践",
          *           "originalUrl": "https://example.org/article/7?utm_source=weekly",
@@ -2827,6 +2836,7 @@ export interface components {
          *       "items": [
          *         {
          *           "candidateId": "91",
+         *           "version": 1,
          *           "decision": {
          *             "action": "link",
          *             "resourceId": "67",
@@ -2835,6 +2845,7 @@ export interface components {
          *         },
          *         {
          *           "candidateId": "92",
+         *           "version": 1,
          *           "decision": {
          *             "action": "return",
          *             "reason": "缺少可核验的署名。"
@@ -2848,6 +2859,8 @@ export interface components {
             items: {
                 /** @description 候选编号 */
                 candidateId: string;
+                /** @description 候选版本，补全和批量审核时原样回传。 */
+                version: number;
                 /** @description 单项复核决定 */
                 decision: components["schemas"]["IntakeDecision"];
             }[];
@@ -5817,6 +5830,7 @@ export interface operations {
             404: components["responses"]["E404"];
             409: components["responses"]["E409"];
             422: components["responses"]["E422"];
+            503: components["responses"]["E503"];
         };
     };
     batchDecide: {
@@ -5878,6 +5892,7 @@ export interface operations {
             404: components["responses"]["E404"];
             409: components["responses"]["E409"];
             422: components["responses"]["E422"];
+            503: components["responses"]["E503"];
         };
     };
     ignorePost: {

@@ -12,14 +12,14 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from alembic import command
-from alembic.config import Config
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
 from backend.samples.i1 import run_seed, verify_seed
+from backend.tests.db.helpers import dsn, upgrade
 
 ROOT = Path(__file__).resolve().parents[3]
+HEAD = "0002_i2_sources"
 BASELINE_TABLES = {
     "members", "profiles", "sessions", "roles", "member_roles", "boards",
     "board_grants", "account_restrictions", "posts", "external_drafts", "tags",
@@ -36,23 +36,10 @@ BASELINE_TABLES = {
 }
 
 
-def _dsn(url) -> str:
-    return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
-
-
-def _upgrade(url, monkeypatch):
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    monkeypatch.delenv("MIGRATION_DATABASE_URL", raising=False)
-    config = Config(str(ROOT / "backend" / "alembic.ini"))
-    # ConfigParser interpolation requires literal percent signs to be escaped.
-    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    command.upgrade(config, "head")
-
-
 def _catalog(schema: str):
     """Return table/column and constraint catalog rows for a test schema."""
     admin_url = os.environ["TEST_DATABASE_URL"]
-    with psycopg.connect(_dsn(admin_url), autocommit=True) as conn:
+    with psycopg.connect(dsn(admin_url), autocommit=True) as conn:
         conn.execute(
             "SET search_path TO " + sql.Identifier(schema).as_string(conn)
         )
@@ -95,17 +82,17 @@ def _catalog(schema: str):
     return columns, constraints, indexes
 
 
-def test_baseline_creates_the_reviewed_schema(database_url, monkeypatch):
+def test_head_creates_the_reviewed_schema(database_url, monkeypatch):
     raw = os.environ["TEST_DATABASE_URL"]
     url = make_url(raw)
     schema = "devforum_mig_" + secrets.token_hex(8)
-    admin = psycopg.connect(_dsn(raw), autocommit=True)
+    admin = psycopg.connect(dsn(raw), autocommit=True)
     try:
         admin.execute(f'CREATE SCHEMA "{schema}"')
         migrated_url = url.update_query_dict({"options": f"-csearch_path={schema}"})
-        _upgrade(migrated_url.render_as_string(hide_password=False), monkeypatch)
+        upgrade(migrated_url.render_as_string(hide_password=False), monkeypatch)
 
-        with psycopg.connect(_dsn(migrated_url.render_as_string(hide_password=False))) as conn:
+        with psycopg.connect(dsn(migrated_url.render_as_string(hide_password=False))) as conn:
             tables = {
                 row[0]
                 for row in conn.execute(
@@ -116,12 +103,12 @@ def test_baseline_creates_the_reviewed_schema(database_url, monkeypatch):
             }
             assert tables == BASELINE_TABLES | {"alembic_version"}
             versions = [row[0] for row in conn.execute("SELECT version_num FROM alembic_version")]
-            assert versions == ["0001_i1_baseline"]
+            assert versions == [HEAD]
             roles = [row[0] for row in conn.execute("SELECT code FROM roles ORDER BY code")]
             assert roles == ["admin", "member", "moderator"]
 
         # The migration's schema must match the schema.sql path used by tests.
-        with psycopg.connect(_dsn(database_url)) as conn:
+        with psycopg.connect(dsn(database_url)) as conn:
             schema_sql = conn.execute("SELECT current_schema()").fetchone()[0]
         migrated_catalog = _catalog(schema)
         schema_sql_catalog = _catalog(schema_sql)
@@ -131,10 +118,18 @@ def test_baseline_creates_the_reviewed_schema(database_url, monkeypatch):
         admin.close()
 
 
-def test_baseline_adopts_existing_schema_without_data_loss(database_url, monkeypatch):
-    # The database_url fixture has already created the baseline from schema.sql
-    # but has not created alembic_version.  This is the legacy-dev-database path.
-    with psycopg.connect(_dsn(database_url)) as conn:
+@pytest.fixture
+def legacy_url(empty_database_url):
+    # Freeze the unversioned I1 layout independently of the current schema.sql.
+    ddl = ROOT / "backend/migrations/sql/0001_i1_baseline.sql"
+    with psycopg.connect(dsn(empty_database_url)) as conn:
+        conn.execute(ddl.read_text(encoding="utf-8"))
+    return empty_database_url
+
+
+def test_baseline_adopts_existing_schema_without_data_loss(legacy_url, monkeypatch):
+    database_url = legacy_url
+    with psycopg.connect(dsn(database_url)) as conn:
         member_id = conn.execute(
             "INSERT INTO members (login, password_hash) VALUES ('existing-marker', 'x') RETURNING id"
         ).fetchone()[0]
@@ -145,9 +140,9 @@ def test_baseline_adopts_existing_schema_without_data_loss(database_url, monkeyp
         conn.commit()
         before = conn.execute("SELECT id FROM posts WHERE title = 'existing marker'").fetchone()[0]
 
-    _upgrade(database_url, monkeypatch)
+    upgrade(database_url, monkeypatch)
 
-    with psycopg.connect(_dsn(database_url)) as conn:
+    with psycopg.connect(dsn(database_url)) as conn:
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
         marker = conn.execute("SELECT id FROM posts WHERE title = 'existing marker'").fetchone()
         tables = conn.execute(
@@ -155,16 +150,17 @@ def test_baseline_adopts_existing_schema_without_data_loss(database_url, monkeyp
             "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
         ).fetchone()[0]
         roles = [row[0] for row in conn.execute("SELECT code FROM roles ORDER BY code")]
-    assert version == "0001_i1_baseline"
+    assert version == HEAD
     assert marker and marker[0] == before
     assert tables == len(BASELINE_TABLES) + 1  # plus alembic_version
     assert roles == ["admin", "member", "moderator"]
 
 
-def test_baseline_upgrades_pre_67_74_schema(database_url, monkeypatch):
+def test_baseline_upgrades_pre_67_74_schema(legacy_url, monkeypatch):
+    database_url = legacy_url
     # Simulate a development database created before #67/#74: same tables, but
     # the two later version columns and the draft index are absent.
-    with psycopg.connect(_dsn(database_url)) as conn:
+    with psycopg.connect(dsn(database_url)) as conn:
         conn.execute("DROP INDEX ix_author_drafts")
         conn.execute("ALTER TABLE posts DROP COLUMN post_version")
         conn.execute("ALTER TABLE posts DROP COLUMN draft_version")
@@ -175,9 +171,9 @@ def test_baseline_upgrades_pre_67_74_schema(database_url, monkeypatch):
         )
         conn.commit()
 
-    _upgrade(database_url, monkeypatch)
+    upgrade(database_url, monkeypatch)
 
-    with psycopg.connect(_dsn(database_url)) as conn:
+    with psycopg.connect(dsn(database_url)) as conn:
         columns = {
             row[0]
             for row in conn.execute(
@@ -193,7 +189,7 @@ def test_baseline_upgrades_pre_67_74_schema(database_url, monkeypatch):
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     assert index is not None
     assert marker == 1
-    assert version == "0001_i1_baseline"
+    assert version == HEAD
 
 
 def test_seed_replay_is_idempotent_and_verifiable(database_url):
@@ -208,3 +204,33 @@ def test_seed_replay_is_idempotent_and_verifiable(database_url):
     assert first["counts"]["sample_members"] == 7
     assert first["counts"]["sample_posts"] == 8
     verify_seed(database_url)
+
+
+def test_versioned_i1_upgrade_is_atomic_and_repeatable(empty_database_url, monkeypatch):
+    url = empty_database_url
+    upgrade(url, monkeypatch, "0001_i1_baseline")
+    with psycopg.connect(dsn(url)) as db:
+        source = db.execute("""
+            INSERT INTO sources(feed_url,name,protocol,domain,reputation,interval_minutes)
+            VALUES ('https://example.org/feed','legacy','rss','internal',101,60)
+            RETURNING id
+        """).fetchone()[0]
+    with pytest.raises(RuntimeError, match=f"source IDs: {source}"):
+        upgrade(url, monkeypatch)
+    with psycopg.connect(dsn(url)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0001_i1_baseline",)
+        assert db.execute("SELECT reputation FROM sources").fetchone() == (101,)
+        assert "default_board_id" not in [c.name for c in db.execute("SELECT * FROM sources").description]
+        db.execute("UPDATE sources SET reputation=80")
+    upgrade(url, monkeypatch)
+    upgrade(url, monkeypatch)
+    with psycopg.connect(dsn(url)) as db:
+        assert db.execute("SELECT version_num FROM alembic_version").fetchone() == (HEAD,)
+        assert db.execute("SELECT id,domain,reputation,default_board_id FROM sources").fetchall() == [
+            (source, "internal", 80, None)
+        ]
+        with pytest.raises(psycopg.errors.ForeignKeyViolation), db.transaction():
+            db.execute("UPDATE sources SET default_board_id=123")
+        for score in (-1, 101):
+            with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
+                db.execute("UPDATE sources SET reputation=%s", (score,))

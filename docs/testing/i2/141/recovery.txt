@@ -1,0 +1,164 @@
+受测提交 680b6e8cd2b285a109351cfc8a3e64626633166f
+python -u docs/testing/i2/141/recovery.py
+project k06-7cc611a5ca49
+
+以下为 Worker 与核对脚本输出。省略 Docker 构建和资源调度日志，两个 JSON 快照仅调整缩进。
+
+INFO:app.harvest.worker:harvest source=1 run=1 lease=2026-12-30T13:24:16.056334+00:00 retries=0
+INFO:app.harvest.worker:harvest source=1 run=1 status=queued retries=1 failure=读取超时 initial={}
+INFO:app.harvest.worker:harvest source=2 run=2 lease=2026-12-30T13:24:17.071310+00:00 retries=0
+after commit, before confirmation 2 d098ab5e44b9aabb755f76d806598f43573c662b35e4a2eab1e312ec9ad195e2
+interrupted
+{
+  "id": 2,
+  "batch": "scheduled/2026-12-30T13:19:14.369613+00:00",
+  "items": [
+    {
+      "key": "7117fff2d0fd294462b3c802b7cb8753579f23f3946b99cf55f38e873f013f10",
+      "url": null,
+      "post": null,
+      "current": null,
+      "initial": null,
+      "receipt": null,
+      "resource": null,
+      "snapshot": {
+        "title": "慢查询排查",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "originalUrl": "https://articles.example.org/known",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      },
+      "versions": 0,
+      "candidate": null
+    },
+    {
+      "key": "d098ab5e44b9aabb755f76d806598f43573c662b35e4a2eab1e312ec9ad195e2",
+      "url": "https://articles.example.org/fresh",
+      "post": 1,
+      "current": "published",
+      "initial": "published",
+      "receipt": 1,
+      "resource": 1,
+      "snapshot": {
+        "title": "连接池容量估算",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "summary": "从并发请求数和平均事务时长推导连接池容量。",
+        "authorName": "editor@example.org (编辑)",
+        "originalUrl": "https://articles.example.org/fresh",
+        "publishedAt": "2026-12-29T08:00:00+00:00",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      },
+      "versions": 1,
+      "candidate": null
+    },
+    {
+      "key": "ffa63583dfa6706b87d284b86b0d693a161e4840aad2c5cf6b5d27c3b9621f7d",
+      "url": null,
+      "post": null,
+      "current": null,
+      "initial": null,
+      "receipt": null,
+      "resource": null,
+      "snapshot": {
+        "title": "索引失效案例",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "summary": "原文地址待补充。",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      },
+      "versions": 0,
+      "candidate": null
+    }
+  ],
+  "lease": "2026-12-30T13:24:17.097377+00:00",
+  "status": "running"
+}
+worker exit=86, HTTPS list and detail readable
+INFO:app.harvest.worker:harvest source=1 run=1 lease=2026-12-30T13:24:20.840026+00:00 retries=1
+INFO:app.harvest.worker:harvest source=1 run=1 status=queued retries=2 failure=读取超时 initial={}
+INFO:app.harvest.worker:harvest source=1 run=1 lease=2026-12-30T13:24:21.861963+00:00 retries=2
+INFO:app.harvest.worker:harvest source=1 run=1 status=queued retries=3 failure=读取超时 initial={}
+INFO:app.harvest.worker:harvest source=1 run=1 lease=2026-12-30T13:24:22.879468+00:00 retries=3
+INFO:app.harvest.worker:harvest source=1 run=1 status=failed retries=3 failure=读取超时 initial={}
+expired test deadline 2026-12-30 13:19:26.887087+00
+INFO:app.harvest.worker:harvest source=2 run=2 lease=2026-12-30T13:24:28.689986+00:00 retries=0
+INFO:app.harvest.worker:harvest source=2 run=2 status=completed retries=0 failure=None initial={'pending': 1, 'published': 2}
+two workers, one claim for run 2
+recovered
+{
+  "id": 2,
+  "batch": "scheduled/2026-12-30T13:19:14.369613+00:00",
+  "items": [
+    {
+      "key": "7117fff2d0fd294462b3c802b7cb8753579f23f3946b99cf55f38e873f013f10",
+      "url": "https://articles.example.org/known",
+      "post": 2,
+      "current": "published",
+      "initial": "published",
+      "receipt": 2,
+      "resource": 2,
+      "snapshot": {
+        "title": "慢查询排查",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "originalUrl": "https://articles.example.org/known",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      },
+      "versions": 1,
+      "candidate": null
+    },
+    {
+      "key": "d098ab5e44b9aabb755f76d806598f43573c662b35e4a2eab1e312ec9ad195e2",
+      "url": "https://articles.example.org/fresh",
+      "post": 1,
+      "current": "published",
+      "initial": "published",
+      "receipt": 1,
+      "resource": 1,
+      "snapshot": {
+        "title": "连接池容量估算",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "summary": "从并发请求数和平均事务时长推导连接池容量。",
+        "authorName": "editor@example.org (编辑)",
+        "originalUrl": "https://articles.example.org/fresh",
+        "publishedAt": "2026-12-29T08:00:00+00:00",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      },
+      "versions": 1,
+      "candidate": null
+    },
+    {
+      "key": "ffa63583dfa6706b87d284b86b0d693a161e4840aad2c5cf6b5d27c3b9621f7d",
+      "url": null,
+      "post": null,
+      "current": "pending",
+      "initial": "pending",
+      "receipt": 3,
+      "resource": null,
+      "snapshot": {
+        "title": "索引失效案例",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "summary": "原文地址待补充。",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      },
+      "versions": 0,
+      "candidate": 1
+    }
+  ],
+  "lease": null,
+  "status": "completed"
+}
+first counts published=2 pending=1, current published=2 returned=1
+INFO:app.harvest.worker:harvest source=1 run=1 lease=2026-12-30T13:24:33.348272+00:00 retries=0
+INFO:app.harvest.worker:harvest source=1 run=1 status=completed retries=0 failure=None initial={'linked': 1, 'pending': 1}
+RSS=1, Atom=4 timeouts + 1 recovery, 2 runs, 1 manual retry, 5 receipts
+cleaned up k06-7cc611a5ca49

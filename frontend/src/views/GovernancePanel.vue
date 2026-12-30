@@ -2,15 +2,33 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, apiRequest, explain, writeOptions, type Schema } from '../api/client'
 import { useSession } from '../session'
+import CaseHandling from './CaseHandling.vue'
 import { dateText } from '../posts'
 
-type Entry = Schema['ReportsPage']['items'][number]
+// K09 extension fields are optional while the legacy queue is deployed.
+type Entry = Schema['ReportsPage']['items'][number] & {
+  boardId?: string
+  report: Schema['ReportResult'] & {handlerId?:string; allowedActions?:Schema['ReportStep']['action'][]}
+}
+function handler(item:Entry) {
+  return item.report.handlerId ? '经办人 #'+item.report.handlerId : '未显示经办人'
+}
+function canClose(item:Entry) {
+  return item.report.status !== 'closed' && item.report.status !== 'escalated' &&
+    (!item.boardId || session.canModerate(item.boardId)) &&
+    (!item.report.handlerId || item.report.handlerId === session.memberId)
+}
+function afterStep(message:string) {
+  changed.value = message
+  decision.value = undefined
+  void load()
+}
 type Mode = 'pending' | 'closed' | 'manual'
 type Action = 'hide_post' | 'hide_comment' | 'dismiss' | 'restore'
 type Proposal = { title:string; object:string; reason:string; path:string; action:Action; key:string; draft:string }
 const session = useSession()
 const mode = ref<Mode>('pending')
-const queue = ref<Schema['ReportsPage']>()
+const queue = ref<Omit<Schema['ReportsPage'],'items'> & {items:Entry[]}>()
 const selected = ref<string>()
 const opened = ref(false)
 const current = computed(() => queue.value?.items.find(item => item.report.reportId === selected.value))
@@ -222,7 +240,7 @@ async function confirm() {
           :disabled="busy || loading" class="case" :aria-current="item===current" @click="select(item)">
           <span class="line"><strong>案件 #{{ item.report.reportId }}</strong><em>{{ states[item.report.status] }}</em></span>
           <b>{{ item.target.category }} · {{ subject(item) }}</b>
-          <small>{{ item.target.description }}</small>
+          <small>{{ handler(item) }} · {{ item.target.description }}</small>
         </button>
         <div v-if="cursor || queue?.nextCursor" class="line pages">
           <button v-if="cursor" :disabled="busy || loading" @click="load('')">回到首批</button>
@@ -240,14 +258,18 @@ async function confirm() {
         </div>
         <h3>举报说明</h3><p>{{ current.target.description }}</p>
         <h3>举报时的内容</h3><blockquote>{{ current.evidence }}</blockquote>
-        <template v-if="current.report.status!=='closed'">
+        <p>{{ handler(current) }}</p>
+        <CaseHandling :key="current.report.reportId" :report="current.report" :board-id="current.boardId"
+          :subject="subject(current)" :evidence="current.evidence" :disabled="busy || loading"
+          @busy="busy=$event" @refresh="afterStep" />
+        <template v-if="canClose(current)">
           <label>处置理由<textarea v-model="reason" :disabled="busy || loading" rows="3" :placeholder="'填写案件 #' + current.report.reportId + ' 的处置依据'" /></label>
           <div class="controls">
             <button :disabled="busy || loading || !reason.trim()" @click="propose('dismiss')">驳回举报</button>
             <button class="danger" :disabled="busy || loading || !reason.trim()" @click="propose('commentId' in current.target?'hide_comment':'hide_post')">隐藏并结案</button>
           </div>
         </template>
-        <template v-else>
+        <template v-else-if="current.report.status==='closed'">
           <h3>{{ current.report.resolution }} · 决定 #{{ current.report.decision?.decisionId }}</h3>
           <p>{{ current.report.decision?.reason }}</p>
           <small v-if="current.report.decision">{{ dateText(current.report.decision.decidedAt) }}</small>

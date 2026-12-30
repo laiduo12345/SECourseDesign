@@ -88,6 +88,7 @@ Host: community.example.org
 | `items[].recommendedBy` | string | 否 | 推荐人，最短长度 1 |
 | `items[].externalAuthor` | string | 否 | 原文作者，最短长度 1 |
 | `items[].myFilter` | boolean | 否 | 本人是否已过滤该帖 |
+| `items[].featureReason` | string | 否 | 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略，最短长度 1 |
 | `nextCursor` | string | 否 | 下一页游标，沿用原筛选条件，最短长度 1 |
 
 **响应示例**
@@ -169,6 +170,7 @@ Host: community.example.org
 | `summary.recommendedBy` | string | 否 | 推荐人，最短长度 1 |
 | `summary.externalAuthor` | string | 否 | 原文作者，最短长度 1 |
 | `summary.myFilter` | boolean | 否 | 本人是否已过滤该帖 |
+| `summary.featureReason` | string | 否 | 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略，最短长度 1 |
 | `bodyMarkdown` | string | 否 | Markdown 正文，最短长度 1 |
 | `originalUrl` | string (uri) | 否 | 原始文章链接，仅 HTTP(S) |
 | `attribution` | string | 否 | 署名或引用说明，最短长度 1 |
@@ -178,11 +180,12 @@ Host: community.example.org
 | `corrections[].note` | string | 是 | 勘误说明，最短长度 1 |
 | `corrections[].recordedAt` | string (date-time) | 是 | 登记时间 |
 | `myVote` | VoteResult | 否 | 本人对该帖的评价 |
+| `myVote.direction` | string | 否 | 仅返回本人当前选择。个人票保留方向，未投或撤回时省略，withdraw 仅用于写请求，可选值 `positive`、`negative` |
 | `myVote.submissionId` | string | 否 | 单次评价提交编号，正整数的十进制字符串 |
 | `myVote.status` | string | 是 | 当前处理状态，可选值 `personal`、`pending`、`effective`、`excluded`、`inactive`、`none` |
 | `myVote.acceptedAt` | string (date-time) | 否 | 服务端受理时间 |
 | `bookmarked` | boolean | 否 | 本人是否已收藏 |
-| `reason` | string | 否 | 操作或处理原因，最短长度 1 |
+| `reason` | string | 否 | 外链投稿的推荐理由，与公开入选理由分开，最短长度 1 |
 
 **响应示例**
 
@@ -201,7 +204,11 @@ Host: community.example.org
   },
   "version": 1,
   "bodyMarkdown": "先对照执行计划，再检查索引选择。",
-  "bookmarked": false
+  "bookmarked": false,
+  "myVote": {
+    "status": "personal",
+    "direction": "negative"
+  }
 }
 ```
 

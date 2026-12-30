@@ -1,0 +1,65 @@
+{
+  "approve": {
+    "operationId": "decideFeature",
+    "actor": "admin",
+    "params": {
+      "postId": "3"
+    },
+    "body": {
+      "action": "approve",
+      "reason": "步骤完整，实验可复现。"
+    },
+    "status": 200,
+    "response": {
+      "decisionId": "1",
+      "featureState": "featured"
+    }
+  },
+  "restore": {
+    "operationId": "decideFeature",
+    "actor": "admin",
+    "params": {
+      "postId": "3"
+    },
+    "body": {
+      "action": "restore_featured",
+      "reason": "内部恢复说明"
+    },
+    "status": 200,
+    "response": {
+      "decisionId": "3",
+      "featureState": "featured"
+    }
+  },
+  "publicList": {
+    "operationId": "posts",
+    "actor": "guest",
+    "params": {
+      "entry": "featured"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "id": "3",
+          "title": "已恢复精选",
+          "boardId": "1",
+          "kind": "article",
+          "publishedAt": "2026-12-26T00:00:00Z",
+          "tags": [],
+          "quality": "featured",
+          "featureReason": "步骤完整，实验可复现。"
+        },
+        {
+          "id": "5",
+          "title": "旧版精选",
+          "boardId": "2",
+          "kind": "article",
+          "publishedAt": "2026-12-26T00:00:00Z",
+          "tags": [],
+          "quality": "featured"
+        }
+      ]
+    }
+  }
+}

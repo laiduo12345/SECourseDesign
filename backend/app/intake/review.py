@@ -27,7 +27,11 @@ from .models import (
     ApproveReturn,
     BatchResult,
     Candidate,
+    CandidateInput,
     CandidateMatch,
+    HarvestInput,
+    MemberInput,
+    SeedInput,
     CandidatesPage,
     IntakeDecision,
     LinkDecision,
@@ -185,7 +189,7 @@ def list_candidates(
     page_rows = rows[:limit]
     ids = [row["id"] for row in page_rows]
     matches: dict[int, list[CandidateMatch]] = {}
-    receipt_ids: dict[int, list[str]] = {}
+    inputs: dict[int, list[CandidateInput]] = {}
     if ids:
         match_rows = db.execute(
             text("""
@@ -209,13 +213,27 @@ def list_candidates(
             )
         receipt_rows = db.execute(
             text("""
-                SELECT candidate_id, id FROM intake_records
-                WHERE candidate_id IN :ids ORDER BY candidate_id, id
+                SELECT i.candidate_id, i.id, i.member_id, i.seed_id, i.run_id,
+                       r.source_id, s.name AS source_name
+                FROM intake_records i
+                LEFT JOIN harvest_runs r ON r.id = i.run_id
+                LEFT JOIN sources s ON s.id = r.source_id
+                WHERE i.candidate_id IN :ids ORDER BY i.candidate_id, i.id
             """).bindparams(bindparam("ids", expanding=True)),
             {"ids": ids},
         ).mappings().all()
         for row in receipt_rows:
-            receipt_ids.setdefault(row["candidate_id"], []).append(str(row["id"]))
+            receipt_id = str(row["id"])
+            if row["run_id"] is not None:
+                item = HarvestInput(
+                    kind="harvest", receiptId=receipt_id, runId=str(row["run_id"]),
+                    sourceId=str(row["source_id"]), sourceName=row["source_name"],
+                )
+            elif row["member_id"] is not None:
+                item = MemberInput(kind="member", receiptId=receipt_id, memberId=str(row["member_id"]))
+            else:
+                item = SeedInput(kind="seed", receiptId=receipt_id, seedId=str(row["seed_id"]))
+            inputs.setdefault(row["candidate_id"], []).append(item)
 
     items = [
         Candidate(
@@ -230,7 +248,8 @@ def list_candidates(
             submittedReason=row["submitted_reason"],
             matches=matches.get(row["id"], []),
             mergedInto=str(row["merged_into"]) if row["merged_into"] is not None else None,
-            receiptIds=receipt_ids.get(row["id"], []),
+            receiptIds=[item.receiptId for item in inputs.get(row["id"], [])],
+            inputs=inputs.get(row["id"], []),
         )
         for row in page_rows
     ]

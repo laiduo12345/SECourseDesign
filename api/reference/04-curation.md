@@ -64,6 +64,7 @@ Content-Type: application/json
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `direction` | string | 否 | 仅返回本人当前选择。个人票保留方向，未投或撤回时省略，withdraw 仅用于写请求，可选值 `positive`、`negative` |
 | `submissionId` | string | 否 | 单次评价提交编号，正整数的十进制字符串 |
 | `status` | string | 是 | 当前处理状态，可选值 `personal`、`pending`、`effective`、`excluded`、`inactive`、`none` |
 | `acceptedAt` | string (date-time) | 否 | 服务端受理时间 |
@@ -118,7 +119,7 @@ UC-12、13。限管理员，核对当前候选或原批准记录。只有公开�
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
 | `action` | string | 是 | 执行的动作，可选值 `approve`、`return`、`restore_featured`、`restore_normal`、`maintain_downrank` |
-| `reason` | string | 是 | 须填写具体理由，最短长度 1 |
+| `reason` | string | 是 | approve 时仅填写公开入选理由，提交前须提示将公开。其他动作的理由仅供内部复核，最短长度 1 |
 
 ### 请求示例
 
@@ -441,6 +442,7 @@ Cookie: df_session=demo-session
 | `items[].post.recommendedBy` | string | 否 | 推荐人，最短长度 1 |
 | `items[].post.externalAuthor` | string | 否 | 原文作者，最短长度 1 |
 | `items[].post.myFilter` | boolean | 否 | 本人是否已过滤该帖 |
+| `items[].post.featureReason` | string | 否 | 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略，最短长度 1 |
 | `items[].basis` | string | 是 | 进入复核队列的依据，最短长度 1 |
 | `items[].positiveVotes` | integer | 是 | 有效正评数，最小值 0 |
 | `items[].negativeVotes` | integer | 是 | 有效低评数，最小值 0 |

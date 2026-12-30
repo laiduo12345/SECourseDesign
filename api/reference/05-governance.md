@@ -61,6 +61,7 @@ Content-Type: application/json
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
+| `direction` | string | 否 | 仅返回本人当前选择。个人票保留方向，未投或撤回时省略，withdraw 仅用于写请求，可选值 `positive`、`negative` |
 | `submissionId` | string | 否 | 单次评价提交编号，正整数的十进制字符串 |
 | `status` | string | 是 | 当前处理状态，可选值 `personal`、`pending`、`effective`、`excluded`、`inactive`、`none` |
 | `acceptedAt` | string (date-time) | 否 | 服务端受理时间 |
@@ -70,6 +71,7 @@ Content-Type: application/json
 ```json
 {
   "submissionId": "81",
+  "direction": "positive",
   "status": "effective",
   "acceptedAt": "2026-12-17T10:00:00Z"
 }

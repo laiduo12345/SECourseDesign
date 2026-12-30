@@ -1,0 +1,182 @@
+{
+  "linked": {
+    "operationId": "candidates",
+    "actor": "admin",
+    "params": {
+      "status": "linked"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "candidateId": "1",
+          "status": "linked",
+          "title": "慢查询排查",
+          "originalUrl": "https://articles.example.org/alias",
+          "sourceId": "1",
+          "boardId": "1",
+          "reason": "异址同题",
+          "matches": [
+            {
+              "resourceId": "1",
+              "title": "慢查询排查",
+              "similarity": 1
+            }
+          ],
+          "receiptIds": [
+            "1",
+            "2",
+            "3",
+            "4"
+          ],
+          "inputs": [
+            {
+              "kind": "harvest",
+              "receiptId": "1",
+              "runId": "1",
+              "sourceId": "1",
+              "sourceName": "后端周刊"
+            },
+            {
+              "kind": "harvest",
+              "receiptId": "2",
+              "runId": "2",
+              "sourceId": "2",
+              "sourceName": "运维周刊"
+            },
+            {
+              "kind": "member",
+              "receiptId": "3",
+              "memberId": "3"
+            },
+            {
+              "kind": "harvest",
+              "receiptId": "4",
+              "runId": "3",
+              "sourceId": "1",
+              "sourceName": "后端周刊"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "forbidden": {
+    "operationId": "candidates",
+    "actor": "reader1",
+    "params": {},
+    "status": 403,
+    "response": {
+      "code": "FORBIDDEN",
+      "message": "权限、来源或防伪校验失败。"
+    }
+  },
+  "run": {
+    "operationId": "runItems",
+    "actor": "admin",
+    "params": {
+      "runId": "3"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "inputKey": "alias",
+          "candidateId": "1",
+          "initialOutcome": "pending",
+          "receipt": {
+            "receiptId": "4",
+            "outcome": "linked",
+            "postId": "6"
+          }
+        },
+        {
+          "inputKey": "missing",
+          "candidateId": "2",
+          "initialOutcome": "pending",
+          "receipt": {
+            "receiptId": "5",
+            "outcome": "pending",
+            "candidateId": "2"
+          }
+        }
+      ]
+    }
+  },
+  "failed": {
+    "operationId": "runs",
+    "actor": "admin",
+    "params": {
+      "sourceId": "3"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "run": {
+            "runId": "4",
+            "status": "failed"
+          },
+          "sourceId": "3",
+          "batchKey": "failed",
+          "retries": 3,
+          "added": 0,
+          "duplicates": 0,
+          "pending": 0,
+          "failed": 0,
+          "failure": "读取超时"
+        }
+      ]
+    }
+  },
+  "decision": {
+    "operationId": "audit",
+    "actor": "admin",
+    "params": {
+      "targetKey": "candidate/1"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "auditId": "1",
+          "targetKey": "candidate/1",
+          "operatorId": "1",
+          "action": "link",
+          "before": {
+            "status": "pending"
+          },
+          "after": {
+            "status": "linked"
+          },
+          "reason": "确认同一原文",
+          "occurredAt": "2026-12-29T00:00:00Z"
+        }
+      ]
+    }
+  },
+  "automatic": {
+    "operationId": "audit",
+    "actor": "admin",
+    "params": {
+      "taskKey": "harvest/5"
+    },
+    "status": 200,
+    "response": {
+      "items": [
+        {
+          "auditId": "2",
+          "targetKey": "post/6",
+          "taskKey": "harvest/5",
+          "action": "publish",
+          "before": {},
+          "after": {
+            "status": "public"
+          },
+          "reason": "可信来源通过初筛",
+          "occurredAt": "2026-12-25T00:00:00Z"
+        }
+      ]
+    }
+  }
+}

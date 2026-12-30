@@ -4,6 +4,8 @@
 
 前端通过同源 `/api/v1` 访问社区与管理功能。下表按业务分类列出 I1 至 I3 的 HTTP 接口。分类手册包含访问条件、请求头、参数、成功响应和错误示例。模块内部调用及外部订阅在文末单列。
 
+[I2 联调说明与复位步骤](../docs/testing/i2/130/README.md) · [来源样例](examples/i2/sources.json) · [批次与审核](examples/i2/intake.json) · [评价](examples/i2/votes.json) · [精选](examples/i2/featured.json)
+
 ## 分类导航
 
 <!-- categories -->

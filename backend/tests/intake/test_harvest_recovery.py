@@ -2,6 +2,7 @@
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 
 import pytest
@@ -130,6 +131,30 @@ def test_timeout_yields_to_healthy_source_and_admin_retries_once(
     check_response(admin.post(PATH, headers=headers), ROUTE, 403)
 
 
+def test_fresh_minute_batches_cannot_starve_retries(engine, db):
+    with db.begin():
+        db.execute(text("""
+            INSERT INTO sources(feed_url,name,protocol,domain,interval_minutes,next_run_at)
+            VALUES (:url,'healthy','atom','DB',1,:next)
+        """), {"url": ATOM, "next": EPOCH + timedelta(minutes=1)})
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        if url == RSS:
+            raise TimeoutError()
+        return b"<feed xmlns='http://www.w3.org/2005/Atom'/>"
+
+    for minute in range(7):
+        worker.tick(engine, fetch, accept_item, now=EPOCH + timedelta(minutes=minute))
+        if minute == 0:
+            # Gaps in identity values must not remove the healthy source's turn.
+            with db.begin():
+                db.execute(text("SELECT setval(pg_get_serial_sequence('harvest_runs','id'),50)"))
+    assert calls == [RSS, ATOM, RSS, ATOM, RSS, ATOM, RSS]
+    assert state(db) == ("failed", 3, "读取超时", True, True)
+
+
 def test_stop_after_first_receipt_reclaim_once_and_reject_stale_writer(
     engine, db, admin, author, caplog
 ):
@@ -237,7 +262,8 @@ def test_loss_during_intake_rolls_back_item_and_receipt(engine, db):
     assert counts(db)[:6] == (2, 2, 2, 2, 1, 3)
 
 
-def test_finisher_waiting_on_unchanged_row_cannot_write_after_deadline(engine, db):
+@pytest.mark.parametrize("manual", [False, True])
+def test_waiting_on_unchanged_row_rechecks_deadline(engine, db, admin, manual):
     with db.begin():
         old = db.execute(text("""
             INSERT INTO harvest_runs(source_id,batch_key,status,lease_until)
@@ -246,17 +272,25 @@ def test_finisher_waiting_on_unchanged_row_cannot_write_after_deadline(engine, d
         """)).one()
     # A pure row lock causes a wait without a row version change. PostgreSQL
     # does not necessarily re-evaluate the original UPDATE predicate on wake.
+    headers = write_headers(admin)
     with ThreadPoolExecutor(1) as pool:
         with db.begin():
             db.execute(text("SELECT id FROM harvest_runs FOR UPDATE"))
-            finish = pool.submit(worker._finish, engine, old, old.lease_until, "failed", "stale")
+            if manual:
+                finish = pool.submit(admin.post, PATH, headers=headers)
+            else:
+                finish = pool.submit(worker._finish, engine, old, old.lease_until, "failed", "stale")
             wait_for_blocked(db)
             db.execute(text("""
                 SELECT pg_sleep(greatest(0,extract(epoch FROM lease_until-clock_timestamp()))+0.1)
                   FROM harvest_runs
             """))
-        finish.result(timeout=10)
-    assert state(db) == ("running", 0, None, False, False)
+        result = finish.result(timeout=10)
+    if manual:
+        check_response(result, ROUTE, 202)
+        assert state(db) == ("queued", 0, None, True, False)
+    else:
+        assert state(db) == ("running", 0, None, False, False)
 
 
 def test_partial_failure_is_not_a_fetch_retry_and_manual_retry_skips_committed(engine, db, admin):

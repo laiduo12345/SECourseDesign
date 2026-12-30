@@ -54,7 +54,13 @@ def _claim(db, can_dispatch):
                       AND ((other.id < r.id AND other.status IN ('queued','running')) OR
                            (other.status='running' AND other.lease_until > clock_timestamp()))
                )
-             ORDER BY r.retry_count, r.id LIMIT 1 FOR UPDATE OF r,s SKIP LOCKED
+             -- Move one actual queue position per timeout, including already
+             -- served positions. Fresh arrivals cannot jump ahead indefinitely.
+             ORDER BY CASE WHEN r.retry_count=0 THEN r.id ELSE (
+                 SELECT n.id FROM harvest_runs n WHERE n.id >= r.id
+                  ORDER BY n.id OFFSET r.retry_count LIMIT 1
+             ) END NULLS LAST, r.retry_count, r.id
+             LIMIT 1 FOR UPDATE OF r,s SKIP LOCKED
         """),
         {"dispatch": can_dispatch},
     ).one_or_none()

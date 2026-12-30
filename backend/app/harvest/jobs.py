@@ -91,8 +91,7 @@ def retry(request: Request, run: int, key: str) -> RunResult:
         member = _admin(db, request, key)
         row = db.execute(
             text("""
-                SELECT r.status, r.retry_count, s.enabled,
-                       r.lease_until <= clock_timestamp() AS expired
+                SELECT r.status, r.retry_count, r.lease_until, s.enabled
                   FROM harvest_runs r JOIN sources s ON s.id=r.source_id
                  WHERE r.id=:run FOR UPDATE OF r FOR SHARE OF s
             """),
@@ -106,7 +105,11 @@ def retry(request: Request, run: int, key: str) -> RunResult:
             return RunResult(runId=str(run), status=row.status)
         if not row.enabled:
             raise Rejected(409, "STATE_CONFLICT", "停用来源无法重跑。")
-        if row.status != "failed" and not (row.status == "running" and row.expired):
+        # Evaluate the time after waiting for both row locks.
+        if row.status != "failed" and not (
+            row.status == "running" and row.lease_until is not None
+            and row.lease_until <= db.scalar(text("SELECT clock_timestamp()"))
+        ):
             raise Rejected(409, "STATE_CONFLICT", "只能恢复失败或租约过期的采集任务。")
         db.execute(
             text("""

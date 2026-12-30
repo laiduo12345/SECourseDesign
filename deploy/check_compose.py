@@ -44,6 +44,19 @@ def main():
         assert ipaddress.ip_address(address) in subnet
     assert not services["db"].get("ports") and not services["api"].get("ports")
     assert [str(p["published"]) for p in services["web"]["ports"]] == ["443"]
+    assert "worker" not in services
+    with_worker = render(**env, COMPOSE_PROFILES="harvest", HARVEST_HOSTS="feeds.example.org")
+    with_worker.check_returncode()
+    enabled = json.loads(with_worker.stdout)
+    worker = enabled["services"]["worker"]
+    assert worker["image"] == services["api"]["image"]
+    assert worker["command"] == ["python", "-m", "app.harvest.worker"]
+    assert not worker.get("ports") and not enabled["services"]["db"].get("ports")
+    assert set(worker["networks"]) == {"data", "egress"}
+    assert enabled["networks"]["data"]["internal"]
+    assert worker["environment"] == {
+        "DATABASE_URL": env["DATABASE_URL"], "HARVEST_HOSTS": "feeds.example.org",
+    }
 
     with patch.dict(os.environ, api, clear=True):
         from backend.app.main import app

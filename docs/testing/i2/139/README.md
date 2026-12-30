@@ -8,7 +8,7 @@
 
 - [#146 评价组件](https://github.com/laiduo12345/SECourseDesign/issues/146) 可对照 [K01 样例](../../../../api/examples/i2/votes.json)。从 `myVote.direction` 读取选中项，未投或撤回后省略 `myVote`。`personal` 只表示本人选择。显示计数时读取 `summary.positiveVotes` 和 `summary.negativeVotes`。
 - [#142 候选](https://github.com/laiduo12345/SECourseDesign/issues/142) 与 [#143 降权](https://github.com/laiduo12345/SECourseDesign/issues/143) 可在 [应用工厂](../../../../backend/app/factory.py) 注入 `VoteHooks(reconcile=...)`。有效票变化后，[投票服务](../../../../backend/app/curation.py) 在同帖行锁内调用 `reconcile(db, post, totals)`。通过 `totals.positive` 和 `totals.negative` 读取更新后的总数，沿用传入连接写入，提交和回滚由外层统一处理。纯个人票变化和重试不触发回调。
-- 当前默认只计票。自动建候选、管理员裁定、低评降权和浏览器联调另验。集中投票按 FR-19 留在 I3，59 秒内第三票待复核的 [Story #17](https://github.com/laiduo12345/SECourseDesign/issues/17) 保持开放。
+- #139 的原始验证仅覆盖计票。后续 [#142 验证记录](../142/README.md) 接入了默认候选逻辑，显式注入的 `reconcile` 回调仍可独立验证计票。低评降权和浏览器联调另验。集中投票按 FR-19 留在 I3，59 秒内第三票待复核的 [Story #17](https://github.com/laiduo12345/SECourseDesign/issues/17) 保持开放。
 
 ## 复验方法
 

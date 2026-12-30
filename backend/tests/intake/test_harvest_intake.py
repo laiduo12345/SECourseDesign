@@ -3,6 +3,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from hashlib import sha256
 from threading import Barrier
 
 import pytest
@@ -189,6 +190,7 @@ def test_auto_and_review_disjoint_flows(feeds, admin, author, policy, db):
     [
         ({"domain": "其他"}, "领域"),
         ({"qualityOk": False}, "质量"),
+        ({"qualityOk": False, "reason": ""}, "质量"),
         ({"title": ""}, "标题"),
         ({"boardId": None}, "板块"),
         ({"boardId": "unknown"}, "板块"),
@@ -207,6 +209,7 @@ def test_suspect_snapshots_retained_for_review(
     assert db.scalar(text("SELECT submitted_data FROM intake_records")) == data
     item = admin.get("/api/v1/candidates").json()["items"][0]
     assert reason in item["reason"] and item["sourceId"] == "1"
+    assert "submittedReason" not in item
     if "originalUrl" in changes:
         assert "originalUrl" not in item
         error(decide(admin, pending), 422, "INVALID_INPUT")
@@ -339,6 +342,71 @@ def test_independent_approval_link_and_version_history(
         feeds, dict(SNAPSHOT, title="连接池容量", originalUrl="https://example.org/c")
     )
     assert receive(feeds, control)["outcome"] == "published"
+
+
+@pytest.mark.parametrize(
+    "updated, incoming, matched, score",
+    [
+        ("全新标题", "ABCDE", "ABCDE", 1.0),  # still public
+        ("全新标题", "全新标题", "全新标题", 1.0),  # latest
+        ("ABCDEF", "ABCDEF", "ABCDEF", 1.0),  # both hit, latest scores higher
+        ("ABCDEF", "ABCDE", "ABCDE", 1.0),  # both hit, public scores higher
+        ("abcde", "ABCDEF", "ABCDE", 0.8),  # tie, prefer the public title
+    ],
+)
+def test_similarity_keeps_one_matching_revision_after_feed_updates(
+    feeds, author, admin, policy, db, updated, incoming, matched, score
+):
+    receive(feeds, stage(feeds))
+    receive(feeds, stage(feeds, dict(SNAPSHOT, title=updated)))
+    member = recommend(author, dict(ITEM, title=incoming, originalUrl=URL + "1"))
+    other = stage(feeds, dict(SNAPSHOT, title=incoming, originalUrl=URL + "2"))
+    harvested = receive(feeds, other)
+    assert member["outcome"] == harvested["outcome"] == "pending"
+    assert counts(db)[1:6] == (1, 2, 1, 2, 4)
+
+    def check_queue():
+        queue = admin.get("/api/v1/candidates?status=pending").json()["items"]
+        assert len(queue) == 2
+        for item in queue:
+            assert item["matches"] == [
+                {"resourceId": "1", "title": matched, "similarity": score}
+            ]
+
+    check_queue()
+    # A later update must not change the title attached to an earlier score.
+    receive(feeds, stage(feeds, dict(SNAPSHOT, title="再次更新")))
+    check_queue()
+    assert receive(feeds, other) == harvested
+    assert author.get("/api/v1/posts/1").json()["summary"]["title"] == "ABCDE"
+
+
+def test_source_replacement_blocks_old_candidate_without_changing_receipt(
+    feeds, admin, policy, db
+):
+    fingerprint = sha256(b"atom\nhttps://feed.example.org/atom").hexdigest()
+    run = stage(feeds, dict(SNAPSHOT, feedFingerprint=fingerprint), source=2)
+    pending = receive(feeds, run)
+    with db.begin():
+        db.execute(text("UPDATE sources SET feed_url='https://example.org/replacement' WHERE id=2"))
+    error(decide(admin, pending), 409, "STATE_CONFLICT")
+    assert receive(feeds, run) == pending
+    assert counts(db)[1:6] == (0, 0, 0, 1, 1)
+    assert decide(admin, pending, "return").json()["outcome"] == "returned"
+
+
+def test_approval_with_unchanged_subscription_and_historical_match(
+    feeds, admin, author, policy, db
+):
+    recommend(author)
+    fingerprint = sha256(b"atom\nhttps://feed.example.org/atom").hexdigest()
+    data = dict(SNAPSHOT, feedFingerprint=fingerprint, originalUrl=URL + "1")
+    pending = receive(feeds, stage(feeds, data, source=2))
+    with db.begin():
+        db.execute(text("UPDATE candidate_matches SET matched_revision = NULL"))
+    match = admin.get("/api/v1/candidates").json()["items"][0]["matches"][0]
+    assert match == {"resourceId": "1", "title": "历史匹配未记录版本", "similarity": 1.0}
+    assert decide(admin, pending).json()["outcome"] == "published"
 
 
 def test_hidden_post_retains_identity_without_reader_reference(

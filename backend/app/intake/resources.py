@@ -141,14 +141,15 @@ def _create_candidate(
 def record_matches(db: Connection, candidate: int, matches: list[Match]) -> None:
     db.execute(
         text("""
-            INSERT INTO candidate_matches (candidate_id, resource_id, similarity)
-            VALUES (:candidate, :resource, :similarity)
+            INSERT INTO candidate_matches (candidate_id, resource_id, similarity, matched_revision)
+            VALUES (:candidate, :resource, :similarity, :revision)
         """),
         [
             {
                 "candidate": candidate,
                 "resource": m.resource_id,
                 "similarity": Decimal(m.intersection) / m.union,
+                "revision": m.revision,
             }
             for m in matches
         ],

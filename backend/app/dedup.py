@@ -121,6 +121,7 @@ class Match:
     resource_id: int
     intersection: int
     union: int
+    revision: int | None = None
 
     @property
     def similarity(self) -> Fraction:
@@ -173,7 +174,7 @@ def lookup_address(db: Connection, normalized_url: str) -> int | None:
 
 
 def match_resources(db: Connection, title: str, summary: str | None) -> list[Match]:
-    """Compare an incoming snapshot with each resource's latest version.
+    """Compare against the latest version and the one readers can still see.
 
     The caller owns the transaction (the #78 intake service holds its
     transaction-level comparison lock around this call).  Query failures are
@@ -183,26 +184,34 @@ def match_resources(db: Connection, title: str, summary: str | None) -> list[Mat
     rows = db.execute(
         text(
             """
-            SELECT DISTINCT ON (rv.resource_id)
-                   rv.resource_id, rv.title, rv.summary
-            FROM resource_versions AS rv
-            ORDER BY rv.resource_id, rv.revision DESC
+            WITH targets AS (
+                SELECT resource_id, max(revision) AS revision
+                FROM resource_versions GROUP BY resource_id
+                UNION
+                SELECT resource_id, public_revision FROM posts
+                WHERE resource_id IS NOT NULL AND publication_state = 'public'
+            )
+            SELECT resource_id, revision, title, summary
+            FROM targets JOIN resource_versions USING (resource_id, revision)
+            ORDER BY resource_id, revision
             """
         )
     ).all()
 
-    matches: list[Match] = []
-    for resource_id, existing_title, existing_summary in rows:
+    matches: dict[int, Match] = {}
+    for resource_id, revision, existing_title, existing_summary in rows:
         similarity = compare_articles(title, summary, existing_title, existing_summary)
-        if similarity.is_match:
-            matches.append(
-                Match(
-                    resource_id=int(resource_id),
-                    intersection=similarity.intersection,
-                    union=similarity.union,
-                )
+        # The pinned revision comes first. Keep it on a tie, and never
+        # associate a title from one version with a score from another.
+        prior = matches.get(resource_id)
+        if similarity.is_match and (prior is None or similarity.ratio > prior.similarity):
+            matches[resource_id] = Match(
+                resource_id=resource_id,
+                intersection=similarity.intersection,
+                union=similarity.union,
+                revision=revision,
             )
-    return matches
+    return list(matches.values())
 
 
 class UrlDedupPolicy:

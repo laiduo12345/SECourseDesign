@@ -64,7 +64,8 @@ INSERT INTO candidates(address_id,origin_source_id,title,review_reason,status,re
     (2,1,'慢查询排查','异址同题','linked',1,%(t)s - interval '4 days'),
     (NULL,1,'索引失效案例','待补原文链接','pending',NULL,%(t)s - interval '2 days'),
     (3,NULL,'慢查询排查','疑似重复','pending',NULL,%(t)s - interval '1 hour');
-INSERT INTO candidate_matches VALUES (1,1,1),(3,1,1);
+INSERT INTO candidate_matches(candidate_id,resource_id,similarity,matched_revision)
+    VALUES (1,1,1,1),(3,1,1,1);
 INSERT INTO harvest_items(run_id,input_key,snapshot) VALUES
     (1,'alias','{"title":"慢查询排查","boardId":"1","originalUrl":"https://articles.example.org/alias"}'),
     (2,'alias','{"title":"慢查询排查","boardId":"2","originalUrl":"https://articles.example.org/alias"}'),

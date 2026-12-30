@@ -17,5 +17,5 @@ class DedupPolicy(Protocol):
         ...
 
     def matches(self, db: Connection, title: str, summary: str | None) -> list[Match]:
-        """Return matches requiring review, one per resource, on this transaction."""
+        """Return one match per resource, pinning the revision that gave its score."""
         ...

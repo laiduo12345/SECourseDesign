@@ -69,6 +69,9 @@ def test_refuse_wrong_target_or_missing_migration(empty_database_url, monkeypatc
     upgrade(empty_database_url, monkeypatch, "0001_i1_baseline")
     with pytest.raises(RuntimeError, match="升级"):
         execute(empty_database_url, "reset")
+    upgrade(empty_database_url, monkeypatch, "0002_i2_sources")
+    with pytest.raises(RuntimeError, match="升级"):
+        execute(empty_database_url, "init")
 
 
 @pytest.mark.parametrize("target", [

@@ -162,8 +162,10 @@
 | `candidate_id` | `bigint NOT NULL REFERENCES candidates` | 候选 |
 | `resource_id` | `bigint NOT NULL REFERENCES resources` | 被比较的原文 |
 | `similarity` | `numeric(8,7) NOT NULL CHECK (similarity BETWEEN 0 AND 1)` | 片段集合相似度展示值 |
+| `matched_revision` | `integer` | 计算该分数时命中的原文版本。升级前的历史匹配保留空值 |
 
 - `PRIMARY KEY (candidate_id, resource_id)`
+- `FOREIGN KEY (resource_id, matched_revision) REFERENCES resource_versions (resource_id, revision)`
 
 ### intake_records · 每次输入及回执
 

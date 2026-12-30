@@ -19,6 +19,7 @@ from ..drafts import repository
 from ..drafts.models import Draft
 from ..drafts.repository import lock_member
 from ..errors import Rejected
+from ..feed_identity import feed_fingerprint
 from ..identity.guards import forbidden, require_member
 from ..receipts import Receipt as RequestReceipt
 from . import records, resources, versions
@@ -164,7 +165,8 @@ def list_candidates(
                    CASE WHEN fi.submitted_data->>'boardId' ~ '^[1-9][0-9]*$'
                         THEN fi.submitted_data->>'boardId' END AS board_id,
                    NULLIF(fi.submitted_data->>'authorName', '') AS attribution,
-                   fi.submitted_data->>'reason' AS submitted_reason
+                   CASE WHEN c.origin_source_id IS NULL
+                        THEN NULLIF(fi.submitted_data->>'reason', '') END AS submitted_reason
             FROM candidates c
             LEFT JOIN first_input fi ON fi.candidate_id = c.id
             LEFT JOIN resource_addresses ra ON ra.id = c.address_id
@@ -196,10 +198,10 @@ def list_candidates(
         match_rows = db.execute(
             text("""
                 SELECT cm.candidate_id, cm.resource_id, cm.similarity,
-                       (SELECT rv.title FROM resource_versions rv
-                        WHERE rv.resource_id = cm.resource_id
-                        ORDER BY rv.revision DESC LIMIT 1) AS title
+                       COALESCE(rv.title, '历史匹配未记录版本') AS title
                 FROM candidate_matches cm
+                LEFT JOIN resource_versions rv
+                    ON (rv.resource_id, rv.revision) = (cm.resource_id, cm.matched_revision)
                 WHERE cm.candidate_id IN :ids
                 ORDER BY cm.candidate_id, cm.resource_id
             """).bindparams(bindparam("ids", expanding=True)),
@@ -472,12 +474,12 @@ def decide_candidate(
     drafts = _lock_drafts(db, list(authors))
 
     # Match harvest intake's source -> address -> candidate lock order.
-    enabled = True
+    source = None
     if action == "approve" and pre["origin_source_id"] is not None:
-        enabled = db.scalar(
-            text("SELECT enabled FROM sources WHERE id = :source FOR SHARE"),
+        source = db.execute(
+            text("SELECT enabled, protocol, feed_url FROM sources WHERE id = :source FOR SHARE"),
             {"source": pre["origin_source_id"]},
-        )
+        ).one()
 
     address = None
     if pre["address_id"] is not None:
@@ -583,7 +585,7 @@ def decide_candidate(
         post_id = None
         restored = _restore_drafts(db, drafts)
     else:
-        if not enabled:
+        if source is not None and not source.enabled:
             raise Rejected(409, "STATE_CONFLICT", "采集来源已停用，不能发布。")
         if address is None:
             raise Rejected(422, "INVALID_INPUT", "候选缺少原文链接，不能发布。")
@@ -602,6 +604,10 @@ def decide_candidate(
             if first is None:
                 raise Rejected(422, "INVALID_INPUT", "候选缺少送审资料，不能发布。")
             data = first["submitted_data"] or {}
+            if source is not None and "feedFingerprint" in data:
+                # K01 fixtures and older inputs have no subscription fingerprint.
+                if data["feedFingerprint"] != feed_fingerprint(source.protocol, source.feed_url):
+                    raise Rejected(409, "STATE_CONFLICT", "采集来源已变更，不能发布旧条目。")
             board_value = data.get("boardId")
             if not board_value:
                 raise Rejected(422, "INVALID_INPUT", "候选缺少板块，不能发布。")

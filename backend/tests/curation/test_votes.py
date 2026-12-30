@@ -157,6 +157,28 @@ def test_personal_boundary_and_contribution_snapshots(member, clock, db):
     ]
 
 
+def test_flip_excludes_the_replaced_vote_from_author_trust(member, db):
+    # reader1 owns post 2. Their own positive vote brings it to exactly three.
+    author = member("reader1")
+    for reader in ("reader2", "reader3"):
+        vote(member(reader), "positive", "up")
+    vote(author, "positive", "up")
+    assert counts(read(author)["summary"]) == (3, 0)
+    vote(author, "positive", "other", post=5)
+    vote(author, "negative", "flip")
+    assert counts(read(author)["summary"]) == (2, 1)
+    assert db.execute(
+        text("""
+            SELECT post_id, eligibility, status FROM vote_submissions
+            WHERE member_id=3 AND post_id IN (2, 5) ORDER BY id
+        """)
+    ).all() == [
+        (2, "regular", "inactive"),
+        (5, "trusted", "effective"),
+        (2, "regular", "effective"),
+    ]
+
+
 def test_third_vote_and_reconciliation(app, member, clock, db):
     changes = []
     app.state.vote_hooks = VoteHooks(

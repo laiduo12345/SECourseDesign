@@ -53,9 +53,9 @@ def effective_totals(db: Connection, post: int) -> VoteTotals:
     return VoteTotals(row.positive, row.negative)
 
 
-def eligibility(db: Connection, member: int, at: datetime) -> str:
-    """Use public contributions and current effective votes at acceptance."""
-    tier = db.scalar(
+def vote_status(db: Connection, member: int, at: datetime) -> str:
+    """Reject blocked actions, including replays, before touching any choice."""
+    status = db.scalar(
         text("""
             WITH active AS (
                 SELECT action FROM account_restrictions
@@ -66,20 +66,32 @@ def eligibility(db: Connection, member: int, at: datetime) -> str:
                 WHEN EXISTS (SELECT FROM active WHERE action IN ('mute','ban')) THEN NULL
                 WHEN registered_at > :at - interval '168 hours'
                     OR EXISTS (SELECT FROM active WHERE action='throttle') THEN 'personal'
-                WHEN EXISTS (
-                    SELECT FROM posts p JOIN vote_submissions v ON v.post_id=p.id
-                    WHERE p.author_id=:member AND p.publication_state='public'
-                      AND v.direction='positive' AND v.status='effective' AND v.ended_at IS NULL
-                    GROUP BY p.id HAVING count(*) >= 3
-                ) THEN 'trusted'
-                ELSE 'regular'
+                ELSE 'effective'
             END FROM members WHERE id=:member
         """),
         {"member": member, "at": at},
     )
-    if tier is None:
+    if status is None:
         raise Rejected(403, "FORBIDDEN", "当前不可评价。")
-    return tier
+    return status
+
+
+def eligibility(db: Connection, member: int, status: str) -> str:
+    """Snapshot trust after retiring the old vote, which may be on the author's own post."""
+    if status == "personal":
+        return "personal"
+    trusted = db.scalar(
+        text("""
+            SELECT EXISTS (
+                SELECT FROM posts p JOIN vote_submissions v ON v.post_id=p.id
+                WHERE p.author_id=:member AND p.publication_state='public'
+                  AND v.direction='positive' AND v.status='effective' AND v.ended_at IS NULL
+                GROUP BY p.id HAVING count(*) >= 3
+            )
+        """),
+        {"member": member},
+    )
+    return "trusted" if trusted else "regular"
 
 
 def change_vote(
@@ -106,7 +118,7 @@ def change_vote(
     if visible is None:
         raise Rejected(404, "NOT_FOUND", "帖子不存在或不可见。")
     at = hooks.clock() if hooks.clock else db.scalar(text("SELECT clock_timestamp()"))
-    tier = eligibility(db, member, at)
+    status = vote_status(db, member, at)
     receipt = Receipt(member, "vote", str(post), key)
     payload = data.model_dump()
     prior = receipt.replay(db, payload)
@@ -138,7 +150,7 @@ def change_vote(
         if data.direction == "withdraw":
             result = VoteResult(status="inactive" if old else "none")
         else:
-            status = "personal" if tier == "personal" else "effective"
+            tier = eligibility(db, member, status)
             submission = db.scalar(
                 text("""
                     INSERT INTO vote_submissions

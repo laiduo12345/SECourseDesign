@@ -174,7 +174,7 @@ onUnmounted(() => {
         <p v-if="offline" role="alert">同步失败，正在重试。<button @click="refresh">立即重试</button></p>
         <p v-else-if="!inbox" class="message" role="status">正在读取消息…</p>
         <p v-else-if="!inbox.items.length" class="message">{{ tab==='unread' ? '没有未读消息' : '暂无消息' }}</p>
-        <article v-for="{item,link} in rows" :key="item.eventKey" :class="{unread:!item.read}">
+        <article v-for="{item,link} in rows" :key="item.eventKey" :data-event="item.eventKey" :class="{unread:!item.read}">
           <div class="summary">
             <strong><i v-if="!item.read" aria-label="未读" role="img"></i>{{ kinds[item.kind] || '社区消息' }}</strong>
             <time :datetime="item.deliveredAt" :title="dateText(item.deliveredAt)">{{ shortDate(item.deliveredAt) }}</time>

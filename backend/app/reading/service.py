@@ -8,9 +8,11 @@ from fastapi import Request
 from sqlalchemy import text
 
 from ..community.shared import identifier
+from ..curation import TOTALS
 from ..errors import Rejected
-from ..identity.guards import require_member
-from .models import Catalog, Post, PostPage, PostSummary
+from ..identity.guards import SESSION, cookie, require_member
+from ..identity.repository import active_member
+from .models import Catalog, Post, PostPage, PostSummary, VoteResult
 
 
 def catalog(request: Request) -> Catalog:
@@ -53,6 +55,7 @@ EXTERNAL = """
 FIELDS = f"""
     p.id, p.title, p.kind, p.board_id, p.author_id, p.published_at, p.updated_at,
     p.feature_state, p.locked, p.pinned, p.post_version, k.outdated,
+    votes.positive, votes.negative,
     NULLIF(pr.nickname, '') AS nickname,
     ARRAY(SELECT t.name FROM post_tags pt JOIN tags t ON t.id = pt.tag_id
           WHERE pt.post_id = p.id ORDER BY t.name) AS tags,
@@ -61,7 +64,8 @@ FIELDS = f"""
 """
 JOINS = (
     EXTERNAL
-    + """
+    + f"""
+    CROSS JOIN LATERAL ({TOTALS.format(post="p.id")}) votes
     LEFT JOIN resource_addresses a ON a.resource_id = p.resource_id AND a.address_role = 'primary'
     LEFT JOIN profiles pr ON pr.member_id = p.author_id
     LEFT JOIN knowledge_entries k ON k.post_id = p.id
@@ -84,6 +88,8 @@ def summary(row) -> PostSummary:
         authorName=name,
         source=row.source or None,
         quality=row.feature_state,
+        positiveVotes=row.positive,
+        negativeVotes=row.negative,
         pinned=row.pinned,
         locked=row.locked,
         excerpt=row.body[:180] if row.body else None,
@@ -222,18 +228,33 @@ def posts(
 
 def read_post(request: Request, post_id: str) -> Post:
     with request.app.state.engine.connect() as db:
+        # Invalid or revoked cookies still permit anonymous public reading.
+        token = cookie(request, SESSION)
+        viewer = active_member(db, token) if token else None
         row = db.execute(
             text(f"""
-            SELECT {FIELDS}, {BODY} AS body FROM posts p {JOINS}
+            SELECT {FIELDS}, {BODY} AS body, mine.id AS vote_id,
+                   mine.direction, mine.status, mine.accepted_at
+            FROM posts p {JOINS}
+            LEFT JOIN vote_submissions mine
+                ON mine.post_id=p.id AND mine.member_id=:viewer AND mine.ended_at IS NULL
             WHERE p.id = :id AND p.publication_state = 'public'
         """),
-            {"id": identifier(post_id)},
+            {"id": identifier(post_id), "viewer": viewer},
         ).one_or_none()
     if row is None:
         raise Rejected(404, "POST_NOT_FOUND", "帖子不存在或不可见。")
     return Post(
         version=row.post_version,
         summary=summary(row),
+        myVote=VoteResult(
+            submissionId=str(row.vote_id),
+            status=row.status,
+            direction=row.direction,
+            acceptedAt=row.accepted_at,
+        )
+        if row.vote_id is not None
+        else None,
         bodyMarkdown=row.body or None,
         originalUrl=row.normalized_url,
         attribution=row.author_name or row.source or None,

@@ -12,11 +12,17 @@ from importlib.util import find_spec
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from ..feed_identity import feed_fingerprint
 from . import egress
 from .feed import InvalidFeed, parse_feed
 from .jobs import schedule
 
 LOG = logging.getLogger(__name__)
+MAX_MANIFEST_BYTES = 8 * 1024 * 1024
+
+
+class SourceChanged(Exception):
+    pass
 
 
 def receiver():
@@ -69,9 +75,21 @@ def _lock(db, run, lease):
 def _save(engine, run, lease, entries):
     if not entries:
         return []
-    source = {"source": run.name, "domain": run.domain}
+    source = {
+        "source": run.name, "domain": run.domain,
+        "feedFingerprint": feed_fingerprint(run.protocol, run.feed_url),
+    }
     if run.default_board_id is not None:
         source["boardId"] = str(run.default_board_id)
+    # Atom can repeat a single feed-level author across the entire manifest.
+    rows = []
+    remaining = MAX_MANIFEST_BYTES
+    for key, item in entries.items():
+        snapshot = json.dumps({**item, **source}, ensure_ascii=False)
+        remaining -= len(snapshot.encode())
+        if remaining < 0:
+            raise InvalidFeed()
+        rows.append({"run": run.id, "key": key, "item": snapshot})
     with engine.begin() as db:
         _lock(db, run, lease)
         db.execute(
@@ -79,12 +97,26 @@ def _save(engine, run, lease, entries):
                 INSERT INTO harvest_items(run_id,input_key,snapshot)
                 VALUES (:run, :key, CAST(:item AS jsonb))
             """),
-            [
-                {"run": run.id, "key": key, "item": json.dumps({**item, **source})}
-                for key, item in entries.items()
-            ],
+            rows,
         )
     return list(entries)
+
+
+def _check_source(db, run, key):
+    # Recheck the saved identity, even when resuming a manifest without a fetch.
+    # Hold both rows until intake commits so a replacement source cannot confer trust.
+    row = db.execute(
+        text("""
+            SELECT s.protocol, s.feed_url, h.snapshot->>'feedFingerprint' AS fingerprint
+              FROM harvest_items h JOIN harvest_runs r ON r.id=h.run_id
+              JOIN sources s ON s.id=r.source_id
+             WHERE h.run_id=:run AND h.input_key=:key
+             FOR UPDATE OF h FOR SHARE OF s
+        """),
+        {"run": run.id, "key": key},
+    ).one()
+    if row.fingerprint != feed_fingerprint(row.protocol, row.feed_url):
+        raise SourceChanged()
 
 
 def _finish(engine, run, lease, status, failure=None):
@@ -124,7 +156,10 @@ def tick(engine: Engine, fetch, accept_item, *, now: datetime | None = None,
         for key in keys:
             with engine.begin() as db:
                 _lock(db, run, lease)
+                _check_source(db, run, key)
                 accept_item(db, run.id, key)
+    except SourceChanged:
+        failure = "订阅地址或协议已变更"
     except TimeoutError:
         failure = "读取超时"
     except egress.Blocked:

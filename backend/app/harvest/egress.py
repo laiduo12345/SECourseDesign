@@ -2,18 +2,42 @@
 
 import socket
 import ssl
+from concurrent.futures import Future
 from contextlib import closing
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPResponse
 from ipaddress import ip_address, ip_network
+from threading import BoundedSemaphore, Thread
 from urllib.parse import urljoin, urlsplit
 
 MAX_BYTES = 2 * 1024 * 1024
+MAX_METADATA_BYTES = 256 * 1024
 MAX_REDIRECTS = 3
 TIMEOUT = 5
+_DNS_SLOTS = BoundedSemaphore(2)
 
 
-class Blocked(ValueError):
+class Blocked(Exception):
     pass
+
+
+def _resolve(host, port):
+    # libc DNS can postpone Python's SIGALRM until it returns. A timed-out
+    # lookup may finish in the background but can never initiate a connection.
+    answer = Future()
+
+    def lookup():
+        if not _DNS_SLOTS.acquire(blocking=False):
+            answer.set_exception(TimeoutError())
+            return
+        try:
+            answer.set_result(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+        except Exception as exc:
+            answer.set_exception(exc)
+        finally:
+            _DNS_SLOTS.release()
+
+    Thread(target=lookup, daemon=True).start()
+    return answer.result(timeout=TIMEOUT)
 
 
 def _destination(url: str, hosts: frozenset[str]):
@@ -29,7 +53,7 @@ def _destination(url: str, hosts: frozenset[str]):
         raise Blocked()
     # Reject a mixed answer as a whole. Pin one vetted numeric IP, preserving the
     # original name for the Host header, TLS SNI and certificate verification.
-    addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    addresses = _resolve(host, port)
     for _, _, _, _, addr in addresses:
         ip = ip_address(addr[0])
         if not ip.is_global or ip.is_multicast or ip.is_reserved or (
@@ -42,9 +66,39 @@ def _destination(url: str, hosts: frozenset[str]):
     return parts, port, addresses[0][4][0]
 
 
+class _ResponseStream:
+    """Bound framing read by http.client separately from the decoded body."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.flush = stream.flush
+        self.close = stream.close
+        self.remaining = MAX_METADATA_BYTES
+
+    def readline(self, limit):
+        # Includes interim and final headers, chunk-size lines and trailers.
+        line = self.stream.readline(min(limit, self.remaining + 1))
+        self.remaining -= len(line)
+        if self.remaining < 0:
+            raise Blocked()
+        return line
+
+    def read(self, size):
+        if size < 0:
+            raise Blocked()
+        return self.stream.read(size)
+
+
+class _Response(HTTPResponse):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fp = _ResponseStream(self.fp)
+
+
 def _read(parts, port, address):
     host = parts.hostname
     with closing(HTTPConnection(host, port, timeout=TIMEOUT)) as connection:
+        connection.response_class = _Response
         connection.auto_open = False
         connection.sock = socket.create_connection((address, port), timeout=TIMEOUT)
         if parts.scheme == "https":

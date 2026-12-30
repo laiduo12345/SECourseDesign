@@ -2,6 +2,7 @@
 
 import socket
 from io import BytesIO
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
@@ -52,6 +53,30 @@ def test_redirect_limits_and_downgrade(monkeypatch):
         assert read.call_count == (4 if location == "/loop" else 1)
 
 
+def test_stalled_dns_returns_control_and_never_connects_late(monkeypatch):
+    release = Event()
+    returned = Event()
+
+    def resolve(host, *args, **kwargs):
+        if host == "a.example.org":
+            release.wait(timeout=3)
+            returned.set()
+        return dns("8.8.8.8")
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(egress, "TIMEOUT", 0.2)
+    read = Mock(return_value=b"ok")
+    monkeypatch.setattr(egress, "_read", read)
+    try:
+        with pytest.raises(TimeoutError):
+            egress.fetch(URL, HOSTS)
+        assert egress.fetch("https://b.example.org/", HOSTS) == b"ok"
+    finally:
+        release.set()
+    assert returned.wait(timeout=2)
+    assert read.call_count == 1 and read.call_args.args[0].hostname == "b.example.org"
+
+
 def test_http_transport_and_limits(monkeypatch):
     # Simulate replies below http.client so real header parsing and read limits run.
     resolve = Mock(return_value=dns("8.8.8.8"))
@@ -73,7 +98,14 @@ def test_http_transport_and_limits(monkeypatch):
     request = tls.sendall.call_args.args[0]
     assert b"GET /path?q=ab HTTP/1.1" in request and b"Host: a.example.org" in request
     monkeypatch.setattr(egress, "MAX_BYTES", 3)
+    monkeypatch.setattr(egress, "MAX_METADATA_BYTES", 100)
+    chunked = b"Transfer-Encoding: chunked\r\n\r\n"
+    assert reply(chunked + b"1\r\na\r\n2\r\nbc\r\n0\r\n\r\n") == b"abc"
     for raw in (b"Content-Length: 4\r\n\r\nabcd", b"\r\nabcd",
+                chunked + b"4\r\nabcd\r\n0\r\n\r\n",
+                chunked + b"1;ext=" + b"z" * 60 + b"\r\na\r\n0\r\n\r\n",
+                chunked + b"1\r\na\r\n0\r\nX-Extra: " + b"z" * 60 + b"\r\n\r\n",
+                chunked + b"-1\r\nabc",
                 b"Content-Length: 3\r\n\r\na", b"Content-Encoding: gzip\r\n\r\nabc"):
         with pytest.raises(egress.Blocked):
             reply(raw)

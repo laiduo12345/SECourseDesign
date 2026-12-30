@@ -8,6 +8,7 @@ from threading import Barrier
 import pytest
 from sqlalchemy import text
 
+from backend.app.harvest import worker
 from backend.app.harvest.feed import InvalidFeed, parse_feed
 from backend.app.harvest.jobs import schedule
 from backend.app.harvest.worker import tick
@@ -117,6 +118,10 @@ def test_manifest_is_committed_before_dispatch_and_not_refetched(app, sources, d
     seen = []
 
     def accept(conn, run, key):
+        with engine.begin() as other:
+            assert other.scalar(
+                text("SELECT id FROM sources WHERE id=1 FOR UPDATE SKIP LOCKED")
+            ) is None
         row = conn.scalar(
             text("SELECT snapshot FROM harvest_items WHERE run_id=:run AND input_key=:key"),
             {"run": run, "key": key},
@@ -128,6 +133,59 @@ def test_manifest_is_committed_before_dispatch_and_not_refetched(app, sources, d
     assert requests == [RSS]
     assert len(set(seen)) == 3
     assert db.scalar(text("SELECT status FROM harvest_runs")) == "completed"
+
+
+@pytest.mark.parametrize("resume", [False, True])
+def test_replaced_subscription_cannot_publish_old_items(app, sources, db, resume, caplog):
+    engine = app.state.engine
+    requests = []
+    old_url = RSS + "?token=private-token"
+    with db.begin():
+        db.execute(text("UPDATE sources SET feed_url=:url WHERE id=1"), {"url": old_url})
+
+    def replace_source():
+        with engine.begin() as conn:
+            conn.execute(text("""
+                UPDATE sources SET feed_url=:url, protocol=:protocol, name='replacement',
+                                   policy='auto' WHERE id=1
+            """), {
+                "url": old_url if resume else RSS,
+                "protocol": "atom" if resume else "rss",
+            })
+
+    def fetch(url):
+        requests.append(url)
+        if not resume:
+            replace_source()
+        return feed_bytes(RSS)
+
+    caplog.set_level(logging.INFO)
+    if resume:
+        assert tick(engine, fetch, None, now=EPOCH) == 1
+        replace_source()
+    assert tick(engine, fetch, lambda *_: pytest.fail("stale input dispatched"), now=EPOCH) == 1
+    assert requests == [old_url]
+    assert db.execute(text("SELECT status,failure FROM harvest_runs")).one() == (
+        "failed", "订阅地址或协议已变更"
+    )
+    snapshots = db.scalars(text("SELECT snapshot FROM harvest_items")).all()
+    assert len(snapshots) == 3
+    assert "private-token" not in str(snapshots) + caplog.text
+
+
+def test_atom_inherited_author_has_an_aggregate_budget(app, sources, db, monkeypatch):
+    with db.begin():
+        db.execute(text("UPDATE sources SET protocol='atom' WHERE id=1"))
+    monkeypatch.setattr(worker, "MAX_MANIFEST_BYTES", 2048)
+    xml = (
+        '<feed xmlns="http://www.w3.org/2005/Atom"><author><name>' + "甲" * 400 +
+        '</name></author><entry><title>A</title></entry><entry><title>B</title></entry></feed>'
+    ).encode()
+    assert len(xml) < worker.MAX_MANIFEST_BYTES
+    assert len(parse_feed(xml, "atom")) == 2
+    assert tick(app.state.engine, lambda _: xml, None, now=EPOCH) == 1
+    assert db.scalar(text("SELECT status FROM harvest_runs")) == "failed"
+    assert db.scalar(text("SELECT count(*) FROM harvest_items")) == 0
 
 
 def test_format_failure_and_timeout_are_isolated_and_sanitized(app, sources, db, caplog):

@@ -1,0 +1,205 @@
+{
+  "positive": {
+    "operationId": "vote",
+    "actor": "reader1",
+    "params": {
+      "postId": "2"
+    },
+    "body": {
+      "direction": "positive"
+    },
+    "status": 200,
+    "response": {
+      "status": "effective",
+      "submissionId": "6",
+      "direction": "positive",
+      "acceptedAt": "2026-12-30T00:00:00Z"
+    }
+  },
+  "positiveRefresh": {
+    "operationId": "readPost",
+    "actor": "reader1",
+    "params": {
+      "postId": "2"
+    },
+    "status": 200,
+    "response": {
+      "summary": {
+        "id": "2",
+        "title": "零票样本",
+        "boardId": "2",
+        "kind": "article",
+        "publishedAt": "2026-12-26T00:00:00Z",
+        "tags": [],
+        "positiveVotes": 1,
+        "negativeVotes": 0
+      },
+      "version": 1,
+      "myVote": {
+        "status": "effective",
+        "submissionId": "6",
+        "direction": "positive",
+        "acceptedAt": "2026-12-30T00:00:00Z"
+      }
+    }
+  },
+  "anotherRefresh": {
+    "operationId": "readPost",
+    "actor": "reader2",
+    "params": {
+      "postId": "2"
+    },
+    "status": 200,
+    "response": {
+      "summary": {
+        "id": "2",
+        "title": "零票样本",
+        "boardId": "2",
+        "kind": "article",
+        "publishedAt": "2026-12-26T00:00:00Z",
+        "tags": [],
+        "positiveVotes": 1,
+        "negativeVotes": 0
+      },
+      "version": 1
+    }
+  },
+  "negative": {
+    "operationId": "vote",
+    "actor": "reader1",
+    "params": {
+      "postId": "2"
+    },
+    "body": {
+      "direction": "negative"
+    },
+    "status": 200,
+    "response": {
+      "status": "effective",
+      "submissionId": "7",
+      "direction": "negative",
+      "acceptedAt": "2026-12-30T00:00:00Z"
+    }
+  },
+  "negativeRefresh": {
+    "operationId": "readPost",
+    "actor": "reader1",
+    "params": {
+      "postId": "2"
+    },
+    "status": 200,
+    "response": {
+      "summary": {
+        "id": "2",
+        "title": "零票样本",
+        "boardId": "2",
+        "kind": "article",
+        "publishedAt": "2026-12-26T00:00:00Z",
+        "tags": [],
+        "positiveVotes": 0,
+        "negativeVotes": 1
+      },
+      "version": 1,
+      "myVote": {
+        "status": "effective",
+        "submissionId": "7",
+        "direction": "negative",
+        "acceptedAt": "2026-12-30T00:00:00Z"
+      }
+    }
+  },
+  "withdraw": {
+    "operationId": "vote",
+    "actor": "reader1",
+    "params": {
+      "postId": "2"
+    },
+    "body": {
+      "direction": "withdraw"
+    },
+    "status": 200,
+    "response": {
+      "status": "inactive"
+    }
+  },
+  "withdrawRefresh": {
+    "operationId": "readPost",
+    "actor": "reader1",
+    "params": {
+      "postId": "2"
+    },
+    "status": 200,
+    "response": {
+      "summary": {
+        "id": "2",
+        "title": "零票样本",
+        "boardId": "2",
+        "kind": "article",
+        "publishedAt": "2026-12-26T00:00:00Z",
+        "tags": [],
+        "positiveVotes": 0,
+        "negativeVotes": 0
+      },
+      "version": 1
+    }
+  },
+  "personal": {
+    "operationId": "vote",
+    "actor": "rookie",
+    "params": {
+      "postId": "2"
+    },
+    "body": {
+      "direction": "positive"
+    },
+    "status": 200,
+    "response": {
+      "status": "personal",
+      "submissionId": "8",
+      "direction": "positive",
+      "acceptedAt": "2026-12-30T00:00:00Z"
+    }
+  },
+  "personalRefresh": {
+    "operationId": "readPost",
+    "actor": "rookie",
+    "params": {
+      "postId": "2"
+    },
+    "status": 200,
+    "response": {
+      "summary": {
+        "id": "2",
+        "title": "零票样本",
+        "boardId": "2",
+        "kind": "article",
+        "publishedAt": "2026-12-26T00:00:00Z",
+        "tags": [],
+        "positiveVotes": 0,
+        "negativeVotes": 0
+      },
+      "version": 1,
+      "myVote": {
+        "status": "personal",
+        "submissionId": "8",
+        "direction": "positive",
+        "acceptedAt": "2026-12-30T00:00:00Z"
+      }
+    }
+  },
+  "muted": {
+    "operationId": "vote",
+    "actor": "muted",
+    "params": {
+      "postId": "2"
+    },
+    "body": {
+      "direction": "positive"
+    },
+    "status": 403,
+    "response": {
+      "code": "FORBIDDEN",
+      "message": "当前不可评价。"
+    }
+  }
+}

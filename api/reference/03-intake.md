@@ -325,8 +325,9 @@ Cookie: df_session=demo-session
 | `items[].config.name` | string | 是 | 显示名称，最短长度 1 |
 | `items[].config.feedUrl` | string (uri) | 是 | 订阅地址，仅 HTTP(S) |
 | `items[].config.protocol` | string | 是 | 订阅格式，可选值 `rss`、`atom` |
-| `items[].config.domain` | string | 是 | 来源域名，最短长度 1 |
-| `items[].config.reputation` | integer | 是 | 来源信誉值 |
+| `items[].config.domain` | string | 是 | 技术领域。订阅主机由 feedUrl 解析，不据此推断板块，最短长度 1 |
+| `items[].config.defaultBoardId` | string / null | 否 | 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核 |
+| `items[].config.reputation` | integer | 是 | 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布，最小值 0，最大值 100 |
 | `items[].config.intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1 |
 | `items[].config.enabled` | boolean | 是 | 是否启用 |
 | `items[].config.policy` | string | 是 | 发布前审核策略，可选值 `review`、`auto` |
@@ -344,7 +345,8 @@ Cookie: df_session=demo-session
         "name": "工程周刊",
         "feedUrl": "https://example.org/feed.xml",
         "protocol": "rss",
-        "domain": "example.org",
+        "domain": "数据库",
+        "defaultBoardId": "3",
         "reputation": 80,
         "intervalMinutes": 60,
         "enabled": true,
@@ -387,8 +389,9 @@ UC-08。限管理员，新源默认人审。
 | `name` | string | 是 | 显示名称，最短长度 1 |
 | `feedUrl` | string (uri) | 是 | 订阅地址，仅 HTTP(S) |
 | `protocol` | string | 是 | 订阅格式，可选值 `rss`、`atom` |
-| `domain` | string | 是 | 来源域名，最短长度 1 |
-| `reputation` | integer | 是 | 来源信誉值 |
+| `domain` | string | 是 | 技术领域。订阅主机由 feedUrl 解析，不据此推断板块，最短长度 1 |
+| `defaultBoardId` | string / null | 否 | 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核 |
+| `reputation` | integer | 是 | 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布，最小值 0，最大值 100 |
 | `intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1 |
 | `enabled` | boolean | 是 | 是否启用 |
 | `policy` | string | 否 | 发布前审核策略，固定值 `review`，默认值 review |
@@ -407,7 +410,8 @@ Content-Type: application/json
   "name": "工程周刊",
   "feedUrl": "https://example.org/feed.xml",
   "protocol": "rss",
-  "domain": "example.org",
+  "domain": "数据库",
+  "defaultBoardId": "3",
   "reputation": 80,
   "intervalMinutes": 60,
   "enabled": true,
@@ -424,8 +428,9 @@ Content-Type: application/json
 | `config.name` | string | 是 | 显示名称，最短长度 1 |
 | `config.feedUrl` | string (uri) | 是 | 订阅地址，仅 HTTP(S) |
 | `config.protocol` | string | 是 | 订阅格式，可选值 `rss`、`atom` |
-| `config.domain` | string | 是 | 来源域名，最短长度 1 |
-| `config.reputation` | integer | 是 | 来源信誉值 |
+| `config.domain` | string | 是 | 技术领域。订阅主机由 feedUrl 解析，不据此推断板块，最短长度 1 |
+| `config.defaultBoardId` | string / null | 否 | 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核 |
+| `config.reputation` | integer | 是 | 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布，最小值 0，最大值 100 |
 | `config.intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1 |
 | `config.enabled` | boolean | 是 | 是否启用 |
 | `config.policy` | string | 是 | 发布前审核策略，可选值 `review`、`auto` |
@@ -440,7 +445,8 @@ Content-Type: application/json
     "name": "工程周刊",
     "feedUrl": "https://example.org/feed.xml",
     "protocol": "rss",
-    "domain": "example.org",
+    "domain": "数据库",
+    "defaultBoardId": "3",
     "reputation": 80,
     "intervalMinutes": 60,
     "enabled": true,
@@ -484,8 +490,9 @@ UC-08。限管理员。停用后下轮跳过，未审候选暂停通过。
 | `name` | string | 是 | 显示名称，最短长度 1 |
 | `feedUrl` | string (uri) | 是 | 订阅地址，仅 HTTP(S) |
 | `protocol` | string | 是 | 订阅格式，可选值 `rss`、`atom` |
-| `domain` | string | 是 | 来源域名，最短长度 1 |
-| `reputation` | integer | 是 | 来源信誉值 |
+| `domain` | string | 是 | 技术领域。订阅主机由 feedUrl 解析，不据此推断板块，最短长度 1 |
+| `defaultBoardId` | string / null | 否 | 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核 |
+| `reputation` | integer | 是 | 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布，最小值 0，最大值 100 |
 | `intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1 |
 | `enabled` | boolean | 是 | 是否启用 |
 | `policy` | string | 是 | 发布前审核策略，可选值 `review`、`auto` |
@@ -504,7 +511,8 @@ Content-Type: application/json
   "name": "工程周刊",
   "feedUrl": "https://example.org/feed.xml",
   "protocol": "rss",
-  "domain": "example.org",
+  "domain": "数据库",
+  "defaultBoardId": "3",
   "reputation": 80,
   "intervalMinutes": 60,
   "enabled": true,
@@ -521,8 +529,9 @@ Content-Type: application/json
 | `config.name` | string | 是 | 显示名称，最短长度 1 |
 | `config.feedUrl` | string (uri) | 是 | 订阅地址，仅 HTTP(S) |
 | `config.protocol` | string | 是 | 订阅格式，可选值 `rss`、`atom` |
-| `config.domain` | string | 是 | 来源域名，最短长度 1 |
-| `config.reputation` | integer | 是 | 来源信誉值 |
+| `config.domain` | string | 是 | 技术领域。订阅主机由 feedUrl 解析，不据此推断板块，最短长度 1 |
+| `config.defaultBoardId` | string / null | 否 | 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核 |
+| `config.reputation` | integer | 是 | 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布，最小值 0，最大值 100 |
 | `config.intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1 |
 | `config.enabled` | boolean | 是 | 是否启用 |
 | `config.policy` | string | 是 | 发布前审核策略，可选值 `review`、`auto` |
@@ -537,7 +546,8 @@ Content-Type: application/json
     "name": "工程周刊",
     "feedUrl": "https://example.org/feed.xml",
     "protocol": "rss",
-    "domain": "example.org",
+    "domain": "数据库",
+    "defaultBoardId": "3",
     "reputation": 80,
     "intervalMinutes": 60,
     "enabled": true,
@@ -722,6 +732,7 @@ Cookie: df_session=demo-session
 | --- | --- | --- | --- |
 | `items` | object[] | 是 | 条目列表 |
 | `items[].inputKey` | string | 是 | 批次内输入标识，最短长度 1 |
+| `items[].candidateId` | string | 否 | 管理员追溯所用的关联候选编号，审核结束后仍提供。无候选时省略，正整数的十进制字符串 |
 | `items[].initialOutcome` | string | 是 | 首次处理结果，用于批次统计，可选值 `published`、`linked`、`pending`、`failed` |
 | `items[].receipt` | Receipt | 是 | 当前回执 |
 | `items[].receipt.receiptId` | string | 是 | 输入回执编号，正整数的十进制字符串 |
@@ -897,6 +908,18 @@ Cookie: df_session=demo-session
 | `items[].matches[].similarity` | number | 是 | 相似度，最小值 0，最大值 1 |
 | `items[].mergedInto` | string | 否 | 合并后保留的候选编号，正整数的十进制字符串 |
 | `items[].receiptIds` | string[] | 否 | 关联的回执编号 |
+| `items[].inputs` | HarvestInput / MemberInput / SeedInput[] | 否 | 仅限管理员。按回执编号升序列出全部关联输入，保留同一来源的多次采集。成员请求键与私稿不返回 |
+| HarvestInput · `items[].inputs[].kind` | string | 是 | 固定值 `harvest` |
+| HarvestInput · `items[].inputs[].receiptId` | string | 是 | 正整数的十进制字符串 |
+| HarvestInput · `items[].inputs[].runId` | string | 是 | 正整数的十进制字符串 |
+| HarvestInput · `items[].inputs[].sourceId` | string | 是 | 正整数的十进制字符串 |
+| HarvestInput · `items[].inputs[].sourceName` | string | 是 | 当前配置中的来源名，以 sourceId 为准 |
+| MemberInput · `items[].inputs[].kind` | string | 是 | 固定值 `member` |
+| MemberInput · `items[].inputs[].receiptId` | string | 是 | 正整数的十进制字符串 |
+| MemberInput · `items[].inputs[].memberId` | string | 是 | 正整数的十进制字符串 |
+| SeedInput · `items[].inputs[].kind` | string | 是 | 固定值 `seed` |
+| SeedInput · `items[].inputs[].receiptId` | string | 是 | 正整数的十进制字符串 |
+| SeedInput · `items[].inputs[].seedId` | string | 是 | 正整数的十进制字符串 |
 | `items[].attribution` | string | 否 | 署名或引用说明，最短长度 1 |
 | `nextCursor` | string | 否 | 下一页游标，沿用原筛选条件，最短长度 1 |
 
@@ -1000,6 +1023,18 @@ Content-Type: application/json
 | `matches[].similarity` | number | 是 | 相似度，最小值 0，最大值 1 |
 | `mergedInto` | string | 否 | 合并后保留的候选编号，正整数的十进制字符串 |
 | `receiptIds` | string[] | 否 | 关联的回执编号 |
+| `inputs` | HarvestInput / MemberInput / SeedInput[] | 否 | 仅限管理员。按回执编号升序列出全部关联输入，保留同一来源的多次采集。成员请求键与私稿不返回 |
+| HarvestInput · `inputs[].kind` | string | 是 | 固定值 `harvest` |
+| HarvestInput · `inputs[].receiptId` | string | 是 | 正整数的十进制字符串 |
+| HarvestInput · `inputs[].runId` | string | 是 | 正整数的十进制字符串 |
+| HarvestInput · `inputs[].sourceId` | string | 是 | 正整数的十进制字符串 |
+| HarvestInput · `inputs[].sourceName` | string | 是 | 当前配置中的来源名，以 sourceId 为准 |
+| MemberInput · `inputs[].kind` | string | 是 | 固定值 `member` |
+| MemberInput · `inputs[].receiptId` | string | 是 | 正整数的十进制字符串 |
+| MemberInput · `inputs[].memberId` | string | 是 | 正整数的十进制字符串 |
+| SeedInput · `inputs[].kind` | string | 是 | 固定值 `seed` |
+| SeedInput · `inputs[].receiptId` | string | 是 | 正整数的十进制字符串 |
+| SeedInput · `inputs[].seedId` | string | 是 | 正整数的十进制字符串 |
 | `attribution` | string | 否 | 署名或引用说明，最短长度 1 |
 
 **响应示例**
@@ -1021,6 +1056,15 @@ Content-Type: application/json
   ],
   "receiptIds": [
     "301"
+  ],
+  "inputs": [
+    {
+      "kind": "harvest",
+      "receiptId": "301",
+      "runId": "101",
+      "sourceId": "8",
+      "sourceName": "工程周刊"
+    }
   ]
 }
 ```

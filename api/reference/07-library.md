@@ -272,6 +272,7 @@ Host: community.example.org
 | `items[].post.recommendedBy` | string | 否 | 推荐人，最短长度 1 |
 | `items[].post.externalAuthor` | string | 否 | 原文作者，最短长度 1 |
 | `items[].post.myFilter` | boolean | 否 | 本人是否已过滤该帖 |
+| `items[].post.featureReason` | string | 否 | 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略，最短长度 1 |
 | `items[].source` | string | 是 | 来源名称，最短长度 1 |
 | `items[].outdated` | boolean | 是 | 是否已标记过时 |
 | `items[].corrections` | object[] | 是 | 勘误记录 |
@@ -377,6 +378,7 @@ Idempotency-Key: demo-request-67
 | `post.recommendedBy` | string | 否 | 推荐人，最短长度 1 |
 | `post.externalAuthor` | string | 否 | 原文作者，最短长度 1 |
 | `post.myFilter` | boolean | 否 | 本人是否已过滤该帖 |
+| `post.featureReason` | string | 否 | 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略，最短长度 1 |
 | `source` | string | 是 | 来源名称，最短长度 1 |
 | `outdated` | boolean | 是 | 是否已标记过时 |
 | `corrections` | object[] | 是 | 勘误记录 |
@@ -531,6 +533,7 @@ Host: community.example.org
 | `post.recommendedBy` | string | 否 | 推荐人，最短长度 1 |
 | `post.externalAuthor` | string | 否 | 原文作者，最短长度 1 |
 | `post.myFilter` | boolean | 否 | 本人是否已过滤该帖 |
+| `post.featureReason` | string | 否 | 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略，最短长度 1 |
 | `source` | string | 是 | 来源名称，最短长度 1 |
 | `outdated` | boolean | 是 | 是否已标记过时 |
 | `corrections` | object[] | 是 | 勘误记录 |
@@ -643,6 +646,7 @@ Content-Type: application/json
 | `post.recommendedBy` | string | 否 | 推荐人，最短长度 1 |
 | `post.externalAuthor` | string | 否 | 原文作者，最短长度 1 |
 | `post.myFilter` | boolean | 否 | 本人是否已过滤该帖 |
+| `post.featureReason` | string | 否 | 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略，最短长度 1 |
 | `source` | string | 是 | 来源名称，最短长度 1 |
 | `outdated` | boolean | 是 | 是否已标记过时 |
 | `corrections` | object[] | 是 | 勘误记录 |

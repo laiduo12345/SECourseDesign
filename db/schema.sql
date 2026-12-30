@@ -230,11 +230,12 @@ CREATE TABLE sources (
     name text NOT NULL,
     protocol text NOT NULL CHECK (protocol IN ('rss','atom')),
     domain text NOT NULL,
-    reputation integer NOT NULL DEFAULT 0,
+    reputation integer NOT NULL DEFAULT 0 CHECK (reputation BETWEEN 0 AND 100),
     enabled boolean NOT NULL DEFAULT true,
     policy text NOT NULL DEFAULT 'review' CHECK (policy IN ('review','auto')),
     interval_minutes integer NOT NULL CHECK (interval_minutes > 0),
-    next_run_at timestamptz NOT NULL DEFAULT clock_timestamp()
+    next_run_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    default_board_id bigint REFERENCES boards
 );
 
 -- ER-02 · 成员建议来源

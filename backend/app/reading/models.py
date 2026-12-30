@@ -49,6 +49,7 @@ class PostSummary(BaseModel, extra="forbid"):
     recommendedBy: NonEmpty | Absent = None
     externalAuthor: NonEmpty | Absent = None
     myFilter: bool | Absent = None
+    featureReason: NonEmpty | Absent = None
 
 
 class PostPage(BaseModel, extra="forbid"):
@@ -64,6 +65,7 @@ class Correction(BaseModel, extra="forbid"):
 
 
 class VoteResult(BaseModel, extra="forbid"):
+    direction: Literal["positive", "negative"] | Absent = None
     submissionId: Identifier | Absent = None
     status: Literal["personal", "pending", "effective", "excluded", "inactive", "none"]
     acceptedAt: datetime | Absent = None

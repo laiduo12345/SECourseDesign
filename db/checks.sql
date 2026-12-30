@@ -41,6 +41,12 @@ INSERT INTO resource_versions(resource_id,revision,fingerprint,title) VALUES (1,
 SELECT pg_temp.reject_sql($q$INSERT INTO posts(kind,board_id,title,resource_id,public_revision,publication_state,published_at)
     VALUES ('external',1,'unknown',1,2,'public',now())$q$,'23503');
 INSERT INTO sources(feed_url,name,protocol,domain,interval_minutes) VALUES ('https://example.org/rss','source','rss','tech',60);
+UPDATE sources SET default_board_id=1, reputation=79;
+UPDATE sources SET reputation=80;
+UPDATE sources SET reputation=100;
+SELECT pg_temp.reject_sql('UPDATE sources SET reputation=-1','23514');
+SELECT pg_temp.reject_sql('UPDATE sources SET reputation=101','23514');
+SELECT pg_temp.reject_sql('UPDATE sources SET default_board_id=999','23503');
 INSERT INTO harvest_runs(source_id,batch_key) VALUES (1,'batch-1');
 INSERT INTO harvest_items VALUES (1,'a','{}'),(1,'b','{}');
 INSERT INTO intake_records(run_id,input_key,submitted_data,resource_id,initial_outcome,outcome)

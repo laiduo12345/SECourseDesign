@@ -29,11 +29,12 @@
 | `name` | `text NOT NULL` | 来源名称 |
 | `protocol` | `text NOT NULL CHECK (protocol IN ('rss','atom'))` | 协议 |
 | `domain` | `text NOT NULL` | 技术领域 |
-| `reputation` | `integer NOT NULL DEFAULT 0` | 来源信誉 |
+| `reputation` | `integer NOT NULL DEFAULT 0 CHECK (reputation BETWEEN 0 AND 100)` | 来源信誉，自动发布至少 80 分 |
 | `enabled` | `boolean NOT NULL DEFAULT true` | 是否启用 |
 | `policy` | `text NOT NULL DEFAULT 'review' CHECK (policy IN ('review','auto'))` | 新源默认人审 |
 | `interval_minutes` | `integer NOT NULL CHECK (interval_minutes > 0)` | 采集周期 |
 | `next_run_at` | `timestamptz NOT NULL DEFAULT clock_timestamp()` | 下次计划时间 |
+| `default_board_id` | `bigint REFERENCES boards` | 默认板块，空值时新文章转人工审核 |
 
 ### source_suggestions · 成员建议来源
 

@@ -257,7 +257,7 @@ Cookie: df_session=demo-session
 
 | 字段 | 类型 | 必填 | 说明与约束 |
 | --- | --- | --- | --- |
-| `items` | object[] | 是 | 条目列表 |
+| `items` | object[] | 是 | 人工操作标明经办人，自动操作标明任务号。审核目标使用 candidate/{id}，关联批次见候选 inputs |
 | `items[].auditId` | string | 是 | 审计记录编号，正整数的十进制字符串 |
 | `items[].targetKey` | string | 是 | 被操作对象标识，最短长度 1 |
 | `items[].operatorId` | string | 否 | 操作成员编号，正整数的十进制字符串 |

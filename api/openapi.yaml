@@ -3504,6 +3504,10 @@ components:
         myFilter:
           type: boolean
           description: 本人是否已过滤该帖
+        featureReason:
+          type: string
+          minLength: 1
+          description: 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略。
       required:
       - id
       - title
@@ -3608,7 +3612,7 @@ components:
         reason:
           type: string
           minLength: 1
-          description: 操作或处理原因
+          description: 外链投稿的推荐理由，与公开入选理由分开。
       required:
       - summary
       - version
@@ -3625,6 +3629,9 @@ components:
         version: 1
         bodyMarkdown: 先对照执行计划，再检查索引选择。
         bookmarked: false
+        myVote:
+          status: personal
+          direction: negative
     Draft:
       type: object
       additionalProperties: false
@@ -3916,6 +3923,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        direction:
+          type: string
+          enum: [positive, negative]
+          description: 仅返回本人当前选择。个人票保留方向，未投或撤回时省略，withdraw 仅用于写请求。
         submissionId:
           type: string
           pattern: ^[1-9][0-9]*$
@@ -3939,6 +3950,7 @@ components:
       description: 首次评价和改向返回 submissionId 及 acceptedAt。同向重试保留初次时间，未投票时撤回返回 none。
       examples:
       - submissionId: '81'
+        direction: positive
         status: effective
         acceptedAt: '2026-12-17T10:00:00Z'
     Review:
@@ -3977,7 +3989,7 @@ components:
         reason:
           type: string
           minLength: 1
-          description: 须填写具体理由
+          description: approve 时仅填写公开入选理由，提交前须提示将公开。其他动作的理由仅供内部复核。
       required:
       - action
       - reason
@@ -4880,10 +4892,18 @@ components:
         domain:
           type: string
           minLength: 1
-          description: 来源域名
+          description: 技术领域。订阅主机由 feedUrl 解析，不据此推断板块。
+        defaultBoardId:
+          oneOf:
+          - type: string
+            pattern: ^[1-9][0-9]*$
+          - type: 'null'
+          description: 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核。
         reputation:
           type: integer
-          description: 来源信誉值
+          minimum: 0
+          maximum: 100
+          description: 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布。
         intervalMinutes:
           type: integer
           minimum: 1
@@ -4910,7 +4930,8 @@ components:
       - name: 工程周刊
         feedUrl: https://example.org/feed.xml
         protocol: rss
-        domain: example.org
+        domain: 数据库
+        defaultBoardId: '3'
         reputation: 80
         intervalMinutes: 60
         enabled: true
@@ -4940,7 +4961,8 @@ components:
           name: 工程周刊
           feedUrl: https://example.org/feed.xml
           protocol: rss
-          domain: example.org
+          domain: 数据库
+          defaultBoardId: '3'
           reputation: 80
           intervalMinutes: 60
           enabled: true
@@ -4968,7 +4990,8 @@ components:
             name: 工程周刊
             feedUrl: https://example.org/feed.xml
             protocol: rss
-            domain: example.org
+            domain: 数据库
+            defaultBoardId: '3'
             reputation: 80
             intervalMinutes: 60
             enabled: true
@@ -4996,10 +5019,18 @@ components:
         domain:
           type: string
           minLength: 1
-          description: 来源域名
+          description: 技术领域。订阅主机由 feedUrl 解析，不据此推断板块。
+        defaultBoardId:
+          oneOf:
+          - type: string
+            pattern: ^[1-9][0-9]*$
+          - type: 'null'
+          description: 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核。
         reputation:
           type: integer
-          description: 来源信誉值
+          minimum: 0
+          maximum: 100
+          description: 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布。
         intervalMinutes:
           type: integer
           minimum: 1
@@ -5023,7 +5054,8 @@ components:
       - name: 工程周刊
         feedUrl: https://example.org/feed.xml
         protocol: rss
-        domain: example.org
+        domain: 数据库
+        defaultBoardId: '3'
         reputation: 80
         intervalMinutes: 60
         enabled: true
@@ -5115,6 +5147,10 @@ components:
                 type: string
                 minLength: 1
                 description: 批次内输入标识
+              candidateId:
+                type: string
+                pattern: ^[1-9][0-9]*$
+                description: 管理员追溯所用的关联候选编号，审核结束后仍提供。无候选时省略。
               initialOutcome:
                 type: string
                 enum:
@@ -5251,6 +5287,57 @@ components:
         originalUrl: https://example.org/article/7?utm_source=weekly
         boardId: '3'
         source: 工程周刊
+    HarvestInput:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          const: harvest
+        receiptId:
+          type: string
+          pattern: ^[1-9][0-9]*$
+        runId:
+          type: string
+          pattern: ^[1-9][0-9]*$
+        sourceId:
+          type: string
+          pattern: ^[1-9][0-9]*$
+        sourceName:
+          type: string
+          description: 当前配置中的来源名，以 sourceId 为准。
+      required: [kind, receiptId, runId, sourceId, sourceName]
+      examples:
+      - {kind: harvest, receiptId: '301', runId: '101', sourceId: '8', sourceName: 工程周刊}
+    MemberInput:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          const: member
+        receiptId:
+          type: string
+          pattern: ^[1-9][0-9]*$
+        memberId:
+          type: string
+          pattern: ^[1-9][0-9]*$
+      required: [kind, receiptId, memberId]
+      examples:
+      - {kind: member, receiptId: '303', memberId: '12'}
+    SeedInput:
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          const: seed
+        receiptId:
+          type: string
+          pattern: ^[1-9][0-9]*$
+        seedId:
+          type: string
+          pattern: ^[1-9][0-9]*$
+      required: [kind, receiptId, seedId]
+      examples:
+      - {kind: seed, receiptId: '305', seedId: '4'}
     Candidate:
       type: object
       additionalProperties: false
@@ -5330,6 +5417,14 @@ components:
             type: string
             pattern: ^[1-9][0-9]*$
           description: 关联的回执编号
+        inputs:
+          type: array
+          description: 仅限管理员。按回执编号升序列出全部关联输入，保留同一来源的多次采集。成员请求键与私稿不返回。
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/HarvestInput'
+            - $ref: '#/components/schemas/MemberInput'
+            - $ref: '#/components/schemas/SeedInput'
         attribution:
           type: string
           minLength: 1
@@ -5352,6 +5447,8 @@ components:
           similarity: 0.82
         receiptIds:
         - '301'
+        inputs:
+        - {kind: harvest, receiptId: '301', runId: '101', sourceId: '8', sourceName: 工程周刊}
     CandidatesPage:
       type: object
       additionalProperties: false
@@ -6058,9 +6155,11 @@ components:
                 description: 操作或处理原因
               before:
                 type: object
+                additionalProperties: true
                 description: 变更前的状态
               after:
                 type: object
+                additionalProperties: true
                 description: 变更后的状态
               occurredAt:
                 type: string
@@ -6074,7 +6173,19 @@ components:
             - before
             - after
             - occurredAt
-          description: 条目列表
+            allOf:
+            - oneOf:
+              - type: object
+                properties:
+                  operatorId: {type: string}
+                  taskKey: false
+                required: [operatorId]
+              - type: object
+                properties:
+                  taskKey: {type: string}
+                  operatorId: false
+                required: [taskKey]
+          description: 人工操作标明经办人，自动操作标明任务号。审核目标使用 candidate/{id}，关联批次见候选 inputs。
         nextCursor:
           type: string
           minLength: 1

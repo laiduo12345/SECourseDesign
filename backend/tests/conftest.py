@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture
-def database_url():
+def empty_database_url():
     raw = os.getenv("TEST_DATABASE_URL")
     if not raw:
         pytest.fail("Set TEST_DATABASE_URL to a dedicated PostgreSQL 18 database ending in _test")
@@ -25,22 +25,30 @@ def database_url():
         pytest.fail("The test connection may not override the database or search path")
 
     schema = "devforum_" + secrets.token_hex(12)
-    ddl = (ROOT / "db/schema.sql").read_text(encoding="utf-8")
-    directive = "SET LOCAL search_path = public;"
-    assert ddl.count(directive) == 1
     dsn = url.set(drivername="postgresql").render_as_string(hide_password=False)
     with psycopg.connect(dsn, autocommit=True) as admin:
         assert admin.execute("SELECT current_database()").fetchone()[0] == url.database
         admin.execute(f"CREATE SCHEMA {schema}")
         try:
-            admin.execute(ddl.replace(directive, f"SET LOCAL search_path = {schema};"))
-            admin.execute(f"INSERT INTO {schema}.roles VALUES ('member','普通成员')")
             test_url = url.update_query_dict({"options": f"-csearch_path={schema}"})
             yield test_url.render_as_string(hide_password=False)
         finally:
             if admin.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
                 admin.rollback()
             admin.execute(f"DROP SCHEMA {schema} CASCADE")
+
+
+@pytest.fixture
+def database_url(empty_database_url):
+    url = make_url(empty_database_url)
+    ddl = (ROOT / "db/schema.sql").read_text(encoding="utf-8")
+    directive = "SET LOCAL search_path = public;"
+    assert ddl.count(directive) == 1
+    with psycopg.connect(url.set(drivername="postgresql").render_as_string(hide_password=False)) as db:
+        # The fixture connection already points only at its randomly named schema.
+        db.execute(ddl.replace(directive, ""))
+        db.execute("INSERT INTO roles VALUES ('member','普通成员')")
+    return empty_database_url
 
 
 @pytest.fixture

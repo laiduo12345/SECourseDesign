@@ -31,12 +31,11 @@ for ($i = 0; $i -lt 60; $i++) {
 }
 if ($LASTEXITCODE -ne 0) { throw "PostgreSQL did not start" }
 docker exec $pg createdb -U postgres devforum_test
-docker cp db/schema.sql "$($pg):/tmp/schema.sql"
-docker exec $pg psql -Xq -v ON_ERROR_STOP=1 -U postgres -d devforum -f /tmp/schema.sql
-docker exec $pg psql -Xq -v ON_ERROR_STOP=1 -U postgres -d devforum -c "INSERT INTO roles(code,name) VALUES ('member','Member')"
 $port = (docker port $pg 5432/tcp).Split(':')[-1]
 $base = "postgresql+psycopg://postgres:$($env:POSTGRES_PASSWORD)@127.0.0.1:$port"
 $env:DATABASE_URL = "$base/devforum"
+$env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
+& $python -m alembic -c backend/alembic.ini upgrade head
 $env:TEST_DATABASE_URL = "$base/devforum_test"
 $env:PUBLIC_ORIGIN = 'https://localhost'
 $env:CSRF_SECRET = & $python -c "import secrets; print(secrets.token_urlsafe(32))"

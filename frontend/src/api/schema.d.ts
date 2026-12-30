@@ -1412,6 +1412,8 @@ export interface components {
             externalAuthor?: string;
             /** @description 本人是否已过滤该帖 */
             myFilter?: boolean;
+            /** @description 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略。 */
+            featureReason?: string;
         };
         /**
          * @example {
@@ -1453,7 +1455,11 @@ export interface components {
          *       },
          *       "version": 1,
          *       "bodyMarkdown": "先对照执行计划，再检查索引选择。",
-         *       "bookmarked": false
+         *       "bookmarked": false,
+         *       "myVote": {
+         *         "status": "personal",
+         *         "direction": "negative"
+         *       }
          *     }
          */
         Post: {
@@ -1488,7 +1494,7 @@ export interface components {
             myVote?: components["schemas"]["VoteResult"];
             /** @description 本人是否已收藏 */
             bookmarked?: boolean;
-            /** @description 操作或处理原因 */
+            /** @description 外链投稿的推荐理由，与公开入选理由分开。 */
             reason?: string;
         };
         /**
@@ -1705,11 +1711,17 @@ export interface components {
          * @description 首次评价和改向返回 submissionId 及 acceptedAt。同向重试保留初次时间，未投票时撤回返回 none。
          * @example {
          *       "submissionId": "81",
+         *       "direction": "positive",
          *       "status": "effective",
          *       "acceptedAt": "2026-12-17T10:00:00Z"
          *     }
          */
         VoteResult: {
+            /**
+             * @description 仅返回本人当前选择。个人票保留方向，未投或撤回时省略，withdraw 仅用于写请求。
+             * @enum {string}
+             */
+            direction?: "positive" | "negative";
             /** @description 单次评价提交编号 */
             submissionId?: string;
             /**
@@ -1750,7 +1762,7 @@ export interface components {
              * @enum {string}
              */
             action: "approve" | "return" | "restore_featured" | "restore_normal" | "maintain_downrank";
-            /** @description 须填写具体理由 */
+            /** @description approve 时仅填写公开入选理由，提交前须提示将公开。其他动作的理由仅供内部复核。 */
             reason: string;
         };
         /**
@@ -2378,7 +2390,8 @@ export interface components {
          *       "name": "工程周刊",
          *       "feedUrl": "https://example.org/feed.xml",
          *       "protocol": "rss",
-         *       "domain": "example.org",
+         *       "domain": "数据库",
+         *       "defaultBoardId": "3",
          *       "reputation": 80,
          *       "intervalMinutes": 60,
          *       "enabled": true,
@@ -2398,9 +2411,11 @@ export interface components {
              * @enum {string}
              */
             protocol: "rss" | "atom";
-            /** @description 来源域名 */
+            /** @description 技术领域。订阅主机由 feedUrl 解析，不据此推断板块。 */
             domain: string;
-            /** @description 来源信誉值 */
+            /** @description 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核。 */
+            defaultBoardId?: string | null;
+            /** @description 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布。 */
             reputation: number;
             /** @description 采集间隔（分钟） */
             intervalMinutes: number;
@@ -2419,7 +2434,8 @@ export interface components {
          *         "name": "工程周刊",
          *         "feedUrl": "https://example.org/feed.xml",
          *         "protocol": "rss",
-         *         "domain": "example.org",
+         *         "domain": "数据库",
+         *         "defaultBoardId": "3",
          *         "reputation": 80,
          *         "intervalMinutes": 60,
          *         "enabled": true,
@@ -2448,7 +2464,8 @@ export interface components {
          *             "name": "工程周刊",
          *             "feedUrl": "https://example.org/feed.xml",
          *             "protocol": "rss",
-         *             "domain": "example.org",
+         *             "domain": "数据库",
+         *             "defaultBoardId": "3",
          *             "reputation": 80,
          *             "intervalMinutes": 60,
          *             "enabled": true,
@@ -2470,7 +2487,8 @@ export interface components {
          *       "name": "工程周刊",
          *       "feedUrl": "https://example.org/feed.xml",
          *       "protocol": "rss",
-         *       "domain": "example.org",
+         *       "domain": "数据库",
+         *       "defaultBoardId": "3",
          *       "reputation": 80,
          *       "intervalMinutes": 60,
          *       "enabled": true,
@@ -2490,9 +2508,11 @@ export interface components {
              * @enum {string}
              */
             protocol: "rss" | "atom";
-            /** @description 来源域名 */
+            /** @description 技术领域。订阅主机由 feedUrl 解析，不据此推断板块。 */
             domain: string;
-            /** @description 来源信誉值 */
+            /** @description 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核。 */
+            defaultBoardId?: string | null;
+            /** @description 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布。 */
             reputation: number;
             /** @description 采集间隔（分钟） */
             intervalMinutes: number;
@@ -2569,6 +2589,8 @@ export interface components {
             items: {
                 /** @description 批次内输入标识 */
                 inputKey: string;
+                /** @description 管理员追溯所用的关联候选编号，审核结束后仍提供。无候选时省略。 */
+                candidateId?: string;
                 /**
                  * @description 首次处理结果，用于批次统计
                  * @enum {string}
@@ -2656,6 +2678,50 @@ export interface components {
         };
         /**
          * @example {
+         *       "kind": "harvest",
+         *       "receiptId": "301",
+         *       "runId": "101",
+         *       "sourceId": "8",
+         *       "sourceName": "工程周刊"
+         *     }
+         */
+        HarvestInput: {
+            /** @constant */
+            kind: "harvest";
+            receiptId: string;
+            runId: string;
+            sourceId: string;
+            /** @description 当前配置中的来源名，以 sourceId 为准。 */
+            sourceName: string;
+        };
+        /**
+         * @example {
+         *       "kind": "member",
+         *       "receiptId": "303",
+         *       "memberId": "12"
+         *     }
+         */
+        MemberInput: {
+            /** @constant */
+            kind: "member";
+            receiptId: string;
+            memberId: string;
+        };
+        /**
+         * @example {
+         *       "kind": "seed",
+         *       "receiptId": "305",
+         *       "seedId": "4"
+         *     }
+         */
+        SeedInput: {
+            /** @constant */
+            kind: "seed";
+            receiptId: string;
+            seedId: string;
+        };
+        /**
+         * @example {
          *       "candidateId": "91",
          *       "status": "pending",
          *       "title": "PostgreSQL 慢查询排查实践",
@@ -2671,6 +2737,15 @@ export interface components {
          *       ],
          *       "receiptIds": [
          *         "301"
+         *       ],
+         *       "inputs": [
+         *         {
+         *           "kind": "harvest",
+         *           "receiptId": "301",
+         *           "runId": "101",
+         *           "sourceId": "8",
+         *           "sourceName": "工程周刊"
+         *         }
          *       ]
          *     }
          */
@@ -2712,6 +2787,8 @@ export interface components {
             mergedInto?: string;
             /** @description 关联的回执编号 */
             receiptIds?: string[];
+            /** @description 仅限管理员。按回执编号升序列出全部关联输入，保留同一来源的多次采集。成员请求键与私稿不返回。 */
+            inputs?: (components["schemas"]["HarvestInput"] | components["schemas"]["MemberInput"] | components["schemas"]["SeedInput"])[];
             /** @description 署名或引用说明 */
             attribution?: string;
         };
@@ -3237,8 +3314,8 @@ export interface components {
          *     }
          */
         AuditPage: {
-            /** @description 条目列表 */
-            items: {
+            /** @description 人工操作标明经办人，自动操作标明任务号。审核目标使用 candidate/{id}，关联批次见候选 inputs。 */
+            items: ({
                 /** @description 审计记录编号 */
                 auditId: string;
                 /** @description 被操作对象标识 */
@@ -3252,15 +3329,25 @@ export interface components {
                 /** @description 操作或处理原因 */
                 reason: string;
                 /** @description 变更前的状态 */
-                before: Record<string, never>;
+                before: {
+                    [key: string]: unknown;
+                };
                 /** @description 变更后的状态 */
-                after: Record<string, never>;
+                after: {
+                    [key: string]: unknown;
+                };
                 /**
                  * Format: date-time
                  * @description 发生时间
                  */
                 occurredAt: string;
-            }[];
+            } & ({
+                operatorId: string;
+                taskKey?: never;
+            } | {
+                taskKey: string;
+                operatorId?: never;
+            }))[];
             /** @description 下一页游标，沿用原筛选条件 */
             nextCursor?: string;
         };

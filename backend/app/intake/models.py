@@ -1,4 +1,4 @@
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import AnyHttpUrl, BaseModel, Field, RootModel, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
@@ -102,6 +102,29 @@ class CandidateMatch(BaseModel, extra="forbid"):
     similarity: float = Field(ge=0, le=1)
 
 
+class HarvestInput(BaseModel, extra="forbid"):
+    kind: Literal["harvest"]
+    receiptId: Identifier
+    runId: Identifier
+    sourceId: Identifier
+    sourceName: str
+
+
+class MemberInput(BaseModel, extra="forbid"):
+    kind: Literal["member"]
+    receiptId: Identifier
+    memberId: Identifier
+
+
+class SeedInput(BaseModel, extra="forbid"):
+    kind: Literal["seed"]
+    receiptId: Identifier
+    seedId: Identifier
+
+
+CandidateInput = Annotated[HarvestInput | MemberInput | SeedInput, Field(discriminator="kind")]
+
+
 class Candidate(BaseModel, extra="forbid"):
     candidateId: Identifier
     status: CandidateStatus
@@ -115,6 +138,7 @@ class Candidate(BaseModel, extra="forbid"):
     matches: list[CandidateMatch]
     mergedInto: Identifier | SkipJsonSchema[None] = None
     receiptIds: list[Identifier] | SkipJsonSchema[None] = None
+    inputs: list[CandidateInput] | SkipJsonSchema[None] = None
     attribution: NonEmpty | SkipJsonSchema[None] = None
 
 

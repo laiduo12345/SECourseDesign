@@ -1,0 +1,224 @@
+{
+  "create": {
+    "operationId": "newSource",
+    "actor": "admin",
+    "params": {},
+    "body": {
+      "name": "后端周刊",
+      "feedUrl": "https://feeds.example.org/feed.rss",
+      "protocol": "rss",
+      "domain": "数据库",
+      "defaultBoardId": "1",
+      "reputation": 80,
+      "intervalMinutes": 60,
+      "enabled": true,
+      "policy": "review"
+    },
+    "status": 201,
+    "response": {
+      "sourceId": "1",
+      "config": {
+        "name": "后端周刊",
+        "feedUrl": "https://feeds.example.org/feed.rss",
+        "protocol": "rss",
+        "domain": "数据库",
+        "defaultBoardId": "1",
+        "reputation": 80,
+        "intervalMinutes": 60,
+        "enabled": true,
+        "policy": "review"
+      },
+      "nextRunAt": "2026-12-30T00:00:00Z"
+    },
+    "idempotencyKey": "source-create"
+  },
+  "replay": {
+    "operationId": "newSource",
+    "actor": "admin",
+    "params": {},
+    "body": {
+      "name": "后端周刊",
+      "feedUrl": "https://feeds.example.org/feed.rss",
+      "protocol": "rss",
+      "domain": "数据库",
+      "defaultBoardId": "1",
+      "reputation": 80,
+      "intervalMinutes": 60,
+      "enabled": true,
+      "policy": "review"
+    },
+    "status": 201,
+    "response": {
+      "sourceId": "1",
+      "config": {
+        "name": "后端周刊",
+        "feedUrl": "https://feeds.example.org/feed.rss",
+        "protocol": "rss",
+        "domain": "数据库",
+        "defaultBoardId": "1",
+        "reputation": 80,
+        "intervalMinutes": 60,
+        "enabled": true,
+        "policy": "review"
+      },
+      "nextRunAt": "2026-12-30T00:00:00Z"
+    },
+    "idempotencyKey": "source-create"
+  },
+  "conflict": {
+    "operationId": "newSource",
+    "actor": "admin",
+    "params": {},
+    "body": {
+      "name": "另一周刊",
+      "feedUrl": "https://feeds.example.org/feed.rss",
+      "protocol": "rss",
+      "domain": "数据库",
+      "defaultBoardId": "1",
+      "reputation": 80,
+      "intervalMinutes": 60,
+      "enabled": true,
+      "policy": "review"
+    },
+    "status": 409,
+    "response": {
+      "code": "IDEMPOTENCY_CONFLICT",
+      "message": "同一请求键已绑定其他内容。"
+    },
+    "idempotencyKey": "source-create"
+  },
+  "forbidden": {
+    "operationId": "newSource",
+    "actor": "reader1",
+    "params": {},
+    "body": {
+      "name": "后端周刊",
+      "feedUrl": "https://feeds.example.org/feed.rss",
+      "protocol": "rss",
+      "domain": "数据库",
+      "defaultBoardId": "1",
+      "reputation": 80,
+      "intervalMinutes": 60,
+      "enabled": true,
+      "policy": "review"
+    },
+    "status": 403,
+    "response": {
+      "code": "FORBIDDEN",
+      "message": "需要管理员权限。"
+    },
+    "idempotencyKey": "source-create"
+  },
+  "invalidReputation": {
+    "operationId": "newSource",
+    "actor": "admin",
+    "params": {},
+    "body": {
+      "name": "后端周刊",
+      "feedUrl": "https://feeds.example.org/feed.rss",
+      "protocol": "rss",
+      "domain": "数据库",
+      "defaultBoardId": "1",
+      "reputation": 101,
+      "intervalMinutes": 60,
+      "enabled": true,
+      "policy": "review"
+    },
+    "status": 422,
+    "response": {
+      "code": "INVALID_INPUT",
+      "message": "信誉须在 0 至 100 之间。"
+    },
+    "idempotencyKey": "source-create"
+  },
+  "invalidPolicy": {
+    "operationId": "newSource",
+    "actor": "admin",
+    "params": {},
+    "body": {
+      "name": "后端周刊",
+      "feedUrl": "https://feeds.example.org/feed.rss",
+      "protocol": "rss",
+      "domain": "数据库",
+      "defaultBoardId": "1",
+      "reputation": 80,
+      "intervalMinutes": 60,
+      "enabled": true,
+      "policy": "auto"
+    },
+    "status": 422,
+    "response": {
+      "code": "INVALID_INPUT",
+      "message": "新来源只允许人工审核。"
+    },
+    "idempotencyKey": "source-create"
+  },
+  "enableAuto": {
+    "operationId": "updateSource",
+    "actor": "admin",
+    "params": {
+      "sourceId": "1"
+    },
+    "body": {
+      "name": "后端周刊",
+      "feedUrl": "https://feeds.example.org/feed.rss",
+      "protocol": "rss",
+      "domain": "数据库",
+      "defaultBoardId": "1",
+      "reputation": 80,
+      "intervalMinutes": 60,
+      "enabled": true,
+      "policy": "auto"
+    },
+    "status": 200,
+    "response": {
+      "sourceId": "1",
+      "config": {
+        "name": "后端周刊",
+        "feedUrl": "https://feeds.example.org/feed.rss",
+        "protocol": "rss",
+        "domain": "数据库",
+        "defaultBoardId": "1",
+        "reputation": 80,
+        "intervalMinutes": 60,
+        "enabled": true,
+        "policy": "auto"
+      },
+      "nextRunAt": "2026-12-30T00:00:00Z"
+    }
+  },
+  "clearBoard": {
+    "operationId": "updateSource",
+    "actor": "admin",
+    "params": {
+      "sourceId": "1"
+    },
+    "body": {
+      "name": "后端周刊",
+      "feedUrl": "https://feeds.example.org/feed.rss",
+      "protocol": "rss",
+      "domain": "数据库",
+      "defaultBoardId": null,
+      "reputation": 80,
+      "intervalMinutes": 60,
+      "enabled": true,
+      "policy": "review"
+    },
+    "status": 200,
+    "response": {
+      "sourceId": "1",
+      "config": {
+        "name": "后端周刊",
+        "feedUrl": "https://feeds.example.org/feed.rss",
+        "protocol": "rss",
+        "domain": "数据库",
+        "defaultBoardId": null,
+        "reputation": 80,
+        "intervalMinutes": 60,
+        "enabled": true,
+        "policy": "review"
+      },
+      "nextRunAt": "2026-12-30T00:00:00Z"
+    }
+  }
+}

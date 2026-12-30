@@ -428,6 +428,7 @@ Cookie: df_session=demo-session
 | `items[].recommendedBy` | string | 否 | 推荐人，最短长度 1 |
 | `items[].externalAuthor` | string | 否 | 原文作者，最短长度 1 |
 | `items[].myFilter` | boolean | 否 | 本人是否已过滤该帖 |
+| `items[].featureReason` | string | 否 | 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略，最短长度 1 |
 | `nextCursor` | string | 否 | 下一页游标，沿用原筛选条件，最短长度 1 |
 
 **响应示例**
@@ -772,6 +773,7 @@ Cookie: df_session=demo-session
 | `items[].post.recommendedBy` | string | 否 | 推荐人，最短长度 1 |
 | `items[].post.externalAuthor` | string | 否 | 原文作者，最短长度 1 |
 | `items[].post.myFilter` | boolean | 否 | 本人是否已过滤该帖 |
+| `items[].post.featureReason` | string | 否 | 当前精选的公开入选理由。恢复精选沿用原批准理由，缺少可靠公开记录时省略，最短长度 1 |
 | `items[].lastSeenAt` | string (date-time) | 是 | 最近一次阅读时间 |
 | `nextCursor` | string | 否 | 下一页游标，沿用原筛选条件，最短长度 1 |
 

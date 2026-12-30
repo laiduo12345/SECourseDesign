@@ -13,65 +13,11 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.intake.service import eligible_for_external
 from backend.samples.demo_activity import BATCH_REASON, Activity
+from backend.samples.tables import DATA_TABLES
 
 SQL = Path(__file__).resolve().parents[2] / "db" / "demo"
 DATABASE = "devforum_demo"
 APP_ROLE = "demo_app"
-# Explicit allowlist. No CASCADE, no DDL or truncation of roles / migration history.
-DATA_TABLES = [
-    "members",
-    "profiles",
-    "sessions",
-    "member_roles",
-    "boards",
-    "board_grants",
-    "account_restrictions",
-    "posts",
-    "external_drafts",
-    "tags",
-    "post_tags",
-    "comments",
-    "answers",
-    "adoptions",
-    "adoption_requests",
-    "publication_actions",
-    "bookmarks",
-    "browsing_history",
-    "follow_authors",
-    "follow_tags",
-    "request_receipts",
-    "sources",
-    "source_suggestions",
-    "follow_sources",
-    "harvest_runs",
-    "harvest_items",
-    "seed_imports",
-    "resources",
-    "resource_addresses",
-    "resource_versions",
-    "candidates",
-    "candidate_drafts",
-    "candidate_matches",
-    "intake_records",
-    "intake_decisions",
-    "vote_submissions",
-    "vote_reviews",
-    "personal_filters",
-    "featured_candidates",
-    "nominations",
-    "featured_decisions",
-    "featured_lists",
-    "placements",
-    "reports",
-    "moderation_decisions",
-    "audit_logs",
-    "knowledge_entries",
-    "topics",
-    "topic_entries",
-    "corrections",
-    "notification_events",
-    "inbox_items",
-]
 
 
 def script(db, name):

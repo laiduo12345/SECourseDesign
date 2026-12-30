@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>https://ops.example.org/feed.atom</id>
+  <title>运维周刊</title>
+  <author><name>编辑</name></author>
+  <updated>2026-12-29T08:00:00Z</updated>
+  <entry>
+    <id>https://articles.example.org/fresh</id>
+    <title>连接池容量估算</title>
+    <link href="https://articles.example.org/fresh"/>
+    <updated>2026-12-29T08:00:00Z</updated>
+    <summary>从并发请求数和平均事务时长推导连接池容量。</summary>
+  </entry>
+  <entry>
+    <id>https://articles.example.org/alias</id>
+    <title>慢查询排查</title>
+    <link href="https://articles.example.org/alias"/>
+    <updated>2026-12-29T08:00:00Z</updated>
+  </entry>
+</feed>

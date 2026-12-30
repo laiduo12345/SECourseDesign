@@ -1,0 +1,83 @@
+{
+  "members": [
+    [1, "admin", ["admin", "member"], 1767052800],
+    [2, "moderator", ["member", "moderator"], 1790812800],
+    [3, "reader1", ["member"], 1795996800],
+    [4, "reader2", ["member"], 1795996800],
+    [5, "reader3", ["member"], 1795996800],
+    [6, "rookie", ["member"], 1797984001],
+    [7, "boundary", ["member"], 1797984000],
+    [8, "limited", ["member"], 1795996800],
+    [9, "trusted", ["member"], 1790812800],
+    [10, "muted", ["member"], 1795996800],
+    [11, "banned", ["member"], 1795996800]
+  ],
+  "grants": [
+    [2, 1]
+  ],
+  "restrictions": [
+    [8, "throttle"],
+    [10, "mute"],
+    [11, "ban"]
+  ],
+  "boards": [
+    [1, "后端"],
+    [2, "运维"]
+  ],
+  "sources": [
+    [1, "后端周刊", "https://feeds.example.org/feed.rss", "rss", "数据库", 1, 80, "auto", true],
+    [2, "运维周刊", "https://ops.example.org/feed.atom", "atom", "数据库", 2, 80, "auto", true],
+    [3, "低分源", "https://feeds.example.org/low", "rss", "数据库", 1, 79, "auto", true],
+    [4, "人工源", "https://feeds.example.org/review", "rss", "数据库", 1, 95, "review", true],
+    [5, "停用源", "https://feeds.example.org/off", "rss", "数据库", 1, 100, "auto", false],
+    [6, "待分配源", "https://feeds.example.org/unassigned", "rss", "数据库", null, 80, "auto", true]
+  ],
+  "votes": [
+    [1, 3, "positive", "effective", 1798588620],
+    [1, 4, "positive", "effective", 1798588710],
+    [3, 3, "positive", "effective", 1798329600],
+    [3, 4, "positive", "effective", 1798333200],
+    [3, 5, "positive", "effective", 1798336800]
+  ],
+  "publicPosts": [
+    [1, "窗口外两票", "normal", 2, 0],
+    [2, "零票样本", "normal", 0, 0],
+    [3, "已恢复精选", "featured", 3, 0],
+    [4, "待选文章", "candidate", 0, 0],
+    [5, "旧版精选", "featured", 0, 0],
+    [6, "慢查询排查", "normal", 0, 0]
+  ],
+  "runs": [
+    [1, 1, "completed", 0],
+    [2, 2, "completed", 0],
+    [3, 1, "completed", 0],
+    [4, 3, "failed", 3],
+    [5, 1, "completed", 0]
+  ],
+  "candidates": [
+    [1, 2, "linked", null],
+    [2, null, "pending", null],
+    [3, 3, "pending", null]
+  ],
+  "receipts": [
+    [1, 1, 1, null, null, "pending", "linked", 1],
+    [2, 1, 2, null, null, "pending", "linked", 1],
+    [3, 1, null, 3, null, "pending", "linked", 1],
+    [4, 1, 3, null, null, "pending", "linked", 1],
+    [5, 2, 3, null, null, "pending", "pending", null],
+    [6, 3, null, null, 1, "pending", "pending", null],
+    [7, null, 5, null, null, "published", "published", 1]
+  ],
+  "decisions": [
+    [1, 1, "link", "确认同一原文"]
+  ],
+  "featured": [
+    [3, "approve", null, "步骤完整，实验可复现。"],
+    [3, "downrank", null, "内部降权说明"],
+    [3, "restore_featured", 1, "内部恢复说明"]
+  ],
+  "audit": [
+    ["candidate", "1", 1, null, "link", "确认同一原文"],
+    ["post", "6", null, "harvest/5", "publish", "可信来源通过初筛"]
+  ]
+}

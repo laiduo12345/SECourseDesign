@@ -8,18 +8,20 @@ from __future__ import annotations
 
 import os
 import secrets
+from decimal import Decimal
 from pathlib import Path
 
 import psycopg
 import pytest
+from alembic import command
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
 from backend.samples.i1 import run_seed, verify_seed
-from backend.tests.db.helpers import dsn, upgrade
+from backend.tests.db.helpers import dsn, migration_config, upgrade
 
 ROOT = Path(__file__).resolve().parents[3]
-HEAD = "0002_i2_sources"
+HEAD = "0003_i2_match_revision"
 BASELINE_TABLES = {
     "members", "profiles", "sessions", "roles", "member_roles", "boards",
     "board_grants", "account_restrictions", "posts", "external_drafts", "tags",
@@ -234,3 +236,29 @@ def test_versioned_i1_upgrade_is_atomic_and_repeatable(empty_database_url, monke
         for score in (-1, 101):
             with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
                 db.execute("UPDATE sources SET reputation=%s", (score,))
+
+
+def test_match_upgrade_preserves_unversioned_evidence(empty_database_url, monkeypatch):
+    url = empty_database_url
+    config = migration_config(url, monkeypatch)
+    command.upgrade(config, "0002_i2_sources")
+    with psycopg.connect(dsn(url)) as db:
+        db.execute("INSERT INTO resources DEFAULT VALUES")
+        db.execute("""
+            INSERT INTO resource_versions(resource_id, revision, fingerprint, title)
+            VALUES (1, 1, 'a', 'first'), (1, 2, 'b', 'latest')
+        """)
+        db.execute("INSERT INTO candidates(review_reason) VALUES ('4/5')")
+        db.execute("INSERT INTO candidate_matches VALUES (1, 1, 0.8)")
+    command.upgrade(config, "head")
+    with psycopg.connect(dsn(url)) as db:
+        assert db.execute("SELECT matched_revision FROM candidate_matches").fetchone() == (None,)
+        with pytest.raises(psycopg.errors.ForeignKeyViolation), db.transaction():
+            db.execute("UPDATE candidate_matches SET matched_revision = 3")
+        db.execute("UPDATE candidate_matches SET matched_revision = 1")
+    command.downgrade(config, "0002_i2_sources")
+    with psycopg.connect(dsn(url)) as db:
+        assert db.execute("SELECT * FROM candidate_matches").fetchone() == (1, 1, Decimal("0.8"))
+    command.upgrade(config, "head")
+    with psycopg.connect(dsn(url)) as db:
+        assert db.execute("SELECT matched_revision FROM candidate_matches").fetchone() == (None,)

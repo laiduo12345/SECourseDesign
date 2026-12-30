@@ -1,4 +1,4 @@
-"""Shared entry point for member recommendations and trusted seed imports."""
+"""Shared entry point for recommendations, seed imports and harvest runs."""
 
 from .models import Receipt, SeedItem
 from .policy import DedupPolicy, Match

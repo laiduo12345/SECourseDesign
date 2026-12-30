@@ -8,7 +8,6 @@ transaction.  All queries use the caller-owned connection; no function commits.
 from __future__ import annotations
 
 import json
-from hashlib import sha256
 
 from fastapi import Request
 from sqlalchemy import Connection, bindparam, text
@@ -20,25 +19,26 @@ from ..drafts import repository
 from ..drafts.models import Draft
 from ..drafts.repository import lock_member
 from ..errors import Rejected
+from ..feed_identity import feed_fingerprint
 from ..identity.guards import forbidden, require_member
 from ..receipts import Receipt as RequestReceipt
-from . import records, resources
+from . import records, resources, versions
 from .models import (
     ApproveReturn,
     BatchResult,
     Candidate,
     CandidateInput,
     CandidateMatch,
-    HarvestInput,
-    MemberInput,
-    SeedInput,
     CandidatesPage,
+    HarvestInput,
     IntakeDecision,
     LinkDecision,
+    MemberInput,
     SeedBatch,
+    SeedInput,
     SeedItem,
-    Receipt as IntakeReceipt,
 )
+from .models import Receipt as IntakeReceipt
 from .policy import DedupPolicy
 from .service import accept_input, eligible_for_external
 
@@ -160,9 +160,13 @@ def list_candidates(
             )
             SELECT c.id, c.status, c.title, c.summary, c.review_reason,
                    c.merged_into, c.origin_source_id, c.address_id,
-                   COALESCE(fi.original_url, ra.normalized_url) AS original_url,
-                   fi.submitted_data->>'boardId' AS board_id,
-                   fi.submitted_data->>'reason' AS submitted_reason
+                   CASE WHEN c.origin_source_id IS NOT NULL THEN ra.normalized_url
+                        ELSE COALESCE(fi.original_url, ra.normalized_url) END AS original_url,
+                   CASE WHEN fi.submitted_data->>'boardId' ~ '^[1-9][0-9]*$'
+                        THEN fi.submitted_data->>'boardId' END AS board_id,
+                   NULLIF(fi.submitted_data->>'authorName', '') AS attribution,
+                   CASE WHEN c.origin_source_id IS NULL
+                        THEN NULLIF(fi.submitted_data->>'reason', '') END AS submitted_reason
             FROM candidates c
             LEFT JOIN first_input fi ON fi.candidate_id = c.id
             LEFT JOIN resource_addresses ra ON ra.id = c.address_id
@@ -194,10 +198,10 @@ def list_candidates(
         match_rows = db.execute(
             text("""
                 SELECT cm.candidate_id, cm.resource_id, cm.similarity,
-                       (SELECT rv.title FROM resource_versions rv
-                        WHERE rv.resource_id = cm.resource_id
-                        ORDER BY rv.revision DESC LIMIT 1) AS title
+                       COALESCE(rv.title, '历史匹配未记录版本') AS title
                 FROM candidate_matches cm
+                LEFT JOIN resource_versions rv
+                    ON (rv.resource_id, rv.revision) = (cm.resource_id, cm.matched_revision)
                 WHERE cm.candidate_id IN :ids
                 ORDER BY cm.candidate_id, cm.resource_id
             """).bindparams(bindparam("ids", expanding=True)),
@@ -244,6 +248,7 @@ def list_candidates(
             originalUrl=row["original_url"],
             sourceId=str(row["origin_source_id"]) if row["origin_source_id"] is not None else None,
             boardId=row["board_id"],
+            attribution=row["attribution"],
             reason=row["review_reason"] or "待人工复核",
             submittedReason=row["submitted_reason"],
             matches=matches.get(row["id"], []),
@@ -376,28 +381,6 @@ def _refresh_matches(
     return True
 
 
-def _create_resource(db: Connection, candidate: RowMapping) -> int:
-    summary = candidate["summary"]
-    fingerprint = sha256(json.dumps([candidate["title"], summary]).encode()).hexdigest()
-    resource_id = db.execute(
-        text("INSERT INTO resources DEFAULT VALUES RETURNING id")
-    ).scalar_one()
-    db.execute(
-        text("""
-            INSERT INTO resource_versions
-                (resource_id, revision, fingerprint, title, summary)
-            VALUES (:resource, 1, :fingerprint, :title, :summary)
-        """),
-        {
-            "resource": resource_id,
-            "fingerprint": fingerprint,
-            "title": candidate["title"],
-            "summary": summary,
-        },
-    )
-    return resource_id
-
-
 def _publish_new_post(
     db: Connection, candidate: RowMapping, inputs: list[RowMapping], resource_id: int, board_id: int, title: str
 ) -> int:
@@ -462,7 +445,7 @@ def decide_candidate(
 
     pre = db.execute(
         text("""
-            SELECT address_id, origin_draft_id
+            SELECT address_id, origin_draft_id, origin_source_id
             FROM candidates WHERE id = :id
         """),
         {"id": candidate_id},
@@ -490,6 +473,14 @@ def decide_candidate(
     _require_admin(db, reviewer, lock=True)
     drafts = _lock_drafts(db, list(authors))
 
+    # Match harvest intake's source -> address -> candidate lock order.
+    source = None
+    if action == "approve" and pre["origin_source_id"] is not None:
+        source = db.execute(
+            text("SELECT enabled, protocol, feed_url FROM sources WHERE id = :source FOR SHARE"),
+            {"source": pre["origin_source_id"]},
+        ).one()
+
     address = None
     if pre["address_id"] is not None:
         address = db.execute(
@@ -507,8 +498,10 @@ def decide_candidate(
         {"id": candidate_id},
     ).mappings().one()
     recheck_writer(db, reviewer, request)
-    if candidate["address_id"] != pre["address_id"]:
-        raise Rejected(409, "STATE_CONFLICT", "候选地址已变化，请重试。")
+    if (candidate["address_id"], candidate["origin_source_id"]) != (
+        pre["address_id"], pre["origin_source_id"]
+    ):
+        raise Rejected(409, "STATE_CONFLICT", "候选地址或来源已变化，请重试。")
 
     existing = db.execute(
         text("""
@@ -592,6 +585,8 @@ def decide_candidate(
         post_id = None
         restored = _restore_drafts(db, drafts)
     else:
+        if source is not None and not source.enabled:
+            raise Rejected(409, "STATE_CONFLICT", "采集来源已停用，不能发布。")
         if address is None:
             raise Rejected(422, "INVALID_INPUT", "候选缺少原文链接，不能发布。")
         _require_candidate_address(address)
@@ -609,6 +604,10 @@ def decide_candidate(
             if first is None:
                 raise Rejected(422, "INVALID_INPUT", "候选缺少送审资料，不能发布。")
             data = first["submitted_data"] or {}
+            if source is not None and "feedFingerprint" in data:
+                # K01 fixtures and older inputs have no subscription fingerprint.
+                if data["feedFingerprint"] != feed_fingerprint(source.protocol, source.feed_url):
+                    raise Rejected(409, "STATE_CONFLICT", "采集来源已变更，不能发布旧条目。")
             board_value = data.get("boardId")
             if not board_value:
                 raise Rejected(422, "INVALID_INPUT", "候选缺少板块，不能发布。")
@@ -628,7 +627,13 @@ def decide_candidate(
         if author is not None and not eligible_for_external(db, author):
             raise Rejected(409, "STATE_CONFLICT", "投稿人当前不具备外链发布资格。")
 
-        new_resource = _create_resource(db, candidate)
+        version_data = {"title": candidate["title"], "summary": candidate["summary"]}
+        if candidate["origin_source_id"] is not None:
+            submitted = inputs[0]["submitted_data"]
+            version_data.update(
+                authorName=submitted.get("authorName"), publishedAt=submitted.get("publishedAt")
+            )
+        new_resource = versions.create(db, candidate["origin_source_id"], version_data)
         if db.execute(
             text("""
                 UPDATE resource_addresses
@@ -703,6 +708,7 @@ def decide_candidate(
             "resourceId": str(new_resource) if new_resource is not None else None,
             "postId": str(post_id) if post_id is not None else None,
             "restoredDraftIds": restored,
+            "runIds": [str(r["run_id"]) for r in inputs if r["run_id"] is not None],
         },
     )
     return _primary_receipt(db, candidate_id, reviewer)

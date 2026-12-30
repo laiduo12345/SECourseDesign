@@ -163,7 +163,7 @@ def test_matches_uses_latest_version_and_exact_bigram_evidence(database_url):
             )
         with engine.connect() as db:
             matches = match_resources(db, "ABCDEF", None)
-            assert matches == [Match(resource_id, 4, 5)]
+            assert matches == [Match(resource_id, 4, 5, revision=1)]
             assert match_resources(db, "ABCDEFG", None) == []
 
         # A newer source version is the current comparison target.

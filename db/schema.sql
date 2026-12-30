@@ -346,6 +346,8 @@ CREATE TABLE candidate_matches (
     candidate_id bigint NOT NULL REFERENCES candidates,
     resource_id bigint NOT NULL REFERENCES resources,
     similarity numeric(8,7) NOT NULL CHECK (similarity BETWEEN 0 AND 1),
+    matched_revision integer,
+    CONSTRAINT fk_match_version FOREIGN KEY (resource_id, matched_revision) REFERENCES resource_versions (resource_id, revision),
     PRIMARY KEY (candidate_id, resource_id)
 );
 

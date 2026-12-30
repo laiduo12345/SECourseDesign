@@ -1,4 +1,4 @@
-"""One immutable input per submitting member or seed batch and key."""
+"""One immutable input per member, seed batch or harvest run and key."""
 
 import json
 from dataclasses import dataclass
@@ -11,17 +11,21 @@ from .models import Receipt, ReceiptEntry, ReceiptsPage
 
 @dataclass(frozen=True)
 class Submission:
-    operator: int
+    operator: int | None
     key: str
     data: dict
     seed_id: int | None = None
     draft_id: int | None = None
+    run_id: int | None = None
+    source_id: int | None = None
+    review_reason: str = ""
 
     @property
     def scope(self) -> dict:
         return {
             "member": self.operator if self.seed_id is None else None,
             "seed": self.seed_id,
+            "run": self.run_id,
             "key": self.key,
         }
 
@@ -57,6 +61,12 @@ def list_own(
 
 
 def read(db: Connection, viewer: int, receipt_id: int) -> Receipt:
+    return _read(db, viewer, receipt_id, run_id=None)
+
+
+def _read(
+    db: Connection, viewer: int | None, receipt_id: int, run_id: int | None
+) -> Receipt:
     # A receipt is a reference, never a cached grant to read the original post.
     row = db.execute(
         text("""
@@ -65,11 +75,11 @@ def read(db: Connection, viewer: int, receipt_id: int) -> Receipt:
             LEFT JOIN posts p ON p.resource_id = r.resource_id AND p.publication_state = 'public'
             LEFT JOIN candidates c ON c.id = r.candidate_id
             LEFT JOIN intake_decisions d ON d.candidate_id = c.id
-            WHERE r.id = :id AND (r.member_id = :viewer OR EXISTS (
+            WHERE r.id = :id AND (r.run_id = :run OR r.member_id = :viewer OR EXISTS (
                 SELECT 1 FROM member_roles WHERE member_id = :viewer AND role_code = 'admin'
             ))
         """),
-        {"id": receipt_id, "viewer": viewer},
+        {"id": receipt_id, "viewer": viewer, "run": run_id},
     ).one_or_none()
     if row is None:
         raise Rejected(404, "NOT_FOUND", "回执不存在或不可见。")
@@ -86,11 +96,11 @@ def read(db: Connection, viewer: int, receipt_id: int) -> Receipt:
 
 
 def replay(db: Connection, submission: Submission) -> Receipt | None:
-    # The member or seed_imports row is locked before this lookup.
+    # The member, seed_imports or harvest_items row is locked before this lookup.
     prior = db.execute(
         text("""
             SELECT id, submitted_data FROM intake_records
-            WHERE input_key = :key AND (member_id = :member OR seed_id = :seed)
+            WHERE input_key = :key AND (member_id = :member OR seed_id = :seed OR run_id = :run)
         """),
         submission.scope,
     ).one_or_none()
@@ -98,32 +108,33 @@ def replay(db: Connection, submission: Submission) -> Receipt | None:
         return None
     if prior.submitted_data != submission.data:
         raise Rejected(409, "IDEMPOTENCY_CONFLICT", "同一请求键已绑定其他输入。")
-    return read(db, submission.operator, prior.id)
+    return _read(db, submission.operator, prior.id, submission.run_id)
 
 
 def record(
     db: Connection,
     submission: Submission,
-    address: int,
+    address: int | None,
     outcome: str,
     *,
     resource: int | None = None,
     candidate: int | None = None,
+    revision: int | None = None,
 ) -> Receipt:
     receipt_id = db.execute(
         text("""
             INSERT INTO intake_records (
-                member_id, seed_id, input_key, draft_id, original_url, submitted_data,
+                member_id, seed_id, run_id, input_key, draft_id, original_url, submitted_data,
                 address_id, resource_id, candidate_id, initial_outcome, outcome
             ) VALUES (
-                :member, :seed, :key, :draft, :url, CAST(:data AS jsonb),
+                :member, :seed, :run, :key, :draft, :url, CAST(:data AS jsonb),
                 :address, :resource, :candidate, :outcome, :outcome
             ) RETURNING id
         """),
         {
             **submission.scope,
             "draft": submission.draft_id,
-            "url": submission.data["originalUrl"],
+            "url": submission.data.get("originalUrl"),
             "data": json.dumps(submission.data),
             "address": address,
             "resource": resource,
@@ -131,20 +142,36 @@ def record(
             "outcome": outcome,
         },
     ).scalar_one()
+    result = _read(db, submission.operator, receipt_id, submission.run_id)
+    after = {"outcome": outcome, "resourceId": resource, "candidateId": candidate}
+    kind, target, task = "intake_record", str(receipt_id), None
+    if submission.run_id is not None:
+        task = f"harvest/{submission.run_id}"
+        action, reason = "harvest", "接收采集条目"
+        if outcome == "published":
+            kind, target = "post", result.postId
+            action, reason = "publish", "可信来源通过初筛"
+            after.update(status="public", receiptId=str(receipt_id))
+        if revision is not None:
+            after["revision"] = revision
+    elif submission.seed_id is not None:
+        action, reason = "importSeed", "接收种子条目"
+    else:
+        action, reason = "recommend", "接收成员推荐"
     db.execute(
         text("""
-            INSERT INTO audit_logs (operator_id, target_kind, target_key, action,
+            INSERT INTO audit_logs (operator_id, task_key, target_kind, target_key, action,
                                     before_data, after_data, reason)
-            VALUES (:operator, 'intake_record', :id, :action, '{}', CAST(:after AS jsonb), :reason)
+            VALUES (:operator, :task, :kind, :id, :action, '{}', CAST(:after AS jsonb), :reason)
         """),
         {
             "operator": submission.operator,
-            "id": str(receipt_id),
-            "action": "recommend" if submission.seed_id is None else "importSeed",
-            "after": json.dumps(
-                {"outcome": outcome, "resourceId": resource, "candidateId": candidate}
-            ),
-            "reason": "接收成员推荐" if submission.seed_id is None else "接收种子条目",
+            "task": task,
+            "kind": kind,
+            "id": target,
+            "action": action,
+            "after": json.dumps(after),
+            "reason": reason,
         },
     )
-    return read(db, submission.operator, receipt_id)
+    return result

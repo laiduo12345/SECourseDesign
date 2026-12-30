@@ -1,8 +1,6 @@
 """Address and candidate changes share the caller's READ COMMITTED transaction."""
 
-import json
 from decimal import Decimal
-from hashlib import sha256
 
 from sqlalchemy import Connection, text
 
@@ -10,6 +8,7 @@ from .. import community
 from ..drafts import repository
 from ..drafts.models import Draft
 from ..errors import Rejected
+from . import versions
 from .policy import DedupPolicy, Match
 from .records import Submission
 
@@ -67,7 +66,7 @@ def compare_for_publication(
 
 
 def pending_candidate(
-    db: Connection, policy: DedupPolicy, address: int, submission: Submission
+    db: Connection, policy: DedupPolicy, address: int | None, submission: Submission
 ) -> int | None:
     candidate = db.scalar(
         text("""
@@ -78,11 +77,23 @@ def pending_candidate(
     )
     if candidate is None:
         matches = compare_for_publication(
-            db, policy, submission.data["title"], submission.data.get("summary")
+            db,
+            policy,
+            submission.data.get("title") or "",
+            submission.data.get("summary"),
         )
-        if not matches:
+        reasons = [
+            "待补有效原文链接" if address is None else "",
+            submission.review_reason,
+            match_evidence(matches),
+        ]
+        if not any(reasons):
             return None
-        candidate = _create_candidate(db, address, submission, matches)
+        candidate = _create_candidate(
+            db, address, submission, "，".join(filter(None, reasons))
+        )
+        if matches:
+            record_matches(db, candidate, matches)
     if submission.draft_id is not None:
         params = {"candidate": candidate, "draft": submission.draft_id}
         db.execute(
@@ -108,36 +119,37 @@ def match_evidence(matches: list[Match]) -> str:
 
 
 def _create_candidate(
-    db: Connection, address: int, submission: Submission, matches: list[Match]
+    db: Connection, address: int | None, submission: Submission, reason: str
 ) -> int:
-    candidate = db.execute(
+    return db.execute(
         text("""
-            INSERT INTO candidates (address_id, origin_draft_id, title, summary, review_reason)
-            VALUES (:address, :draft, :title, :summary, :reason) RETURNING id
+            INSERT INTO candidates
+                (address_id, origin_draft_id, origin_source_id, title, summary, review_reason)
+            VALUES (:address, :draft, :source, :title, :summary, :reason) RETURNING id
         """),
         {
             "address": address,
             "draft": submission.draft_id,
-            "title": submission.data["title"],
+            "source": submission.source_id,
+            "title": submission.data.get("title") or None,
             "summary": submission.data.get("summary"),
-            "reason": match_evidence(matches),
+            "reason": reason,
         },
     ).scalar_one()
-    record_matches(db, candidate, matches)
-    return candidate
 
 
 def record_matches(db: Connection, candidate: int, matches: list[Match]) -> None:
     db.execute(
         text("""
-            INSERT INTO candidate_matches (candidate_id, resource_id, similarity)
-            VALUES (:candidate, :resource, :similarity)
+            INSERT INTO candidate_matches (candidate_id, resource_id, similarity, matched_revision)
+            VALUES (:candidate, :resource, :similarity, :revision)
         """),
         [
             {
                 "candidate": candidate,
                 "resource": m.resource_id,
                 "similarity": Decimal(m.intersection) / m.union,
+                "revision": m.revision,
             }
             for m in matches
         ],
@@ -146,11 +158,8 @@ def record_matches(db: Connection, candidate: int, matches: list[Match]) -> None
 
 def publish_new(db: Connection, submission: Submission, address: int) -> int:
     data = submission.data
-    title, summary = data["title"], data.get("summary")
-    fingerprint = sha256(json.dumps([title, summary]).encode()).hexdigest()
-    resource = db.execute(
-        text("INSERT INTO resources DEFAULT VALUES RETURNING id")
-    ).scalar_one()
+    title = data["title"]
+    resource = versions.create(db, submission.source_id, data)
     db.execute(
         text("""
             UPDATE resource_addresses SET resource_id = :resource, address_role = 'primary'
@@ -158,19 +167,7 @@ def publish_new(db: Connection, submission: Submission, address: int) -> int:
         """),
         {"resource": resource, "address": address},
     )
-    db.execute(
-        text("""
-            INSERT INTO resource_versions (resource_id, revision, fingerprint, title, summary)
-            VALUES (:resource, 1, :fingerprint, :title, :summary)
-        """),
-        {
-            "resource": resource,
-            "fingerprint": fingerprint,
-            "title": title,
-            "summary": summary,
-        },
-    )
-    if submission.seed_id is not None:
+    if submission.seed_id is not None or submission.run_id is not None:
         community.publish_seed(db, int(data["boardId"]), title, resource)
     else:
         draft = submission.draft_id

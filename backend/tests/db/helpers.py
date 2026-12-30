@@ -11,10 +11,14 @@ def dsn(url) -> str:
     return make_url(url).set(drivername="postgresql").render_as_string(hide_password=False)
 
 
-def upgrade(url, monkeypatch, revision="head"):
+def migration_config(url, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("MIGRATION_DATABASE_URL", raising=False)
     config = Config(str(ROOT / "backend" / "alembic.ini"))
     # ConfigParser interpolation requires literal percent signs to be escaped.
     config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    command.upgrade(config, revision)
+    return config
+
+
+def upgrade(url, monkeypatch, revision="head"):
+    command.upgrade(migration_config(url, monkeypatch), revision)

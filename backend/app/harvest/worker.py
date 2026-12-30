@@ -25,6 +25,10 @@ class SourceChanged(Exception):
     pass
 
 
+class LeaseLost(Exception):
+    pass
+
+
 def receiver():
     """K03 owns intake and its transaction policy. Do not mask a broken dependency."""
     if find_spec(f"{__package__.rsplit('.', 1)[0]}.intake.harvest") is None:
@@ -37,12 +41,26 @@ def receiver():
 def _claim(db, can_dispatch):
     run = db.execute(
         text("""
-            SELECT r.id, s.enabled, s.feed_url, s.protocol, s.name, s.domain, s.default_board_id
+            SELECT r.id, r.source_id, r.retry_count, s.enabled, s.feed_url, s.protocol,
+                   s.name, s.domain, s.default_board_id
               FROM harvest_runs r JOIN sources s ON s.id=r.source_id
-             WHERE r.status='queued' OR
-                   (:dispatch AND r.status='running' AND r.lease_until IS NULL AND
-                    EXISTS (SELECT 1 FROM harvest_items h WHERE h.run_id=r.id))
-             ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED
+             WHERE (r.status='queued' OR
+                    (r.status='running' AND r.lease_until <= clock_timestamp()) OR
+                    (:dispatch AND r.status='running' AND r.lease_until IS NULL AND
+                     EXISTS (SELECT 1 FROM harvest_items h WHERE h.run_id=r.id)))
+               AND NOT EXISTS (
+                   SELECT 1 FROM harvest_runs other
+                    WHERE other.source_id=r.source_id AND other.id <> r.id
+                      AND ((other.id < r.id AND other.status IN ('queued','running')) OR
+                           (other.status='running' AND other.lease_until > clock_timestamp()))
+               )
+             -- Move one actual queue position per timeout, including already
+             -- served positions. Fresh arrivals cannot jump ahead indefinitely.
+             ORDER BY CASE WHEN r.retry_count=0 THEN r.id ELSE (
+                 SELECT n.id FROM harvest_runs n WHERE n.id >= r.id
+                  ORDER BY n.id OFFSET r.retry_count LIMIT 1
+             ) END NULLS LAST, r.retry_count, r.id
+             LIMIT 1 FOR UPDATE OF r,s SKIP LOCKED
         """),
         {"dispatch": can_dispatch},
     ).one_or_none()
@@ -55,26 +73,49 @@ def _claim(db, can_dispatch):
         """),
         {"id": run.id},
     )
-    keys = db.scalars(
-        text("SELECT input_key FROM harvest_items WHERE run_id=:id ORDER BY input_key"),
+    manifest = db.execute(
+        text("""
+            SELECT h.input_key, i.id FROM harvest_items h
+              LEFT JOIN intake_records i USING (run_id,input_key)
+             WHERE h.run_id=:id ORDER BY h.input_key
+        """),
         {"id": run.id},
     ).all()
-    return run, lease, keys
+    # An empty list means all receipts were committed before the interruption.
+    # Only an absent manifest (None) permits another network read.
+    missing = [key for key, receipt in manifest if receipt is None] if manifest else None
+    return run, lease, missing
 
 
 def _lock(db, run, lease):
-    db.execute(
+    if db.scalar(
         text("""
             SELECT id FROM harvest_runs
-            WHERE id=:id AND status='running' AND lease_until=:lease FOR UPDATE
+            WHERE id=:id AND status='running' AND lease_until=:lease
+              AND lease_until > clock_timestamp() FOR UPDATE
         """),
         {"id": run.id, "lease": lease},
-    ).scalar_one()
+    ) is None:
+        raise LeaseLost()
+
+
+def _renew(db, run, lease):
+    # The exact DB-issued expiry fences each holder. Check it again after any
+    # lock waits in intake so an expired item rolls back with its receipt.
+    renewed = db.scalar(
+        text("""
+            UPDATE harvest_runs SET lease_until=clock_timestamp()+interval '5 minutes'
+             WHERE id=:id AND status='running' AND lease_until=:lease
+               AND lease_until > clock_timestamp() RETURNING lease_until
+        """),
+        {"id": run.id, "lease": lease},
+    )
+    if renewed is None:
+        raise LeaseLost()
+    return renewed
 
 
 def _save(engine, run, lease, entries):
-    if not entries:
-        return []
     source = {
         "source": run.name, "domain": run.domain,
         "feedFingerprint": feed_fingerprint(run.protocol, run.feed_url),
@@ -99,7 +140,8 @@ def _save(engine, run, lease, entries):
             """),
             rows,
         )
-    return list(entries)
+        lease = _renew(db, run, lease)
+    return list(entries), lease
 
 
 def _check_source(db, run, key):
@@ -120,21 +162,40 @@ def _check_source(db, run, key):
 
 
 def _finish(engine, run, lease, status, failure=None):
+    retry_count = run.retry_count + int(status == "queued")
     with engine.begin() as db:
+        # PostgreSQL can evaluate a time-dependent UPDATE predicate before
+        # waiting on an unchanged row. Take the lock first, then check DB time.
+        try:
+            _lock(db, run, lease)
+        except LeaseLost:
+            return
         updated = db.scalar(
             text("""
                 UPDATE harvest_runs SET status=:status, failure=:failure, lease_until=NULL,
-                    finished_at=CASE WHEN :status='running' THEN NULL ELSE clock_timestamp() END
-                WHERE id=:id AND status='running' AND lease_until=:lease RETURNING id
+                    retry_count=:retries,
+                    finished_at=CASE WHEN :status IN ('failed','completed') THEN clock_timestamp() END
+                WHERE id=:id AND status='running' AND lease_until=:lease
+                  AND lease_until > clock_timestamp() RETURNING id
             """),
-            {"id": run.id, "status": status, "failure": failure, "lease": lease},
+            {"id": run.id, "status": status, "failure": failure, "lease": lease,
+             "retries": retry_count},
         )
-    if updated is not None:
-        LOG.info("harvest run=%d result=%s", run.id, failure or status)
+        if updated is None:
+            return
+        counts = dict(db.execute(
+            text("""
+                SELECT initial_outcome, count(*) FROM intake_records
+                 WHERE run_id=:run GROUP BY initial_outcome
+            """),
+            {"run": run.id},
+        ).all())
+    LOG.info("harvest source=%d run=%d status=%s retries=%d failure=%s initial=%s",
+             run.source_id, run.id, status, retry_count, failure, counts)
 
 
 def tick(engine: Engine, fetch, accept_item, *, now: datetime | None = None,
-         parse=parse_feed) -> int | None:
+         parse=parse_feed, after_item=None) -> int | None:
     """Scan due sources and consume at most one job. HTTP and XML never hold a DB lock."""
     with engine.begin() as db:
         schedule(db, now)
@@ -142,13 +203,25 @@ def tick(engine: Engine, fetch, accept_item, *, now: datetime | None = None,
     if claim is None:
         return None
     run, lease, keys = claim
+    LOG.info("harvest source=%d run=%d lease=%s retries=%d",
+             run.source_id, run.id, lease.isoformat(), run.retry_count)
     if not run.enabled:
         _finish(engine, run, lease, "failed", "来源已停用")
         return run.id
     try:
-        if not keys:
-            entries = parse(fetch(run.feed_url), run.protocol)
-            keys = _save(engine, run, lease, entries)
+        if keys is None:
+            try:
+                data = fetch(run.feed_url)
+            except TimeoutError:
+                # Yield to fresh work instead of timing out four times in a row.
+                status = "queued" if run.retry_count < 3 else "failed"
+                _finish(engine, run, lease, status, "读取超时")
+                return run.id
+            entries = parse(data, run.protocol)
+            if not entries:
+                _finish(engine, run, lease, "completed")
+                return run.id
+            keys, lease = _save(engine, run, lease, entries)
         if keys and accept_item is None:
             # The immutable manifest is ready. Only a worker with K03 can resume it.
             _finish(engine, run, lease, "running")
@@ -158,10 +231,15 @@ def tick(engine: Engine, fetch, accept_item, *, now: datetime | None = None,
                 _lock(db, run, lease)
                 _check_source(db, run, key)
                 accept_item(db, run.id, key)
+                lease = _renew(db, run, lease)
+            if after_item is not None:
+                # DEP-T3 observes a committed receipt with the run still unconfirmed.
+                after_item(run.id, key)
+    except LeaseLost:
+        LOG.info("harvest run=%d lease lost", run.id)
+        return run.id
     except SourceChanged:
         failure = "订阅地址或协议已变更"
-    except TimeoutError:
-        failure = "读取超时"
     except egress.Blocked:
         failure = "订阅地址或响应不符合出口策略"
     except InvalidFeed:

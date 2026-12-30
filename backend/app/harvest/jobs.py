@@ -49,15 +49,20 @@ def enqueue(db: Connection, source: int, batch: str, member: int | None = None) 
     return run
 
 
+def _admin(db: Connection, request: Request, key: str) -> int:
+    member = writer(db, request, key)
+    lock_member(db, member)
+    if not db.scalar(
+        text("SELECT 1 FROM member_roles WHERE member_id=:id AND role_code='admin' FOR SHARE"),
+        {"id": member},
+    ):
+        raise forbidden()
+    return member
+
+
 def manual(request: Request, source: int, key: str) -> RunResult:
     with request.app.state.engine.begin() as db:
-        member = writer(db, request, key)
-        lock_member(db, member)
-        if not db.scalar(
-            text("SELECT 1 FROM member_roles WHERE member_id=:id AND role_code='admin' FOR SHARE"),
-            {"id": member},
-        ):
-            raise forbidden()
+        member = _admin(db, request, key)
         enabled = db.scalar(
             text("SELECT enabled FROM sources WHERE id=:id FOR SHARE"), {"id": source}
         )
@@ -74,6 +79,55 @@ def manual(request: Request, source: int, key: str) -> RunResult:
             raise Rejected(409, "STATE_CONFLICT", "停用来源无法采集。")
         batch = f"manual/{member}/{sha256(key.encode()).hexdigest()}"
         run = enqueue(db, source, batch, member)
+        result = RunResult(runId=str(run), status="queued")
+        receipt.record(db, {}, result.model_dump())
+        recheck_writer(db, member, request)
+        return result
+
+
+def retry(request: Request, run: int, key: str) -> RunResult:
+    """Requeue one interrupted or failed batch, without touching its manifest."""
+    with request.app.state.engine.begin() as db:
+        member = _admin(db, request, key)
+        row = db.execute(
+            text("""
+                SELECT r.status, r.retry_count, r.lease_until, s.enabled
+                  FROM harvest_runs r JOIN sources s ON s.id=r.source_id
+                 WHERE r.id=:run FOR UPDATE OF r FOR SHARE OF s
+            """),
+            {"run": run},
+        ).one_or_none()
+        recheck_writer(db, member, request)
+        if row is None:
+            raise Rejected(404, "NOT_FOUND", "采集任务不存在。")
+        receipt = Receipt(member, "retryHarvest", f"harvest-runs/{run}", key)
+        if receipt.replay(db, {}):
+            return RunResult(runId=str(run), status=row.status)
+        if not row.enabled:
+            raise Rejected(409, "STATE_CONFLICT", "停用来源无法重跑。")
+        # Evaluate the time after waiting for both row locks.
+        if row.status != "failed" and not (
+            row.status == "running" and row.lease_until is not None
+            and row.lease_until <= db.scalar(text("SELECT clock_timestamp()"))
+        ):
+            raise Rejected(409, "STATE_CONFLICT", "只能恢复失败或租约过期的采集任务。")
+        db.execute(
+            text("""
+                UPDATE harvest_runs SET status='queued', retry_count=0, failure=NULL,
+                       lease_until=NULL, finished_at=NULL WHERE id=:run
+            """),
+            {"run": run},
+        )
+        db.execute(
+            text("""
+                INSERT INTO audit_logs(operator_id,target_kind,target_key,action,
+                                       before_data,after_data,reason)
+                VALUES (:member,'harvest',:run,'retry',
+                        jsonb_build_object('status',CAST(:status AS text),'retries',CAST(:count AS int)),
+                        jsonb_build_object('status','queued','retries',0), '管理员恢复原采集批次')
+            """),
+            {"member": member, "run": str(run), "status": row.status, "count": row.retry_count},
+        )
         result = RunResult(runId=str(run), status="queued")
         receipt.record(db, {}, result.model_dump())
         recheck_writer(db, member, request)

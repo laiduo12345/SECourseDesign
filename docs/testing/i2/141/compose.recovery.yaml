@@ -1,0 +1,45 @@
+# Only recovery.py uses this isolated network. The worker gets its script on stdin.
+services:
+  web:
+    ports: !override ["127.0.0.1:${SMOKE_PORT}:443"]
+    volumes:
+      - ${SMOKE_TLS}:/etc/nginx/tls:ro
+  worker:
+    command: ["python", "-u", "-"]
+  fixture:
+    image: ${COMPOSE_PROJECT_NAME}-api
+    pull_policy: never
+    networks: [egress]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost',8001),timeout=1).close()"]
+      interval: 2s
+      retries: 15
+    command:
+      - python
+      - -u
+      - -c
+      - |
+        import time
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from pathlib import Path
+        class Feed(BaseHTTPRequestHandler):
+            remaining = 4
+            def do_GET(self):
+                assert self.path in ('/feed.atom', '/feed.rss')
+                print('request', self.path)
+                if self.path == '/feed.atom' and Feed.remaining:
+                    Feed.remaining -= 1
+                    time.sleep(5)
+                    return
+                data = Path('samples/fixtures/i2' + self.path).read_bytes()
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+        ThreadingHTTPServer(('', 8001), Feed).serve_forever()
+networks:
+  egress:
+    internal: true

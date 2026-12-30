@@ -211,9 +211,9 @@ def test_format_failure_and_timeout_are_isolated_and_sanitized(app, sources, db,
         return feed_bytes(url)
 
     caplog.set_level(logging.INFO)
-    for result in (1, 2, 3, None):
+    for result in (1, 2, 3, 3, 3, 3, None):
         assert tick(app.state.engine, fetch, lambda *_: None, now=EPOCH) == result
-    assert calls == [RSS, ATOM, "https://feeds.example.org/slow"]
+    assert calls == [RSS, ATOM] + ["https://feeds.example.org/slow"] * 4
     assert db.execute(text("SELECT status,failure FROM harvest_runs ORDER BY id")).all() == [
         ("failed", "订阅格式错误"), ("completed", None), ("failed", "读取超时")
     ]

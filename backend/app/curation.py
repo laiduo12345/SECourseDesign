@@ -12,6 +12,7 @@ from sqlalchemy import Connection, text
 from .community.shared import Key, identifier, writer
 from .drafts.repository import lock_member
 from .errors import Rejected
+from .feature_candidates import reconcile_votes
 from .http import csrf_header, errors, session_cookie
 from .identity.guards import forbidden, require_write_member
 from .identity.models import Identifier
@@ -37,6 +38,11 @@ class VoteHooks:
     clock: Callable[[], datetime] | None = None
     reconcile: Callable[[Connection, int, VoteTotals], None] | None = None
 
+    def now(self, db: Connection) -> datetime:
+        return (
+            self.clock() if self.clock else db.scalar(text("SELECT clock_timestamp()"))
+        )
+
 
 # The list, detail and locked writer use the same definition. No separate counter
 # can drift after a withdrawal. The only substitutions are fixed SQL expressions.
@@ -53,9 +59,9 @@ def effective_totals(db: Connection, post: int) -> VoteTotals:
     return VoteTotals(row.positive, row.negative)
 
 
-def vote_status(db: Connection, member: int, at: datetime) -> str:
-    """Reject blocked actions, including replays, before touching any choice."""
-    status = db.scalar(
+def participation_status(db: Connection, member: int, at: datetime) -> str | None:
+    """Return None for muted or banned actors, including nomination rechecks."""
+    return db.scalar(
         text("""
             WITH active AS (
                 SELECT action FROM account_restrictions
@@ -71,9 +77,6 @@ def vote_status(db: Connection, member: int, at: datetime) -> str:
         """),
         {"member": member, "at": at},
     )
-    if status is None:
-        raise Rejected(403, "FORBIDDEN", "当前不可评价。")
-    return status
 
 
 def eligibility(db: Connection, member: int, status: str) -> str:
@@ -117,8 +120,10 @@ def change_vote(
         raise forbidden()
     if visible is None:
         raise Rejected(404, "NOT_FOUND", "帖子不存在或不可见。")
-    at = hooks.clock() if hooks.clock else db.scalar(text("SELECT clock_timestamp()"))
-    status = vote_status(db, member, at)
+    at = hooks.now(db)
+    status = participation_status(db, member, at)
+    if status is None:
+        raise Rejected(403, "FORBIDDEN", "当前不可评价。")
     receipt = Receipt(member, "vote", str(post), key)
     payload = data.model_dump()
     prior = receipt.replay(db, payload)
@@ -173,12 +178,20 @@ def change_vote(
                 acceptedAt=at,
             )
 
-        # K07/K08 can reconcile under this same post lock. Personal-only changes
-        # and retries must not create a candidate or trigger a repeated decision.
-        if hooks.reconcile and (
-            result.status == "effective" or (old and old.status == "effective")
-        ):
-            hooks.reconcile(db, post, effective_totals(db, post))
+        if result.status == "effective" or (old and old.status == "effective"):
+            totals = effective_totals(db, post)
+            if hooks.reconcile:
+                hooks.reconcile(db, post, totals)
+            else:
+                reconcile_votes(
+                    db,
+                    post,
+                    totals.positive,
+                    totals.negative,
+                    at,
+                    added_positive=result.status == "effective"
+                    and data.direction == "positive",
+                )
 
     receipt.record(db, payload, result.model_dump(mode="json", exclude_none=True))
     return result

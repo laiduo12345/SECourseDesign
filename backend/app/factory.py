@@ -12,6 +12,7 @@ from .curation import VoteHooks
 from .curation import router as curation_router
 from .drafts.routes import router as drafts_router
 from .errors import install_handlers
+from .features import router as feature_router
 from .governance import router as governance_router
 from .identity.rate_limit import RateLimiter
 from .identity.routes import router as identity_router
@@ -52,6 +53,7 @@ def create_app(
     app.include_router(governance_router)
     app.include_router(inbox_router)
     app.include_router(curation_router)
+    app.include_router(feature_router)
     app.include_router(drafts_router)
     app.include_router(publication_router)
     app.include_router(management_router)

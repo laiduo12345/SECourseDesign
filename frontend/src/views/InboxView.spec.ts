@@ -93,6 +93,22 @@ it('links public targets and requests unread pages from the server', async () =>
     expect(view.text()).toContain('原内容暂不可访问')
   } finally { view.unmount() }
 })
+it('links a featured post only while the server still returns its public target', async () => {
+  const featured = { ...message, kind: 'featured', message: '你的帖子已入选精选。' }
+  request.mockResolvedValue({ items: [
+    { ...featured, eventKey: 'featured/1', postId: '3', postTitle: '并发控制' },
+    { ...featured, eventKey: 'featured/2', objectKey: 'post/4' },
+  ], unread: 2 })
+  const view = await mountInbox()
+  try {
+    await vi.advanceTimersByTimeAsync(1)
+    const [visible, hidden] = view.findAll('article')
+    expect(visible.text()).toContain('帖子入选精选')
+    expect(visible.get('a').attributes('href')).toBe('/posts/3')
+    expect(hidden.find('a').exists()).toBe(false)
+    expect(hidden.text()).toContain('原内容暂不可访问')
+  } finally { view.unmount() }
+})
 it('returns to the first unread page when a write empties the last page',async()=>{
   request.mockResolvedValueOnce({items:[message],total:21,unread:21})
     .mockResolvedValueOnce({unread:20})

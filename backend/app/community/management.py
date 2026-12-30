@@ -10,6 +10,7 @@ from sqlalchemy import Connection, text
 from sqlalchemy.engine import RowMapping
 
 from ..errors import Rejected
+from ..feature_candidates import close_candidate
 from ..http import csrf_header, errors, session_cookie
 from ..identity.guards import forbidden
 from ..identity.models import Identifier, NonEmpty
@@ -102,6 +103,7 @@ def revise(db: Connection, post: RowMapping, data: EditPost) -> dict:
 
 
 def remove(db: Connection, post: RowMapping) -> None:
+    close_candidate(db, post.id)
     after = (
         db.execute(
             text("""

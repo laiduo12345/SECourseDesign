@@ -12,6 +12,7 @@ from .community.shared import Key, identifier, writer, recheck_writer
 from .delivery import deliver
 from .drafts.repository import lock_member
 from .errors import Rejected
+from .feature_candidates import close_candidate
 from .http import csrf_header, errors, session_cookie
 from .identity.guards import forbidden, require_member
 from .identity.models import Identifier, NonEmpty
@@ -389,6 +390,7 @@ def decide(request, key, data, op, ref=None):
                     dict(hidden=not bool(prior), id=c),
                 )
             else:
+                close_candidate(db, p)
                 db.execute(
                     text(
                         "UPDATE posts SET publication_state=:state, pinned=false, feature_state='normal', post_version=post_version+1 WHERE id=:id"

@@ -56,6 +56,16 @@ FIELDS = f"""
     p.id, p.title, p.kind, p.board_id, p.author_id, p.published_at, p.updated_at,
     p.feature_state, p.locked, p.pinned, p.post_version, k.outdated,
     votes.positive, votes.negative,
+    CASE WHEN p.feature_state='featured' THEN (
+        SELECT NULLIF(approval.reason, '') FROM (
+            SELECT id, action, approval_id FROM featured_decisions
+            WHERE post_id=p.id ORDER BY decided_at DESC, id DESC LIMIT 1
+        ) current_decision JOIN featured_decisions approval
+          ON approval.post_id=p.id AND approval.action='approve'
+         AND approval.id=CASE current_decision.action
+             WHEN 'approve' THEN current_decision.id
+             WHEN 'restore_featured' THEN current_decision.approval_id END
+    ) END AS feature_reason,
     NULLIF(pr.nickname, '') AS nickname,
     ARRAY(SELECT t.name FROM post_tags pt JOIN tags t ON t.id = pt.tag_id
           WHERE pt.post_id = p.id ORDER BY t.name) AS tags,
@@ -88,6 +98,7 @@ def summary(row) -> PostSummary:
         authorName=name,
         source=row.source or None,
         quality=row.feature_state,
+        featureReason=row.feature_reason,
         positiveVotes=row.positive,
         negativeVotes=row.negative,
         pinned=row.pinned,

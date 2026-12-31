@@ -319,7 +319,7 @@ export interface paths {
         put?: never;
         /**
          * 处理举报
-         * @description UC-17。限授权版主或管理员，复验目标和动作权限。仅首次有效结案生效。
+         * @description UC-17。限授权版主或管理员，复验目标和动作权限。移交案件仅限接手人以当前管理员身份结案。仅首次有效结案生效。
          */
         post: operations["closeReport"];
         delete?: never;
@@ -1845,6 +1845,10 @@ export interface components {
              * @enum {string}
              */
             status: "accepted" | "verifying" | "escalated" | "closed";
+            /** @description 当前核实人或结案人编号，仅向有权审核人员显示，移交待接手时省略 */
+            handlerId?: string;
+            /** @description 已由管理员接手且仍在核实，仅向有权审核人员返回 true。结案时接手人须仍有管理员权限。 */
+            takenOver?: boolean;
             /** @description 可见的处置决定 */
             decision?: components["schemas"]["DecisionResult"];
             /** @description 结案说明 */
@@ -3205,7 +3209,7 @@ export interface components {
              * @enum {string}
              */
             action: "hide_post" | "withdraw" | "delete" | "lock" | "unlock" | "pin" | "unpin" | "nominate" | "feature";
-            /** @description 须填写具体理由 */
+            /** @description 须填写具体理由。feature 的理由将作为公开入选理由，请勿填写内部信息 */
             reason: string;
         } | {
             /** @description 评论或回复编号 */

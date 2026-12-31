@@ -1,4 +1,4 @@
-"""UC-12. Nominations, the administrator queue and decisions on a locked post."""
+"""UC-11–13. Personal filters, nominations and decisions on a locked post."""
 
 import json
 from datetime import datetime
@@ -81,6 +81,48 @@ def conflict():
     return Rejected(409, "CONFLICT", "精选状态或候选依据已变化，请刷新后核对。")
 
 
+class Ack(BaseModel, extra="forbid"):
+    accepted: bool
+
+
+def _filter(request: Request, post_id: str, key: str, *, ignore: bool) -> None:
+    with request.app.state.engine.begin() as db:
+        member = writer(db, request, key)
+        post = lock_post(db, member, identifier(post_id), request)
+        operation = "ignorePost" if ignore else "unignorePost"
+        receipt = Receipt(member, operation, post_id, key)
+        if receipt.replay(db, {}) is not None:
+            return
+        params = {"member": member, "post": post.id}
+        if ignore:
+            db.execute(
+                text("""INSERT INTO personal_filters(member_id,post_id)
+                        VALUES (:member,:post) ON CONFLICT DO NOTHING"""),
+                params,
+            )
+        else:
+            db.execute(
+                text(
+                    "DELETE FROM personal_filters WHERE member_id=:member AND post_id=:post"
+                ),
+                params,
+            )
+        receipt.record(db, {}, {"accepted": True})
+
+
+@router.put("/me/filters/{postId}", operation_id="ignorePost", **WRITE)
+def ignore_post(postId: Identifier, key: Key, request: Request) -> Ack:
+    _filter(request, postId, key, ignore=True)
+    return Ack(accepted=True)
+
+
+@router.delete(
+    "/me/filters/{postId}", operation_id="unignorePost", status_code=204, **WRITE
+)
+def unignore_post(postId: Identifier, key: Key, request: Request) -> None:
+    _filter(request, postId, key, ignore=False)
+
+
 def require_admin(db: Connection, member: int, *, lock: bool = False) -> None:
     sql = "SELECT 1 FROM member_roles WHERE member_id=:member AND role_code='admin'"
     if not db.scalar(text(sql + (" FOR SHARE" if lock else "")), {"member": member}):
@@ -133,21 +175,26 @@ def nominate(
         payload = data.model_dump()
         if prior := receipt.replay(db, payload):
             return NominationResult.model_validate(prior)
-        if (
-            post.feature_state not in ("normal", "candidate")
-            or effective_totals(db, post.id).negative >= THRESHOLD
-        ):
-            raise conflict()
-        candidate = open_candidate(db, post.id, basis, at)
-        db.execute(
-            text("""INSERT INTO nominations(candidate_id,member_id,reason,created_at)
-                    VALUES (:candidate,:member,:reason,:at)
-                    ON CONFLICT (candidate_id,member_id) DO NOTHING"""),
-            {"candidate": candidate, "member": member, "reason": data.reason, "at": at},
-        )
-        result = NominationResult(candidateId=str(candidate))
+        result = nominate_locked(db, member, post, data.reason, basis, at)
         receipt.record(db, payload, result.model_dump())
         return result
+
+
+def nominate_locked(db, member, post, reason, basis, at) -> NominationResult:
+    """The caller owns the public post lock, authorization and receipt."""
+    if (
+        post.feature_state not in ("normal", "candidate")
+        or effective_totals(db, post.id).negative >= THRESHOLD
+    ):
+        raise conflict()
+    candidate = open_candidate(db, post.id, basis, at)
+    db.execute(
+        text("""INSERT INTO nominations(candidate_id,member_id,reason,created_at)
+                VALUES (:candidate,:member,:reason,:at)
+                ON CONFLICT (candidate_id,member_id) DO NOTHING"""),
+        {"candidate": candidate, "member": member, "reason": reason, "at": at},
+    )
+    return NominationResult(candidateId=str(candidate))
 
 
 @router.get(
@@ -184,7 +231,10 @@ def feature_queue(
                         ON c.post_id=p.id AND c.closed_at IS NULL
                     WHERE p.publication_state='public' AND p.id>:last
                         AND (:scope='all' OR p.feature_state=:scope)
-                        AND (p.feature_state='downranked'
+                        AND ((p.feature_state='downranked' AND (
+                            SELECT d.action FROM featured_decisions d
+                            WHERE d.post_id=p.id ORDER BY d.decided_at DESC,d.id DESC LIMIT 1
+                        )='downrank')
                              OR (p.feature_state='candidate' AND c.id IS NOT NULL))
                     ORDER BY p.id LIMIT :size
                 )
@@ -251,6 +301,36 @@ def review_evidence(db, post, candidate, at, approve):
     return evidence
 
 
+def downrank_evidence(db: Connection, post, restore: bool) -> tuple[dict, int | None]:
+    # Only an unresolved downrank on this still-public post may be consumed.
+    # Never resurrect a different approval after moderation or a later review.
+    latest = db.execute(
+        text("""SELECT d.id,d.action,a.id AS approval_id
+                FROM featured_decisions d
+                LEFT JOIN featured_decisions a ON a.id=d.approval_id AND a.post_id=d.post_id
+                  AND a.action='approve' AND a.decided_at <= d.decided_at
+                WHERE d.post_id=:post
+                ORDER BY d.decided_at DESC, d.id DESC LIMIT 1"""),
+        {"post": post.id},
+    ).one_or_none()
+    if (
+        not latest
+        or latest.action != "downrank"
+        or (restore and not latest.approval_id)
+    ):
+        raise conflict()
+    totals = effective_totals(db, post.id)
+    before = {
+        "featureState": post.feature_state,
+        "postVersion": post.post_version,
+        "downrankId": str(latest.id),
+        "positiveVotes": totals.positive,
+        "negativeVotes": totals.negative,
+        "approvalId": str(latest.approval_id) if latest.approval_id else None,
+    }
+    return before, latest.approval_id if restore else None
+
+
 @router.post("/posts/{postId}/feature-decisions", operation_id="decideFeature", **WRITE)
 def decide_feature(
     postId: Identifier,
@@ -269,10 +349,20 @@ def decide_feature(
         payload = data.model_dump()
         if prior := receipt.replay(db, payload):
             return FeatureResult.model_validate(prior)
-        if (
-            data.action not in ("approve", "return")
-            or post.feature_state != "candidate"
-        ):
+        result = decide_locked(db, member, post, data, at, request)
+        receipt.record(db, payload, result.model_dump())
+        return result
+
+
+def decide_locked(
+    db, member, post, data: FeatureDecision, at, request
+) -> FeatureResult:
+    """Run an authorized administrator decision in the caller's transaction."""
+    payload = data.model_dump()
+    approve = data.action == "approve"
+    candidate_id = approval_id = None
+    if data.action in ("approve", "return"):
+        if post.feature_state != "candidate":
             raise conflict()
         candidate = db.execute(
             text(
@@ -282,38 +372,55 @@ def decide_feature(
         ).one_or_none()
         if not candidate:
             raise conflict()
-        approve = data.action == "approve"
+        candidate_id = candidate.id
         before = review_evidence(db, post, candidate, at, approve)
-        recheck_writer(db, member, request)
         state = "featured" if approve else "normal"
-        decision = db.scalar(
-            text("""INSERT INTO featured_decisions
-                    (post_id,candidate_id,operator_id,action,reason,decided_at)
-                    VALUES (:post,:candidate,:member,:action,:reason,:at) RETURNING id"""),
-            dict(post=post.id, candidate=candidate.id, member=member, at=at, **payload),
+    else:
+        if post.feature_state != "downranked":
+            raise conflict()
+        before, approval_id = downrank_evidence(
+            db, post, data.action == "restore_featured"
         )
-        close_candidate(db, post.id, at)
-        db.execute(
-            text("UPDATE posts SET feature_state=:state WHERE id=:id"),
-            {"state": state, "id": post.id},
-        )
-        result = FeatureResult(decisionId=str(decision), featureState=state)
-        db.execute(
-            text("""INSERT INTO audit_logs(operator_id,target_kind,target_key,action,
-                       before_data,after_data,reason,occurred_at)
-                    VALUES (:member,'post',:post,:action,CAST(:before AS jsonb),
-                            CAST(:after AS jsonb),:reason,:at)"""),
-            dict(
-                member=member,
-                post=postId,
-                at=at,
-                before=json.dumps(before),
-                after=result.model_dump_json(),
-                **payload,
-            ),
-        )
-        if approve:
-            recipients = [post.author_id] if post.author_id else []
-            deliver(db, "featured", decision, f"post/{post.id}", recipients)
-        receipt.record(db, payload, result.model_dump())
-        return result
+        state = {
+            "restore_featured": "featured",
+            "restore_normal": "normal",
+            "maintain_downrank": "downranked",
+        }[data.action]
+    recheck_writer(db, member, request)
+    decision = db.scalar(
+        text("""INSERT INTO featured_decisions
+                (post_id,candidate_id,operator_id,action,reason,decided_at,approval_id)
+                VALUES (:post,:candidate,:member,:action,:reason,:at,:approval) RETURNING id"""),
+        dict(
+            post=post.id,
+            candidate=candidate_id,
+            member=member,
+            at=at,
+            approval=approval_id,
+            **payload,
+        ),
+    )
+    close_candidate(db, post.id, at)
+    db.execute(
+        text("UPDATE posts SET feature_state=:state WHERE id=:id"),
+        {"state": state, "id": post.id},
+    )
+    result = FeatureResult(decisionId=str(decision), featureState=state)
+    db.execute(
+        text("""INSERT INTO audit_logs(operator_id,target_kind,target_key,action,
+                   before_data,after_data,reason,occurred_at)
+                VALUES (:member,'post',:post,:action,CAST(:before AS jsonb),
+                        CAST(:after AS jsonb),:reason,:at)"""),
+        dict(
+            member=member,
+            post=str(post.id),
+            at=at,
+            before=json.dumps(before),
+            after=result.model_dump_json(),
+            **payload,
+        ),
+    )
+    if approve:
+        recipients = [post.author_id] if post.author_id else []
+        deliver(db, "featured", decision, f"post/{post.id}", recipients)
+    return result

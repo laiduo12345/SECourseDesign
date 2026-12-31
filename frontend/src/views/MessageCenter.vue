@@ -22,7 +22,7 @@ const result = ref<Schema['ReportResult']>()
 const states = { accepted:'已受理', verifying:'核实中', escalated:'已上报', closed:'已结案' }
 const kinds: Record<string,string> = {
   reply:'讨论回复', adoption:'答案采纳', accepted:'举报受理', closed:'案件结案', restore:'内容恢复',
-  featured:'帖子入选精选',
+  featured:'帖子入选精选', moderated:'版务处置',
 }
 function destination(item: Item) {
   const report = /^report\/([1-9]\d*)$/.exec(item.objectKey || '')

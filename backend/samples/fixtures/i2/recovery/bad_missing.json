@@ -1,0 +1,79 @@
+{
+  "run": {
+    "runId": "7",
+    "batchKey": "scheduled/2026-12-31T01:00:00+00:00",
+    "status": "completed",
+    "retries": 0,
+    "initialCounts": {
+      "published": 1,
+      "linked": 2,
+      "pending": 1,
+      "failed": 0
+    }
+  },
+  "items": [
+    {
+      "inputKey": "fresh",
+      "initialOutcome": "published",
+      "outcome": "published",
+      "receipt": {
+        "receiptId": "10",
+        "outcome": "published",
+        "postId": "1"
+      },
+      "snapshot": {
+        "title": "新文章",
+        "originalUrl": "https://articles.example.invalid/fresh"
+      },
+      "resourceId": "1",
+      "postId": "1"
+    },
+    {
+      "inputKey": "alias",
+      "initialOutcome": "linked",
+      "outcome": "linked",
+      "receipt": {
+        "receiptId": "12",
+        "outcome": "linked",
+        "postId": "1"
+      },
+      "snapshot": {
+        "title": "别名输入",
+        "originalUrl": "https://articles.example.invalid/fresh?utm_source=weekly"
+      },
+      "resourceId": "1",
+      "postId": "1"
+    },
+    {
+      "inputKey": "known",
+      "initialOutcome": "linked",
+      "outcome": "linked",
+      "receipt": {
+        "receiptId": "11",
+        "outcome": "linked",
+        "postId": "1"
+      },
+      "snapshot": {
+        "title": "已知原文",
+        "originalUrl": "https://articles.example.invalid/known"
+      },
+      "resourceId": "1",
+      "postId": "1"
+    },
+    {
+      "inputKey": "reviewed",
+      "initialOutcome": "pending",
+      "outcome": "pending",
+      "receipt": {
+        "receiptId": "9",
+        "outcome": "pending",
+        "candidateId": "4"
+      },
+      "snapshot": {
+        "title": "已送审文章",
+        "originalUrl": "https://articles.example.invalid/reviewed"
+      },
+      "candidateId": "4"
+    }
+  ]
+}

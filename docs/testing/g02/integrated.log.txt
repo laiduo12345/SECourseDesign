@@ -1,0 +1,13 @@
+159.0.4402.72
+round 1 single mark on answer 1
+AT-05 after A then B: third party 403, unchanged {"selected":[2],"counts":[2,2,2],"unread":[3,3],"events":[["adoption/1"],["adoption/2"]]}
+round 2 single mark on answer 2
+round 3 single mark on answer 1
+round 4 single mark on answer 2
+round 5 single mark on answer 1
+round 6 single mark on answer 2
+round 7 single mark on answer 1
+round 8 single mark on answer 2
+round 9 single mark on answer 1
+round 10 single mark on answer 2
+QT-06 passed: 30 unique events, 60 observations, 30 replays

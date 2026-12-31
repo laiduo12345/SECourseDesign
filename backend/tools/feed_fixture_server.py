@@ -139,6 +139,13 @@ class FeedHandler(BaseHTTPRequestHandler):
     server_version = "DevForumFeedFixture/1.0"
     protocol_version = "HTTP/1.1"
 
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # A timeout client can disconnect before reading the slow/error response.
+            return
+
     def log_message(self, *args) -> None:  # keep test output free of noisy request logs
         return
 
@@ -148,6 +155,8 @@ class FeedHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
 
@@ -194,13 +203,15 @@ class FeedHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
         state: FeedState = self.server.state  # type: ignore[attr-defined]
-        if path == "/_control/shutdown":
-            self._json(200, {"stopping": True})
-            threading.Thread(target=self.server.shutdown, daemon=True).start()
-            return
         try:
             body = self._body()
-            if path == "/_control/reset":
+            if path == "/_control/shutdown":
+                self.close_connection = True
+                try:
+                    self._json(200, {"stopping": True})
+                finally:
+                    threading.Thread(target=self.server.shutdown, daemon=True).start()
+            elif path == "/_control/reset":
                 self._json(200, state.reset())
             elif path == "/_control/version":
                 self._json(200, state.configure(
@@ -214,6 +225,7 @@ class FeedHandler(BaseHTTPRequestHandler):
             else:
                 self._json(404, {"error": "not found"})
         except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            self.close_connection = True
             self._json(400, {"error": str(exc) or "invalid control request"})
 
 

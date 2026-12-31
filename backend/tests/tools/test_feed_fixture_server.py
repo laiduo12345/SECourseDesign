@@ -96,7 +96,10 @@ def test_shutdown_endpoint_stops_server_and_releases_port():
     try:
         port = server.port
         assert port is not None
-        assert control(server, "/_control/shutdown", {}) == {"stopping": True}
+        request = urllib.request.Request(server.url("_control/shutdown"), data=b"{}")
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert json.loads(response.read()) == {"stopping": True}
+            assert response.headers["Connection"] == "close"
         server.thread.join(timeout=3)
         assert not server.thread.is_alive()
         assert server.httpd.socket.fileno() == -1

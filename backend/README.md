@@ -96,3 +96,15 @@ $env:CSRF_SECRET = & $python -c "import secrets; print(secrets.token_urlsafe(32)
 例如 `GET /api/v1/posts?entry=board&boardId=1&kind=question&tag=PostgreSQL&limit=20` 只返回满足全部条件的帖子。翻页时保持筛选、排序和页大小不变，用 `URLSearchParams` 传回原始 `nextCursor`，末页无游标。规则见 [ADR-04](../docs/adr/ADR-04-search-authorization.md)。
 
 运行 `python -m pytest -q backend/tests/reading backend/tests/intake/test_public_reading.py` 验证同刻排序、标签去重和原文版本可见性。
+
+## 发布精选榜单
+
+管理员批准后，帖子取得入榜资格。每次要更新榜单时，在已启动的 Compose 环境执行一次下列命令。将示例发布键换成本次发布的唯一标识，失败重试沿用同一个键。可由外部调度器调用，仓库未设固定频率。
+
+```sh
+docker compose exec -T api python -m app.featured_lists home-20261230-0800 --limit 20
+```
+
+命令输出榜单编号。省略 `--limit` 时选取全部合格帖。按上海日期计算首个成功发布的榜单，空榜也消耗当日首榜。管理员恢复原精选后，仍在当前榜单的原位置可再次展示，其他合格帖等待下一次发布。
+
+`GET /api/v1/posts?entry=featured&sort=rank` 只读最近一版。读时重新检查原帖是否公开、是否仍为精选和当前读者的个人过滤。榜单切换后请从第一页重新取游标。详见[固定时钟与接口、数据库对照](../docs/testing/i2/143/README.md)。

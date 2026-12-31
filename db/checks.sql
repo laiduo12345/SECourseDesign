@@ -67,7 +67,9 @@ INSERT INTO featured_candidates(post_id,basis) VALUES (1,'nomination');
 SELECT pg_temp.reject_sql($q$INSERT INTO featured_candidates(post_id,basis) VALUES(1,'retry')$q$,'23505');
 INSERT INTO featured_lists(publish_key,local_day,is_first) VALUES ('a',current_date,true);
 SELECT pg_temp.reject_sql($q$INSERT INTO featured_lists(publish_key,local_day,is_first) VALUES('b',current_date,true)$q$,'23505');
-INSERT INTO placements VALUES (1,1,1,'explore');
+INSERT INTO featured_decisions(post_id,operator_id,action,reason) VALUES (1,3,'approve','approved');
+INSERT INTO placements VALUES (1,1,1,'explore',1);
+SELECT pg_temp.reject_sql($q$INSERT INTO placements VALUES (1,2,2,'regular',1)$q$,'23503');
 SELECT pg_temp.reject_sql($q$INSERT INTO placements VALUES (1,2,1,'regular')$q$,'23505');
 
 INSERT INTO reports(reporter_id,post_id,category,description,evidence)

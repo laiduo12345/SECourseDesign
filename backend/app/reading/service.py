@@ -10,6 +10,7 @@ from sqlalchemy import text
 from ..community.shared import identifier
 from ..curation import TOTALS
 from ..errors import Rejected
+from ..feature_candidates import APPROVAL_JOIN
 from ..identity.guards import SESSION, cookie, require_member
 from ..identity.repository import active_member
 from .models import Catalog, Post, PostPage, PostSummary, VoteResult
@@ -56,16 +57,7 @@ FIELDS = f"""
     p.id, p.title, p.kind, p.board_id, p.author_id, p.published_at, p.updated_at,
     p.feature_state, p.locked, p.pinned, p.post_version, k.outdated,
     votes.positive, votes.negative,
-    CASE WHEN p.feature_state='featured' THEN (
-        SELECT NULLIF(approval.reason, '') FROM (
-            SELECT id, action, approval_id FROM featured_decisions
-            WHERE post_id=p.id ORDER BY decided_at DESC, id DESC LIMIT 1
-        ) current_decision JOIN featured_decisions approval
-          ON approval.post_id=p.id AND approval.action='approve'
-         AND approval.id=CASE current_decision.action
-             WHEN 'approve' THEN current_decision.id
-             WHEN 'restore_featured' THEN current_decision.approval_id END
-    ) END AS feature_reason,
+    NULLIF(approval.reason, '') AS feature_reason,
     NULLIF(pr.nickname, '') AS nickname,
     ARRAY(SELECT t.name FROM post_tags pt JOIN tags t ON t.id = pt.tag_id
           WHERE pt.post_id = p.id ORDER BY t.name) AS tags,
@@ -74,6 +66,7 @@ FIELDS = f"""
 """
 JOINS = (
     EXTERNAL
+    + APPROVAL_JOIN
     + f"""
     CROSS JOIN LATERAL ({TOTALS.format(post="p.id")}) votes
     LEFT JOIN resource_addresses a ON a.resource_id = p.resource_id AND a.address_role = 'primary'
@@ -83,7 +76,11 @@ JOINS = (
 )
 
 
-def summary(row) -> PostSummary:
+FILTERED = """EXISTS (SELECT 1 FROM personal_filters pf
+                      WHERE pf.member_id=:viewer AND pf.post_id=p.id)"""
+
+
+def summary(row, *, my_filter=None) -> PostSummary:
     author = str(row.author_id) if row.author_id else None
     name = row.nickname or (f"成员 {author}" if author else None)
     return PostSummary(
@@ -98,6 +95,7 @@ def summary(row) -> PostSummary:
         authorName=name,
         source=row.source or None,
         quality=row.feature_state,
+        myFilter=my_filter,
         featureReason=row.feature_reason,
         positiveVotes=row.positive,
         negativeVotes=row.negative,
@@ -134,7 +132,19 @@ def after(cursor, scope, numeric):
 
 
 def posts(
-    request, *, entry, q, board, kind, tag, quality, source, sort, cursor, limit, author,
+    request,
+    *,
+    entry,
+    q,
+    board,
+    kind,
+    tag,
+    quality,
+    source,
+    sort,
+    cursor,
+    limit,
+    author,
     page_number=None,
 ):
     if page_number is not None and cursor:
@@ -152,10 +162,20 @@ def posts(
         if sort != "updated":
             order = "lib.added_at"
     if entry == "featured":
-        joins += """ JOIN placements pl ON pl.post_id = p.id AND pl.list_id = (
-            SELECT id FROM featured_lists ORDER BY published_at DESC, id DESC LIMIT 1
-        )"""
+        joins += (
+            """ JOIN placements pl ON pl.post_id = p.id AND pl.list_id = :list_id
+                     JOIN featured_lists fl ON fl.id = pl.list_id """
+            + APPROVAL_JOIN
+        )
         conditions.append("p.feature_state = 'featured'")
+        # Same-time approvals are distinct. Only legacy slots lack a binding.
+        # Keep those if there is no log or the approval predates publication.
+        conditions.append("""(
+            pl.approval_id = approval.id OR (
+                pl.approval_id IS NULL AND
+                (last_decision.id IS NULL OR approval.decided_at < fl.published_at)
+            )
+        )""")
         order = "(-pl.position)"
     elif sort == "rank":
         raise invalid()
@@ -187,17 +207,29 @@ def posts(
         params["q"] = q
 
     with request.app.state.engine.connect() as db:
-        if page_number is not None:
+        if page_number is not None or entry == "featured":
             # Count and page must describe the same visible set, including follows.
             db.execution_options(isolation_level="REPEATABLE READ")
+        if entry == "featured":
+            params["list_id"] = db.scalar(
+                text(
+                    "SELECT id FROM featured_lists ORDER BY published_at DESC,id DESC LIMIT 1"
+                )
+            )
         if entry == "following":
-            params["viewer"] = require_member(db, request)
+            viewer = require_member(db, request)
             conditions.append("""(
                 EXISTS (SELECT 1 FROM follow_authors WHERE member_id = :viewer AND author_id = p.author_id)
                 OR EXISTS (SELECT 1 FROM follow_tags f JOIN post_tags pt USING(tag_id)
                            WHERE f.member_id = :viewer AND pt.post_id = p.id)
                 OR EXISTS (SELECT 1 FROM follow_sources WHERE member_id = :viewer AND source_id = r.source_id)
             )""")
+        else:
+            token = cookie(request, SESSION)
+            viewer = active_member(db, token) if token else None
+        if entry in ("featured", "following") and viewer is not None:
+            params["viewer"] = viewer
+            conditions.append(f"NOT {FILTERED}")
         scope = sha256(
             json.dumps([entry, sort, params], sort_keys=True).encode()
         ).hexdigest()[:24]
@@ -206,10 +238,13 @@ def posts(
             conditions.append(f"({order}, p.id) < (:stamp, :key)")
 
         total = None
+        params["viewer"] = viewer
         params["skip"] = 0
         if page_number is not None:
             total = db.scalar(
-                text(f"SELECT count(*) FROM posts p {joins} WHERE {' AND '.join(conditions)}"),
+                text(
+                    f"SELECT count(*) FROM posts p {joins} WHERE {' AND '.join(conditions)}"
+                ),
                 params,
             )
             params["skip"] = min(page_number - 1, max(total - 1, 0) // limit) * limit
@@ -222,14 +257,20 @@ def posts(
                 WHERE {" AND ".join(conditions)}
                 ORDER BY sort_key DESC, p.id DESC LIMIT :size OFFSET :skip
             )
-            SELECT {FIELDS}, left({BODY}, 180) AS body, page.sort_key
+            SELECT {FIELDS}, left({BODY}, 180) AS body, page.sort_key, {FILTERED} AS filtered
             FROM page JOIN posts p ON p.id = page.id {JOINS}
             ORDER BY page.sort_key DESC, page.id DESC
         """),
             params,
         ).all()
 
-    page = PostPage(items=[summary(row) for row in rows[:limit]], total=total)
+    page = PostPage(
+        items=[
+            summary(row, my_filter=row.filtered if viewer else None)
+            for row in rows[:limit]
+        ],
+        total=total,
+    )
     if len(rows) > limit:
         last = rows[limit - 1]
         value = last.sort_key if entry == "featured" else last.sort_key.isoformat()
@@ -244,7 +285,7 @@ def read_post(request: Request, post_id: str) -> Post:
         viewer = active_member(db, token) if token else None
         row = db.execute(
             text(f"""
-            SELECT {FIELDS}, {BODY} AS body, mine.id AS vote_id,
+            SELECT {FIELDS}, {BODY} AS body, {FILTERED} AS filtered, mine.id AS vote_id,
                    mine.direction, mine.status, mine.accepted_at
             FROM posts p {JOINS}
             LEFT JOIN vote_submissions mine
@@ -257,7 +298,7 @@ def read_post(request: Request, post_id: str) -> Post:
         raise Rejected(404, "POST_NOT_FOUND", "帖子不存在或不可见。")
     return Post(
         version=row.post_version,
-        summary=summary(row),
+        summary=summary(row, my_filter=row.filtered if viewer else None),
         myVote=VoteResult(
             submissionId=str(row.vote_id),
             status=row.status,

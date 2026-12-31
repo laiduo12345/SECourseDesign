@@ -7,6 +7,7 @@ erDiagram
     posts ||--o{ featured_decisions : "精选或降权"
     posts ||--o{ placements : "展示历史"
     featured_lists ||--o{ placements : "榜单位置"
+    featured_decisions |o--o{ placements : "发布时的批准记录"
     vote_submissions {
         bigint id PK
         bigint post_id FK
@@ -55,4 +56,5 @@ erDiagram
         int position PK
         bigint post_id FK
         text slot
+        bigint approval_id FK
     }

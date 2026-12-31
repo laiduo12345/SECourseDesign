@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, apiRequest, explain, writeOptions, type Schema } from '../api/client'
 import { useSession } from '../session'
 import { dateText } from '../posts'
+import CaseHandling from './CaseHandling.vue'
 
 type Entry = Schema['ReportsPage']['items'][number]
 type Mode = 'pending' | 'closed' | 'manual'
@@ -53,6 +54,17 @@ const cursor = ref('')
 let generation = 0
 const attempts = new Map<string,Proposal>()
 const changed = ref('')
+
+function afterStep(message:string) {
+  changed.value = message
+  decision.value = undefined
+  void load()
+}
+
+function handler(item:Entry) {
+  if (item.report.handlerId) return '经办人 #' + item.report.handlerId
+  return item.report.status === 'escalated' ? '待管理员接手' : '暂无经办人'
+}
 
 function subject(item: Entry) {
   return 'commentId' in item.target ? '回复 #' + item.target.commentId : '帖子 #' + item.target.postId
@@ -220,6 +232,11 @@ async function confirm() {
       <button class="plain" aria-label="关闭提示" @click="decision=undefined">×</button>
     </p>
     <p v-if="error" role="alert" class="error">{{ error }} <button @click="load()">重新加载</button></p>
+    <details v-if="mode==='pending' && session.roles.includes('moderator') && !isAdmin"
+      :key="session.memberId" class="forward">
+      <summary>按案号移交管辖范围外的举报</summary>
+      <CaseHandling :disabled="busy || loading" @busy="busy=$event" @refresh="afterStep" />
+    </details>
     <form v-if="mode==='manual'" class="manual panel" @submit.prevent="propose(manual)">
       <h2>手动处置</h2>
       <label>处置方式
@@ -250,7 +267,7 @@ async function confirm() {
           :disabled="busy || loading" class="case" :aria-current="item===current" @click="select(item)">
           <span class="line"><strong>案件 #{{ item.report.reportId }}</strong><em>{{ states[item.report.status] }}</em></span>
           <b>{{ item.target.category }} · {{ subject(item) }}</b>
-          <small>{{ item.target.description }}</small>
+          <small>{{ handler(item) }} · {{ item.target.description }}</small>
         </button>
         <div v-if="cursor || queue?.nextCursor" class="line pages">
           <button v-if="cursor" :disabled="busy || loading" @click="load('')">回到首批</button>
@@ -268,7 +285,9 @@ async function confirm() {
         </div>
         <h3>举报说明</h3><p>{{ current.target.description }}</p>
         <h3>举报时的内容</h3><blockquote>{{ current.evidence }}</blockquote>
-        <small v-if="current.report.handlerId">经办人 #{{ current.report.handlerId }}</small>
+        <small>{{ handler(current) }}</small>
+        <CaseHandling :key="current.report.reportId" :report="current.report" :subject="subject(current)"
+          :evidence="current.evidence" :disabled="busy || loading" @busy="busy=$event" @refresh="afterStep" />
         <template v-if="canClose">
           <label>处置理由<textarea v-model="reason" :disabled="busy || loading" rows="3" :placeholder="'填写案件 #' + current.report.reportId + ' 的处置依据'" /></label>
           <div class="controls">
@@ -338,6 +357,8 @@ em { font-size: 12px; background: #fff3db; color: #885113; padding: 2px 9px; fon
 em.closed { background: #e1f5ec; color: #166343 }
 .detail, .manual { padding: clamp(18px, 3vw, 30px) }
 .manual { max-width: 640px }
+.forward { margin-bottom: 16px; color: var(--muted); font-size: 14px }
+.forward summary { cursor: pointer; color: var(--blue); width: fit-content }
 .subject { color: var(--muted); font-size: 14px; margin: 8px 0 20px; padding-bottom: 18px; border-bottom: 1px solid var(--line) }
 .subject a { margin-left: 12px }
 label, h3 { display: grid; gap: 8px; margin: 18px 0 6px; font-size: 14px; font-weight: 600 }

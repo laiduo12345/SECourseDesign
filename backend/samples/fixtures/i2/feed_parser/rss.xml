@@ -1,0 +1,27 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>脱敏工程周刊</title>
+    <link>https://feeds.example.invalid/weekly</link>
+    <description>离线解析验收样本；此地址不是任何文章的原文。</description>
+    <item>
+      <guid isPermaLink="false">rss-001</guid>
+      <title>可复现的缓存实践</title>
+      <link>https://articles.example.invalid/cache?utm_source=weekly</link>
+      <dc:creator>示例作者</dc:creator>
+      <pubDate>Tue, 29 Dec 2026 08:00:00 GMT</pubDate>
+      <description>包含可复现实验步骤。</description>
+    </item>
+    <item>
+      <guid isPermaLink="false">rss-002</guid>
+      <title>缺失原文链接的条目</title>
+      <description>等待管理员补全原文地址。</description>
+    </item>
+    <item>
+      <guid isPermaLink="false">rss-003</guid>
+      <title>带扩展内容的条目</title>
+      <link>https://articles.example.invalid/extended</link>
+      <content:encoded><![CDATA[扩展摘要，无署名与发布时间。]]></content:encoded>
+    </item>
+  </channel>
+</rss>

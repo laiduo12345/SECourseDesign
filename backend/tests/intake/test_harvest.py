@@ -12,6 +12,7 @@ from backend.app.harvest import worker
 from backend.app.harvest.feed import InvalidFeed, parse_feed
 from backend.app.harvest.jobs import schedule
 from backend.app.harvest.worker import tick
+from backend.app.intake.harvest import accept_item
 from backend.samples.i2 import EPOCH, FixtureClock, feed_bytes
 from backend.tests.community.helpers import assert_contract, check_response
 from backend.tests.drafts.helpers import write_headers
@@ -238,6 +239,16 @@ def test_two_workers_claim_once_with_empty_feed(app, sources, db):
         assert set(pool.map(work, range(2))) == {1, None}
     assert calls == [RSS]
     assert db.scalar(text("SELECT status FROM harvest_runs")) == "completed"
+
+
+def test_worker_publishes_article_title_instead_of_media_caption(app, db, author, sources):
+    with db.begin():
+        db.execute(text("UPDATE sources SET policy='auto', default_board_id=1 WHERE id=1"))
+    xml = b"""<rss xmlns:media="http://search.yahoo.com/mrss/"><channel><item>
+      <media:title>Photo caption</media:title><title>Article</title>
+      <link>https://example.org/story</link></item></channel></rss>"""
+    assert tick(app.state.engine, lambda _: xml, accept_item, now=EPOCH) == 1
+    assert db.execute(text("SELECT title, publication_state FROM posts")).one() == ("Article", "public")
 
 
 def test_feed_adapter_local_inputs_are_stable_and_do_not_expand_entities():

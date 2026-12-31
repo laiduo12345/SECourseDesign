@@ -1,0 +1,18 @@
+{
+  "5b12b44425da870a20ac9da25998542bf128f5f2413c300bed01312a8ae6b35d": {
+    "title": "可复现的缓存实践",
+    "originalUrl": "https://articles.example.invalid/cache?utm_source=weekly",
+    "authorName": "示例作者",
+    "publishedAt": "2026-12-29T08:00:00+00:00",
+    "summary": "包含可复现实验步骤。"
+  },
+  "85f54c59625c3cf54e6581b76e5ee2a2d0ebe0c943bcf295e0b28c98803258ee": {
+    "title": "缺失原文链接的条目",
+    "summary": "等待管理员补全原文地址。"
+  },
+  "b7fc24e2b64feee256882de61fa539ea8ac56d37eb9a14c37f8201a8ec9c242a": {
+    "title": "带扩展内容的条目",
+    "originalUrl": "https://articles.example.invalid/extended",
+    "summary": "扩展摘要，无署名与发布时间。"
+  }
+}

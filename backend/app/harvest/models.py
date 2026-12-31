@@ -46,7 +46,12 @@ class SuggestionRecord(BaseModel, extra="forbid"):
 
 class SuggestionsPage(BaseModel, extra="forbid"):
     items: list[SuggestionRecord]
-    nextCursor: Identifier | SkipJsonSchema[None] = None
+    nextCursor: NonEmpty | SkipJsonSchema[None] = None
+
+
+def _nullable_board_schema(schema: dict) -> None:
+    # The two variants are disjoint. Match the hand-written OpenAPI oneOf.
+    schema["oneOf"] = schema.pop("anyOf")
 
 
 class SourceInput(BaseModel, extra="forbid"):
@@ -54,7 +59,7 @@ class SourceInput(BaseModel, extra="forbid"):
     feedUrl: OriginalUrl
     protocol: Literal["rss", "atom"]
     domain: NonEmpty
-    defaultBoardId: Identifier | SkipJsonSchema[None] = None
+    defaultBoardId: Identifier | None = Field(default=None, json_schema_extra=_nullable_board_schema)
     reputation: int = Field(strict=True, ge=0, le=100)
     intervalMinutes: int = Field(strict=True, ge=1, le=2_147_483_647)
     enabled: bool = Field(strict=True)
@@ -88,7 +93,7 @@ class Source(BaseModel, extra="forbid"):
 
 class SourcesPage(BaseModel, extra="forbid"):
     items: list[Source]
-    nextCursor: Identifier | SkipJsonSchema[None] = None
+    nextCursor: NonEmpty | SkipJsonSchema[None] = None
 
     @model_serializer(mode="wrap")
     def omit_absent_cursor(self, handler):
@@ -114,7 +119,7 @@ class RunEntry(BaseModel, extra="forbid"):
 
 class RunsPage(BaseModel, extra="forbid"):
     items: list[RunEntry]
-    nextCursor: Identifier | SkipJsonSchema[None] = None
+    nextCursor: NonEmpty | SkipJsonSchema[None] = None
 
 
 class RunItem(BaseModel, extra="forbid"):

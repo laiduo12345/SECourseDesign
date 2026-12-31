@@ -17,7 +17,7 @@
 ## 本地验证
 
 ```powershell
-& $python -m pytest -q backend/tests/intake/test_sources.py -k "new_source or update_source or sources_page"
+& $python -m pytest -q backend/tests/intake/test_sources.py backend/tests/intake/test_harvest_history.py
 ```
 
-2026-12-31 本地实跑 **4 passed**（L03/L04 文件合计 6 passed）：创建/重放/重复地址/默认人工策略、修改保留与显式清空板块、停用后不能采集、恢复启用可排队、历史 `harvest_runs` 仍可查询、非法参数与原值不变、管理员分页不重不漏。
+2026-12-31 来源与采集历史合计 13 项通过。两名管理员同时将不同来源改为同一订阅地址，仅一项成功，另一项返回 409，失败方保留原地址且未写成功回执。契约测试核对 7 个操作的请求和响应，覆盖默认板块可传 null、采集间隔的数据库整数上限，以及批次筛选时间可省略。

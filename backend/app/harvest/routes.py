@@ -130,8 +130,8 @@ def runs(
     sourceId: Identifier | SkipJsonSchema[None] = None,
     cursor: Annotated[str, Query(min_length=1)] | SkipJsonSchema[None] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    from_: Annotated[datetime | None, Query(alias="from")] = None,
-    to: datetime | None = None,
+    from_: Annotated[datetime | SkipJsonSchema[None], Query(alias="from")] = None,
+    to: datetime | SkipJsonSchema[None] = None,
 ) -> RunsPage:
     _no_store(response)
     return catalog.list_runs(

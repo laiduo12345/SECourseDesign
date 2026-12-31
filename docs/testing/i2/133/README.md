@@ -15,4 +15,4 @@ $env:TEST_DATABASE_URL = "postgresql+psycopg://<owner>@127.0.0.1:<port>/devforum
 & $python -m pytest -q backend/tests/intake/test_sources.py -k "suggestion"
 ```
 
-2026-12-31 本地实跑（PostgreSQL 18.6，独立 `_test` 库）**2 passed**：有效成员提交、同键重放、同键换内容 409、非法 URL/空理由/缺字段/多余字段 422、游客 401、普通成员读管理列表 403、管理员分页无重复/无遗漏；提交前后 `sources` 和 `harvest_runs` 计数均为 0，仅 `source_suggestions` 增加 1/3。
+2026-12-31 用 PostgreSQL 18.6 独立测试库复跑，4 项通过。包括提交与重放、字段校验、权限、分页和两种并发情形。同一成员同键同内容并发提交得到两个 200，同键不同内容得到一个 200 和一个 409。两种情形都仅保存一条建议和一条请求回执，不创建来源或采集任务。

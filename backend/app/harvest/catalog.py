@@ -5,9 +5,11 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import Request
+from psycopg.errors import UniqueViolation
 from sqlalchemy import Connection, text
+from sqlalchemy.exc import IntegrityError
 
-from ..community.shared import identifier, writer
+from ..community.shared import identifier, recheck_writer, writer
 from ..drafts.repository import lock_member
 from ..errors import Rejected
 from ..identity.guards import forbidden, require_member
@@ -49,6 +51,8 @@ def _cursor(value: str | None) -> int | None:
 def submit_suggestion(request: Request, body: Suggestion, key: str) -> Ack:
     with request.app.state.engine.begin() as db:
         member = writer(db, request, key)
+        lock_member(db, member)
+        recheck_writer(db, member, request)
         receipt = RequestReceipt(member, "suggestSource", "source-suggestions", key)
         payload = body.model_dump()
         prior = receipt.replay(db, payload)
@@ -153,6 +157,7 @@ def new_source(request: Request, body: NewSource, key: str) -> Source:
         member = writer(db, request, key)
         lock_member(db, member)
         _require_admin(db, member, lock=True)
+        recheck_writer(db, member, request)
         receipt = RequestReceipt(member, "newSource", "sources", key)
         payload = body.model_dump()
         prior = receipt.replay(db, payload)
@@ -193,6 +198,7 @@ def new_source(request: Request, body: NewSource, key: str) -> Source:
         ).mappings().one_or_none()
         if row is None:
             raise Rejected(409, "STATE_CONFLICT", "订阅地址已存在。")
+        recheck_writer(db, member, request)
         receipt.record(db, payload, {"sourceId": str(row["id"])})
         return _source(row)
 
@@ -206,6 +212,7 @@ def update_source(request: Request, source_id: int, body: SourceInput, key: str)
             text(f"SELECT {SOURCE_COLUMNS} FROM sources WHERE id = :id FOR UPDATE"),
             {"id": source_id},
         ).mappings().one_or_none()
+        recheck_writer(db, member, request)
         if row is None:
             raise Rejected(404, "NOT_FOUND", "来源不存在。")
         receipt = RequestReceipt(member, "updateSource", f"sources/{source_id}", key)
@@ -222,35 +229,40 @@ def update_source(request: Request, source_id: int, body: SourceInput, key: str)
         else:
             board_id = row["default_board_id"]
         _board_exists(db, board_id)
-        duplicate = db.scalar(
-            text("SELECT id FROM sources WHERE feed_url = :feed AND id <> :id"),
-            {"feed": body.feedUrl, "id": source_id},
-        )
-        if duplicate is not None:
-            raise Rejected(409, "STATE_CONFLICT", "订阅地址已存在。")
-        row = db.execute(
-            text(f"""
-                UPDATE sources
-                SET name = :name, feed_url = :feed, protocol = :protocol,
-                    domain = :domain, default_board_id = :board,
-                    reputation = :reputation, interval_minutes = :interval,
-                    enabled = :enabled, policy = :policy
-                WHERE id = :id
-                RETURNING {SOURCE_COLUMNS}
-            """),
-            {
-                "id": source_id,
-                "name": body.name,
-                "feed": body.feedUrl,
-                "protocol": body.protocol,
-                "domain": body.domain,
-                "board": board_id,
-                "reputation": body.reputation,
-                "interval": body.intervalMinutes,
-                "enabled": body.enabled,
-                "policy": body.policy,
-            },
-        ).mappings().one()
+        # Different admins may edit different rows to the same URL concurrently.
+        # Let the unique index decide which update wins, including a racing INSERT.
+        try:
+            row = db.execute(
+                text(f"""
+                    UPDATE sources
+                    SET name = :name, feed_url = :feed, protocol = :protocol,
+                        domain = :domain, default_board_id = :board,
+                        reputation = :reputation, interval_minutes = :interval,
+                        enabled = :enabled, policy = :policy
+                    WHERE id = :id
+                    RETURNING {SOURCE_COLUMNS}
+                """),
+                {
+                    "id": source_id,
+                    "name": body.name,
+                    "feed": body.feedUrl,
+                    "protocol": body.protocol,
+                    "domain": body.domain,
+                    "board": board_id,
+                    "reputation": body.reputation,
+                    "interval": body.intervalMinutes,
+                    "enabled": body.enabled,
+                    "policy": body.policy,
+                },
+            ).mappings().one()
+        except IntegrityError as exc:
+            if not (
+                isinstance(exc.orig, UniqueViolation)
+                and exc.orig.diag.constraint_name == "sources_feed_url_key"
+            ):
+                raise
+            raise Rejected(409, "STATE_CONFLICT", "订阅地址已存在。") from exc
+        recheck_writer(db, member, request)
         receipt.record(db, payload, {"sourceId": str(source_id)})
         return _source(row)
 

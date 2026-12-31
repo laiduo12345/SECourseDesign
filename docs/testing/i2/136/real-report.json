@@ -1,0 +1,79 @@
+{
+  "added": [
+    "7117fff2d0fd294462b3c802b7cb8753579f23f3946b99cf55f38e873f013f10",
+    "ffa63583dfa6706b87d284b86b0d693a161e4840aad2c5cf6b5d27c3b9621f7d"
+  ],
+  "beforeMissing": [],
+  "beforeUnfilled": [
+    "7117fff2d0fd294462b3c802b7cb8753579f23f3946b99cf55f38e873f013f10",
+    "ffa63583dfa6706b87d284b86b0d693a161e4840aad2c5cf6b5d27c3b9621f7d"
+  ],
+  "changedReferences": [],
+  "currentOutcomeChanges": [],
+  "duplicatePublications": [],
+  "duplicates": {
+    "after": [],
+    "before": [],
+    "manifest": []
+  },
+  "firstCounts": {
+    "after": {
+      "failed": 0,
+      "linked": 0,
+      "pending": 1,
+      "published": 2
+    },
+    "before": {
+      "failed": 0,
+      "linked": 0,
+      "pending": 0,
+      "published": 1
+    },
+    "delta": {
+      "failed": 0,
+      "linked": 0,
+      "pending": 1,
+      "published": 1
+    },
+    "expectedDelta": {
+      "failed": 0,
+      "linked": 0,
+      "pending": 1,
+      "published": 1
+    },
+    "match": true
+  },
+  "initialOutcomeChanges": [],
+  "items": {
+    "after": 3,
+    "before": 3,
+    "manifest": 3
+  },
+  "missing": [],
+  "ok": true,
+  "run": {
+    "after": {
+      "batchKey": "scheduled/2026-12-30T13:19:14.369613+00:00",
+      "retries": null,
+      "runId": "2",
+      "status": "completed"
+    },
+    "batchChanged": false,
+    "batchChanges": [],
+    "before": {
+      "batchKey": "scheduled/2026-12-30T13:19:14.369613+00:00",
+      "retries": null,
+      "runId": "2",
+      "status": "running"
+    },
+    "manifest": {
+      "batchKey": "scheduled/2026-12-30T13:19:14.369613+00:00",
+      "runId": "2"
+    }
+  },
+  "sharedResources": [],
+  "snapshotChanges": [],
+  "summaryMismatches": [],
+  "unexpected": [],
+  "violations": []
+}

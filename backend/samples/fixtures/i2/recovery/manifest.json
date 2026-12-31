@@ -1,0 +1,41 @@
+{
+  "runId": "7",
+  "batchKey": "scheduled/2026-12-31T01:00:00+00:00",
+  "items": [
+    {
+      "inputKey": "fresh",
+      "snapshot": {
+        "title": "新文章",
+        "originalUrl": "https://articles.example.invalid/fresh"
+      }
+    },
+    {
+      "inputKey": "alias",
+      "snapshot": {
+        "title": "别名输入",
+        "originalUrl": "https://articles.example.invalid/fresh?utm_source=weekly"
+      }
+    },
+    {
+      "inputKey": "missing",
+      "snapshot": {
+        "title": "待补链",
+        "summary": "原文地址待补全"
+      }
+    },
+    {
+      "inputKey": "known",
+      "snapshot": {
+        "title": "已知原文",
+        "originalUrl": "https://articles.example.invalid/known"
+      }
+    },
+    {
+      "inputKey": "reviewed",
+      "snapshot": {
+        "title": "已送审文章",
+        "originalUrl": "https://articles.example.invalid/reviewed"
+      }
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "runId": "2",
+  "batchKey": "scheduled/2026-12-30T13:19:14.369613+00:00",
+  "items": [
+    {
+      "inputKey": "7117fff2d0fd294462b3c802b7cb8753579f23f3946b99cf55f38e873f013f10",
+      "snapshot": {
+        "title": "慢查询排查",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "originalUrl": "https://articles.example.org/known",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      }
+    },
+    {
+      "inputKey": "d098ab5e44b9aabb755f76d806598f43573c662b35e4a2eab1e312ec9ad195e2",
+      "snapshot": {
+        "title": "连接池容量估算",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "summary": "从并发请求数和平均事务时长推导连接池容量。",
+        "authorName": "editor@example.org (编辑)",
+        "originalUrl": "https://articles.example.org/fresh",
+        "publishedAt": "2026-12-29T08:00:00+00:00",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      }
+    },
+    {
+      "inputKey": "ffa63583dfa6706b87d284b86b0d693a161e4840aad2c5cf6b5d27c3b9621f7d",
+      "snapshot": {
+        "title": "索引失效案例",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "summary": "原文地址待补充。",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      }
+    }
+  ]
+}

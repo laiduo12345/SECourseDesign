@@ -1,0 +1,68 @@
+{
+  "id": 2,
+  "batch": "scheduled/2026-12-30T13:19:14.369613+00:00",
+  "items": [
+    {
+      "key": "7117fff2d0fd294462b3c802b7cb8753579f23f3946b99cf55f38e873f013f10",
+      "url": null,
+      "post": null,
+      "current": null,
+      "initial": null,
+      "receipt": null,
+      "resource": null,
+      "snapshot": {
+        "title": "慢查询排查",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "originalUrl": "https://articles.example.org/known",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      },
+      "versions": 0,
+      "candidate": null
+    },
+    {
+      "key": "d098ab5e44b9aabb755f76d806598f43573c662b35e4a2eab1e312ec9ad195e2",
+      "url": "https://articles.example.org/fresh",
+      "post": 1,
+      "current": "published",
+      "initial": "published",
+      "receipt": 1,
+      "resource": 1,
+      "snapshot": {
+        "title": "连接池容量估算",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "summary": "从并发请求数和平均事务时长推导连接池容量。",
+        "authorName": "editor@example.org (编辑)",
+        "originalUrl": "https://articles.example.org/fresh",
+        "publishedAt": "2026-12-29T08:00:00+00:00",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      },
+      "versions": 1,
+      "candidate": null
+    },
+    {
+      "key": "ffa63583dfa6706b87d284b86b0d693a161e4840aad2c5cf6b5d27c3b9621f7d",
+      "url": null,
+      "post": null,
+      "current": null,
+      "initial": null,
+      "receipt": null,
+      "resource": null,
+      "snapshot": {
+        "title": "索引失效案例",
+        "domain": "DB",
+        "source": "good",
+        "boardId": "1",
+        "summary": "原文地址待补充。",
+        "feedFingerprint": "e944433693bd6f7d9e38b0bf14916010e202da1c9aa635ee14631ba07b24f190"
+      },
+      "versions": 0,
+      "candidate": null
+    }
+  ],
+  "lease": "2026-12-30T13:24:17.097377+00:00",
+  "status": "running"
+}

@@ -1,6 +1,7 @@
 """I2-L01 #131: offline RSS/Atom parser, unknown fields and damaged documents."""
 
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -101,3 +102,42 @@ def test_duplicate_identical_entries_merge_but_conflicting_identity_is_invalid()
         parse_feed(b"<feed><entry><title>A</title></entry></feed>", "rss")
     with pytest.raises(InvalidFeed):
         parse_feed(b"not xml", "rss")
+
+
+def test_extensions_cannot_shadow_rss_or_atom_fields():
+    rss = b"""<rss xmlns:media="http://search.yahoo.com/mrss/"
+      xmlns:atom="http://www.w3.org/2005/Atom"><channel>
+      <media:item/><item><media:title>Photo</media:title><title>Article</title>
+      <atom:link href="https://example.org/comments" rel="replies"/>
+      <link>https://example.org/article</link><media:description>Caption</media:description>
+      <description>Abstract</description></item></channel></rss>"""
+    assert list(parse_feed(rss, "rss").values()) == [{
+        "title": "Article", "originalUrl": "https://example.org/article", "summary": "Abstract",
+    }]
+    atom = b"""<feed xmlns="http://www.w3.org/2005/Atom" xmlns:x="urn:other">
+      <x:entry/><entry><x:title>Photo</x:title><title>Story</title><x:id>foreign</x:id>
+      <id>real</id><x:link href="https://example.org/other"/><link href="https://example.org/a"/>
+      <author><x:name>Photo</x:name><name>Editor</name></author></entry></feed>"""
+    assert parse_feed(atom, "atom") == {sha256(b"real").hexdigest(): {
+        "title": "Story", "originalUrl": "https://example.org/a", "authorName": "Editor",
+    }}
+
+
+def test_rss_one_uses_rdf_about_and_recognized_extensions_only():
+    xml = b"""<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+      xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+      xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:x="urn:other">
+      <channel/><item x:about="https://example.org/wrong" rdf:about="https://example.org/story">
+      <x:title>Photo</x:title><title>Story</title><x:creator>Wrong</x:creator>
+      <dc:creator>Author</dc:creator><dc:date>2026-12-31T08:00:00+08:00</dc:date>
+      <content:encoded>Summary</content:encoded></item></rdf:RDF>"""
+    assert list(parse_feed(xml, "rss").values()) == [{
+        "title": "Story", "originalUrl": "https://example.org/story", "authorName": "Author",
+        "publishedAt": "2026-12-31T00:00:00+00:00", "summary": "Summary",
+    }]
+
+
+@pytest.mark.parametrize("guid", ["story-1", "urn:example:1", "ftp://example.org", "https://bad:99999"])
+def test_opaque_or_unusable_guid_is_only_an_identifier(guid):
+    xml = f"<rss><channel><item><guid>{guid}</guid><title>A</title></item></channel></rss>"
+    assert parse_feed(xml.encode(), "rss") == {sha256(guid.encode()).hexdigest(): {"title": "A"}}

@@ -6,18 +6,38 @@ import { dateText } from '../posts'
 
 type Entry = Schema['ReportsPage']['items'][number]
 type Mode = 'pending' | 'closed' | 'manual'
-type Action = 'hide_post' | 'hide_comment' | 'dismiss' | 'restore'
+type ManualAction = Schema['Direct']['action'] | 'restore'
+type Action = ManualAction | Schema['CloseReport']['action']
+const labels: Record<Action,string> = {
+  hide_post:'隐藏帖子', hide_comment:'隐藏回复', restore:'恢复内容', lock:'锁定帖子', unlock:'解锁帖子',
+  pin:'置顶帖子', unpin:'取消置顶', nominate:'提名精选', feature:'批准精选',
+  withdraw:'下架帖子', delete:'删除帖子', dismiss:'驳回举报',
+}
+const adminOnly: ManualAction[] = ['withdraw','delete','feature']
+const destructive: Action[] = ['hide_post','hide_comment','withdraw','delete']
 type Proposal = { title:string; object:string; reason:string; path:string; action:Action; key:string; draft:string }
 const session = useSession()
+const isAdmin = computed(() => session.roles.includes('admin'))
+const manualChoices = computed(() => (Object.keys(labels) as Action[]).filter(
+  (a): a is ManualAction => a !== 'dismiss' && (isAdmin.value || !adminOnly.includes(a)),
+))
 const mode = ref<Mode>('pending')
 const queue = ref<Schema['ReportsPage']>()
 const selected = ref<string>()
 const opened = ref(false)
 const current = computed(() => queue.value?.items.find(item => item.report.reportId === selected.value))
 const heading = ref<HTMLElement>()
-const states = {accepted:'已受理',verifying:'核实中',escalated:'已上报',closed:'已结案'}
+const states = {accepted:'已受理',verifying:'核实中',escalated:'已移交',closed:'已结案'}
+const canClose = computed(() => {
+  const report = current.value?.report
+  return report?.status === 'accepted' ||
+    (report?.status === 'verifying' && !!session.memberId && report.handlerId === session.memberId &&
+      (!report.takenOver || isAdmin.value))
+})
 const reasons = ref<Record<string,string>>({})
-const manual = ref<'hide_post'|'restore'>('hide_post')
+const manual = ref<ManualAction>('hide_post')
+const targetName = computed(() => manual.value === 'restore' ? '隐藏或下架决定' :
+  manual.value === 'hide_comment' ? '回复' : '帖子')
 const number = ref('')
 const draft = computed(() => mode.value === 'manual' ? manual.value + '/' + number.value : 'report/' + selected.value)
 const reason = computed({
@@ -46,6 +66,7 @@ function reset() {
   busy.value = loading.value = opened.value = false
   queue.value = decision.value = undefined
   reasons.value = {}
+  manual.value = 'hide_post'
   number.value = error.value = failure.value = cursor.value = ''
   selected.value = undefined
 }
@@ -79,7 +100,7 @@ async function load(page = cursor.value) {
     }
   } finally { if (id === generation) loading.value = false }
 }
-watch(() => JSON.stringify([session.roles,session.grantedBoards]), () => {
+watch(() => JSON.stringify([session.memberId,session.roles,session.grantedBoards]), () => {
   reset()
   if (session.staff) {
     mode.value = 'pending'
@@ -117,10 +138,11 @@ async function propose(action:Action) {
   const item = current.value
   const isManual = mode.value === 'manual'
   if (!reason.value.trim() || busy.value || loading.value) return
-  if (isManual ? !/^[1-9]\d{0,18}$/.test(number.value) : !item || item.report.status === 'closed') return
-  const title = isManual ? (action === 'restore' ? '恢复内容' : '隐藏帖子') :
-    action === 'dismiss' ? '驳回举报' : '隐藏并结案'
-  const object = isManual ? (action === 'restore' ? '隐藏决定 #' : '帖子 #') + number.value :
+  if (isManual ? !/^[1-9]\d{0,18}$/.test(number.value) || !manualChoices.value.includes(manual.value)
+    : !item || !canClose.value) return
+  const title = isManual || action === 'dismiss' ? labels[action] :
+    action.startsWith('hide') ? '隐藏并结案' : labels[action] + '并结案'
+  const object = isManual ? targetName.value + ' #' + number.value :
     '案件 #' + item!.report.reportId + ' · ' + subject(item!) + ' · ' + item!.target.category
   const path = isManual ? '/moderation-decisions' + (action === 'restore' ? '/' + number.value + '/restoration' : '') :
     '/reports/' + item!.report.reportId + '/closure'
@@ -140,8 +162,9 @@ async function confirm() {
   attempts.set(intent,p)
   busy.value = true
   failure.value = ''
-  const body = { reason:p.reason, action:p.action === 'restore' ? undefined : p.action,
-    postId:p.path === '/moderation-decisions' ? number.value : undefined }
+  const target = p.path === '/moderation-decisions'
+    ? (p.action === 'hide_comment' ? {commentId:number.value} : {postId:number.value}) : {}
+  const body = { ...target, reason:p.reason, action:p.action === 'restore' ? undefined : p.action }
   try {
     const data = await apiRequest<Schema['DecisionResult']>(p.path, writeOptions('POST',body,p.key))
     if (id !== generation) return
@@ -200,15 +223,20 @@ async function confirm() {
     <form v-if="mode==='manual'" class="manual panel" @submit.prevent="propose(manual)">
       <h2>手动处置</h2>
       <label>处置方式
-        <select v-model="manual" @change="number=''">
-          <option value="hide_post">隐藏帖子</option><option value="restore">恢复内容</option>
+        <select v-model="manual" :disabled="busy" @change="number=''">
+          <option v-for="a in manualChoices" :key="a" :value="a">{{ labels[a] }}</option>
         </select>
       </label>
-      <label>{{ manual==='restore'?'隐藏决定编号':'帖子编号' }}
-        <input required v-model.trim="number" inputmode="numeric" pattern="[1-9][0-9]{0,18}" />
+      <label>{{ targetName }}编号
+        <input required v-model.trim="number" :disabled="busy" inputmode="numeric" pattern="[1-9][0-9]{0,18}" />
       </label>
-      <label>处置或复核理由<textarea v-model="reason" required rows="4" :disabled="!number" /></label>
-      <button :disabled="busy || !reason.trim()">{{ manual==='restore'?'恢复内容':'隐藏帖子' }}</button>
+      <small v-if="manual==='restore'">请填写当前生效的决定编号。帖子恢复后回到常规状态，不再置顶。</small>
+      <small v-if="manual==='nominate'">提名只会进入精选候选队列，仍需管理员批准。</small>
+      <small v-if="manual==='feature'">批准后入选理由将公开展示，请勿填写内部信息。</small>
+      <label>{{ manual==='feature'?'公开入选理由':'处置或复核理由' }}
+        <textarea v-model="reason" required rows="4" :disabled="busy || !number" />
+      </label>
+      <button :class="{danger:destructive.includes(manual)}" :disabled="busy || !reason.trim()">{{ labels[manual] }}</button>
     </form>
     <div v-else class="workspace" :class="{ opened }">
       <section class="panel queue">
@@ -240,13 +268,24 @@ async function confirm() {
         </div>
         <h3>举报说明</h3><p>{{ current.target.description }}</p>
         <h3>举报时的内容</h3><blockquote>{{ current.evidence }}</blockquote>
-        <template v-if="current.report.status!=='closed'">
+        <small v-if="current.report.handlerId">经办人 #{{ current.report.handlerId }}</small>
+        <template v-if="canClose">
           <label>处置理由<textarea v-model="reason" :disabled="busy || loading" rows="3" :placeholder="'填写案件 #' + current.report.reportId + ' 的处置依据'" /></label>
           <div class="controls">
             <button :disabled="busy || loading || !reason.trim()" @click="propose('dismiss')">驳回举报</button>
             <button class="danger" :disabled="busy || loading || !reason.trim()" @click="propose('commentId' in current.target?'hide_comment':'hide_post')">隐藏并结案</button>
+            <template v-if="'postId' in current.target">
+              <button :disabled="busy || loading || !reason.trim()" @click="propose('lock')">锁帖并结案</button>
+              <button :disabled="busy || loading || !reason.trim()" @click="propose('unpin')">取消置顶并结案</button>
+              <button v-if="isAdmin" class="danger" :disabled="busy || loading || !reason.trim()" @click="propose('withdraw')">下架并结案</button>
+              <button v-if="isAdmin" class="danger" :disabled="busy || loading || !reason.trim()" @click="propose('delete')">删除并结案</button>
+            </template>
           </div>
         </template>
+        <p v-else-if="current.report.takenOver" class="notice">仅接手案件且仍有管理员权限的经办人可结案。</p>
+        <p v-else-if="current.report.status!=='closed'" class="notice">
+          {{ current.report.status==='escalated'?'已移交，等待管理员接手。':'案件核实中，仅当前经办人可结案。' }}
+        </p>
         <template v-else>
           <h3>{{ current.report.resolution }} · 决定 #{{ current.report.decision?.decisionId }}</h3>
           <p>{{ current.report.decision?.reason }}</p>
@@ -258,11 +297,13 @@ async function confirm() {
       <div v-if="proposal">
         <h2 id="confirm-action">确认{{ proposal.title }}？</h2>
         <p>{{ proposal.object }}</p>
+        <p v-if="proposal.action==='delete'" class="error">删除后不能通过版务恢复。请核对帖子编号。</p>
+        <p v-if="proposal.action==='feature'">以下理由会向读者公开。</p>
         <blockquote>{{ proposal.reason }}</blockquote>
         <p v-if="failure" class="error" role="alert">{{ failure }}</p>
         <div class="controls">
           <button autofocus :disabled="busy" @click="confirmation?.close()">取消</button>
-          <button :class="proposal.action.startsWith('hide')?'danger':'primary'" :disabled="busy" @click="confirm">
+          <button :class="destructive.includes(proposal.action)?'danger':'primary'" :disabled="busy" @click="confirm">
             {{ busy?'处理中…':'确认'+proposal.title }}
           </button>
         </div>

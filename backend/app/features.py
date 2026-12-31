@@ -175,21 +175,26 @@ def nominate(
         payload = data.model_dump()
         if prior := receipt.replay(db, payload):
             return NominationResult.model_validate(prior)
-        if (
-            post.feature_state not in ("normal", "candidate")
-            or effective_totals(db, post.id).negative >= THRESHOLD
-        ):
-            raise conflict()
-        candidate = open_candidate(db, post.id, basis, at)
-        db.execute(
-            text("""INSERT INTO nominations(candidate_id,member_id,reason,created_at)
-                    VALUES (:candidate,:member,:reason,:at)
-                    ON CONFLICT (candidate_id,member_id) DO NOTHING"""),
-            {"candidate": candidate, "member": member, "reason": data.reason, "at": at},
-        )
-        result = NominationResult(candidateId=str(candidate))
+        result = nominate_locked(db, member, post, data.reason, basis, at)
         receipt.record(db, payload, result.model_dump())
         return result
+
+
+def nominate_locked(db, member, post, reason, basis, at) -> NominationResult:
+    """The caller owns the public post lock, authorization and receipt."""
+    if (
+        post.feature_state not in ("normal", "candidate")
+        or effective_totals(db, post.id).negative >= THRESHOLD
+    ):
+        raise conflict()
+    candidate = open_candidate(db, post.id, basis, at)
+    db.execute(
+        text("""INSERT INTO nominations(candidate_id,member_id,reason,created_at)
+                VALUES (:candidate,:member,:reason,:at)
+                ON CONFLICT (candidate_id,member_id) DO NOTHING"""),
+        {"candidate": candidate, "member": member, "reason": reason, "at": at},
+    )
+    return NominationResult(candidateId=str(candidate))
 
 
 @router.get(
@@ -344,69 +349,78 @@ def decide_feature(
         payload = data.model_dump()
         if prior := receipt.replay(db, payload):
             return FeatureResult.model_validate(prior)
-        approve = data.action == "approve"
-        candidate_id = approval_id = None
-        if data.action in ("approve", "return"):
-            if post.feature_state != "candidate":
-                raise conflict()
-            candidate = db.execute(
-                text(
-                    "SELECT id,basis FROM featured_candidates WHERE post_id=:id AND closed_at IS NULL"
-                ),
-                {"id": post.id},
-            ).one_or_none()
-            if not candidate:
-                raise conflict()
-            candidate_id = candidate.id
-            before = review_evidence(db, post, candidate, at, approve)
-            state = "featured" if approve else "normal"
-        else:
-            if post.feature_state != "downranked":
-                raise conflict()
-            before, approval_id = downrank_evidence(
-                db, post, data.action == "restore_featured"
-            )
-            state = {
-                "restore_featured": "featured",
-                "restore_normal": "normal",
-                "maintain_downrank": "downranked",
-            }[data.action]
-        recheck_writer(db, member, request)
-        decision = db.scalar(
-            text("""INSERT INTO featured_decisions
-                    (post_id,candidate_id,operator_id,action,reason,decided_at,approval_id)
-                    VALUES (:post,:candidate,:member,:action,:reason,:at,:approval) RETURNING id"""),
-            dict(
-                post=post.id,
-                candidate=candidate_id,
-                member=member,
-                at=at,
-                approval=approval_id,
-                **payload,
-            ),
-        )
-        close_candidate(db, post.id, at)
-        db.execute(
-            text("UPDATE posts SET feature_state=:state WHERE id=:id"),
-            {"state": state, "id": post.id},
-        )
-        result = FeatureResult(decisionId=str(decision), featureState=state)
-        db.execute(
-            text("""INSERT INTO audit_logs(operator_id,target_kind,target_key,action,
-                       before_data,after_data,reason,occurred_at)
-                    VALUES (:member,'post',:post,:action,CAST(:before AS jsonb),
-                            CAST(:after AS jsonb),:reason,:at)"""),
-            dict(
-                member=member,
-                post=postId,
-                at=at,
-                before=json.dumps(before),
-                after=result.model_dump_json(),
-                **payload,
-            ),
-        )
-        if approve:
-            recipients = [post.author_id] if post.author_id else []
-            deliver(db, "featured", decision, f"post/{post.id}", recipients)
+        result = decide_locked(db, member, post, data, at, request)
         receipt.record(db, payload, result.model_dump())
         return result
+
+
+def decide_locked(
+    db, member, post, data: FeatureDecision, at, request
+) -> FeatureResult:
+    """Run an authorized administrator decision in the caller's transaction."""
+    payload = data.model_dump()
+    approve = data.action == "approve"
+    candidate_id = approval_id = None
+    if data.action in ("approve", "return"):
+        if post.feature_state != "candidate":
+            raise conflict()
+        candidate = db.execute(
+            text(
+                "SELECT id,basis FROM featured_candidates WHERE post_id=:id AND closed_at IS NULL"
+            ),
+            {"id": post.id},
+        ).one_or_none()
+        if not candidate:
+            raise conflict()
+        candidate_id = candidate.id
+        before = review_evidence(db, post, candidate, at, approve)
+        state = "featured" if approve else "normal"
+    else:
+        if post.feature_state != "downranked":
+            raise conflict()
+        before, approval_id = downrank_evidence(
+            db, post, data.action == "restore_featured"
+        )
+        state = {
+            "restore_featured": "featured",
+            "restore_normal": "normal",
+            "maintain_downrank": "downranked",
+        }[data.action]
+    recheck_writer(db, member, request)
+    decision = db.scalar(
+        text("""INSERT INTO featured_decisions
+                (post_id,candidate_id,operator_id,action,reason,decided_at,approval_id)
+                VALUES (:post,:candidate,:member,:action,:reason,:at,:approval) RETURNING id"""),
+        dict(
+            post=post.id,
+            candidate=candidate_id,
+            member=member,
+            at=at,
+            approval=approval_id,
+            **payload,
+        ),
+    )
+    close_candidate(db, post.id, at)
+    db.execute(
+        text("UPDATE posts SET feature_state=:state WHERE id=:id"),
+        {"state": state, "id": post.id},
+    )
+    result = FeatureResult(decisionId=str(decision), featureState=state)
+    db.execute(
+        text("""INSERT INTO audit_logs(operator_id,target_kind,target_key,action,
+                   before_data,after_data,reason,occurred_at)
+                VALUES (:member,'post',:post,:action,CAST(:before AS jsonb),
+                        CAST(:after AS jsonb),:reason,:at)"""),
+        dict(
+            member=member,
+            post=str(post.id),
+            at=at,
+            before=json.dumps(before),
+            after=result.model_dump_json(),
+            **payload,
+        ),
+    )
+    if approve:
+        recipients = [post.author_id] if post.author_id else []
+        deliver(db, "featured", decision, f"post/{post.id}", recipients)
+    return result

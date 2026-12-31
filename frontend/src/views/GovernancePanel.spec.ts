@@ -20,10 +20,11 @@ beforeEach(()=>{
   fetcher.mockReset().mockImplementation(async()=>response({items:cases,pendingCount:2,closedCount:0}))
 })
 afterEach(()=>{ vi.unstubAllGlobals() })
-async function show() {
+async function show(role='admin') {
   const pinia = createPinia()
   const session = useSession(pinia)
-  session.roles=['admin']
+  session.memberId='4'
+  session.roles=[role]
   const view = mount(GovernancePanel,{global:{plugins:[pinia],stubs:{RouterLink:true}}})
   await flushPromises()
   return {view,session}
@@ -119,5 +120,93 @@ it('does not lose an unconfirmed receipt when another case is inspected',async()
     expect(keys[0]).toBeTruthy()
     expect(keys[0]).toBe(keys[2])
     expect(keys[0]).not.toBe(keys[1])
+  } finally {view.unmount()}
+})
+
+it('limits board moderators to board actions and isolates the manual target type',async()=>{
+  const {view}=await show('moderator')
+  try {
+    await view.get('nav button:last-child').trigger('click')
+    const available=view.findAll('option').map(item=>item.element.value)
+    expect(available).toEqual(expect.arrayContaining(['pin','unpin','lock','unlock','nominate','restore']))
+    for(const action of ['withdraw','delete','feature']) expect(available).not.toContain(action)
+    await view.get('select').setValue('hide_comment')
+    await view.get('input').setValue('42')
+    await view.get('textarea').setValue('无关推广')
+    await view.get('form').trigger('submit')
+    expect(view.get('dialog').text()).toContain('回复 #42')
+    fetcher.mockResolvedValueOnce(response({decisionId:'19',reason:'无关推广'}))
+    await view.get('dialog .danger').trigger('click')
+    await flushPromises()
+    const [url,init]=fetcher.mock.calls[1]
+    expect(url).toContain('/moderation-decisions')
+    expect(JSON.parse(init.body)).toEqual({commentId:'42',action:'hide_comment',reason:'无关推广'})
+    expect(view.get('[role=status]').text()).toContain('#19')
+  } finally {view.unmount()}
+})
+
+it.each(['lock','unlock','pin','unpin','nominate','withdraw','delete','feature','restore'])(
+  'confirms the exact manual %s request', async action=>{
+    const {view}=await show()
+    try {
+      await view.get('nav button:last-child').trigger('click')
+      await view.get('select').setValue(action)
+      await view.get('input').setValue('51')
+      await view.get('textarea').setValue(' 核实依据 ')
+      await view.get('form').trigger('submit')
+      expect(fetcher).toHaveBeenCalledOnce()
+      const dialog=view.get('dialog')
+      expect(dialog.text()).toContain(action==='restore'?'决定 #51':'帖子 #51')
+      if(action==='feature') expect(dialog.text()).toContain('公开')
+      if(action==='delete') expect(dialog.text()).toContain('不能通过版务恢复')
+      fetcher.mockResolvedValueOnce(response({decisionId:'28',reason:'核实依据'}))
+      await dialog.get('button:last-child').trigger('click')
+      await flushPromises()
+      const [url,init]=fetcher.mock.calls[1]
+      expect(url).toBe('/api/v1/moderation-decisions'+(action==='restore'?'/51/restoration':''))
+      expect(JSON.parse(init.body)).toEqual(action==='restore'
+        ? {reason:'核实依据'} : {reason:'核实依据',action,postId:'51'})
+      expect(view.get('input').element.value).toBe('')
+    } finally {view.unmount()}
+  },
+)
+
+it('requires current admin privileges to close a transferred case even for its handler',async()=>{
+  const items = [true,false].map((takenOver,i)=>({
+    ...cases[i],report:{reportId:String(i+1),status:'verifying',handlerId:'4',takenOver},
+  }))
+  fetcher.mockResolvedValueOnce(response({items}))
+  const {view}=await show('moderator')
+  try {
+    expect(view.get('article').text()).toContain('仍有管理员权限')
+    expect(view.find('article textarea').exists()).toBe(false)
+    await view.get('#case-2').trigger('click')
+    expect(view.find('article textarea').exists()).toBe(true)
+  } finally {view.unmount()}
+})
+
+it('only offers closure on unclaimed cases or those assigned to this reviewer',async()=>{
+  const items=['escalated','verifying','verifying'].map((status,i)=>({
+    ...cases[0],target:{postId:'8',category:'广告',description:'核实'},
+    report:{reportId:String(i+1),status,handlerId:[undefined,'7','4'][i],takenOver:i===2},
+  }))
+  fetcher.mockResolvedValueOnce(response({items}))
+  const {view}=await show()
+  try {
+    expect(view.get('article').text()).toContain('等待管理员接手')
+    expect(view.find('article textarea').exists()).toBe(false)
+    await view.get('#case-2').trigger('click')
+    expect(view.get('article').text()).toContain('经办人 #7')
+    expect(view.find('article textarea').exists()).toBe(false)
+    await view.get('#case-3').trigger('click')
+    await view.get('textarea').setValue('核实')
+    await view.findAll('article button').find(button=>button.text()==='下架并结案')!.trigger('click')
+    expect(view.get('dialog').text()).toContain('案件 #3')
+    fetcher.mockResolvedValueOnce(response({decisionId:'90',reason:'核实'}))
+      .mockResolvedValueOnce(response({items:[]}))
+    await view.get('dialog .danger').trigger('click')
+    await flushPromises()
+    expect(fetcher.mock.calls[1][0]).toContain('/reports/3/closure')
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({action:'withdraw',reason:'核实'})
   } finally {view.unmount()}
 })

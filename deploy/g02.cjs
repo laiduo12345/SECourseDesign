@@ -85,6 +85,7 @@ async function run(browser) {
     await page.getByRole('heading',{name:/收件箱/}).first().waitFor()
   }
   fs.writeFileSync(csv,'mode,event,submitted_utc,visible_utc,ms,unread_before,unread_after,result\n',{flag:'wx'})
+  const detail=await browser.newPage({ignoreHTTPSErrors:true})
   for(let i=0;i<10;i++){
     const reporter=i%2?a:b
     const {reportId}=await write(reporter,'/reports',{postId,category:'其他',description:'复核样本 '+i})
@@ -96,7 +97,10 @@ async function run(browser) {
     ])
     const rows=(await get(owner,post+'/answers')).items.filter(x=>x.adopted)
     assert.deepEqual(rows.map(x=>x.answerNo),[i%2+1])
-    console.log('round',i+1)
+    await detail.goto(origin+post)
+    await detail.locator('#answer-'+(i%2+1)+' mark').waitFor({timeout:10000})
+    assert.equal(await detail.locator('#answers article mark').count(),1)
+    console.log('round',i+1,'single mark on answer',i%2+1)
   }
   for(const page of [a,b])assert.equal((await get(page,'/inbox?limit=100')).items.filter(x=>x.kind==='adoption').length,5)
 }

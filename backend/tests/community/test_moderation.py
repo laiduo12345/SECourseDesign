@@ -120,6 +120,7 @@ def test_verify_escalate_and_handler_exclusivity(staff, db):
     close(admin, case, code=409)
     taken = handle(admin, case, "take_over")
     assert taken["handlerId"] == "4"
+    assert taken["takenOver"] is True
     assert get(admin, case) == taken
     handle(admin, case, "take_over", "new", 409)
     close(mod, case, code=403)
@@ -161,6 +162,33 @@ def test_out_of_scope_only_forwards_and_never_receives_evidence(staff, db):
     close(admin, case, "hide_comment")
     assert not get(owner, f"/posts/{post}/comments")["items"]
     assert get(reader, "/posts/" + post)["summary"]["id"] == post
+
+
+def test_taken_over_case_still_requires_admin_at_closure(staff, db):
+    owner, reader, mod, admin = staff
+    post = question(owner)
+    case = file_report(reader, post)
+    handle(mod, case, "escalate")
+    taken = handle(admin, case, "take_over")
+    with db.begin():
+        # The handler retains their moderator role and the grant for this board.
+        db.execute(
+            text("DELETE FROM member_roles WHERE member_id=4 AND role_code='admin'")
+        )
+        db.execute(text("INSERT INTO member_roles VALUES (1,'admin')"))
+
+    close(admin, case, code=403)
+    assert get(owner, case) == taken
+    assert get(admin, "/reports")["items"][0]["report"]["takenOver"] is True
+    assert get(reader, case) == {"reportId": "1", "status": "verifying"}
+    assert get(reader, "/posts/" + post)["summary"]["id"] == post
+    assert db.scalar(text("SELECT count(*) FROM moderation_decisions")) == 0
+
+    handle(admin, case, "escalate")
+    handle(owner, case, "take_over")
+    close(owner, case)
+    assert get(owner, case)["status"] == "closed"
+    assert get(owner, case)["handlerId"] == "1"
 
 
 def test_two_administrators_cannot_take_over_the_same_case(staff, db):

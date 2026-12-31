@@ -31,7 +31,8 @@ const states = {accepted:'已受理',verifying:'核实中',escalated:'已移交'
 const canClose = computed(() => {
   const report = current.value?.report
   return report?.status === 'accepted' ||
-    (report?.status === 'verifying' && !!session.memberId && report.handlerId === session.memberId)
+    (report?.status === 'verifying' && !!session.memberId && report.handlerId === session.memberId &&
+      (!report.takenOver || isAdmin.value))
 })
 const reasons = ref<Record<string,string>>({})
 const manual = ref<ManualAction>('hide_post')
@@ -281,6 +282,7 @@ async function confirm() {
             </template>
           </div>
         </template>
+        <p v-else-if="current.report.takenOver" class="notice">仅接手案件且仍有管理员权限的经办人可结案。</p>
         <p v-else-if="current.report.status!=='closed'" class="notice">
           {{ current.report.status==='escalated'?'已移交，等待管理员接手。':'案件核实中，仅当前经办人可结案。' }}
         </p>

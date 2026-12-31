@@ -27,10 +27,12 @@
 | --- | --- |
 | 版主 3 对案件 1 调用 `PUT /reports/1/handling`，动作为 `verify` | HTTP 200，状态 verifying，handlerId 为 3。其他经办人不能结案。本人进度接口不返回经办人或内部理由。 |
 | 版主 3 提交 `escalate` | 状态 escalated，handler_id 清空。接手前结案返回 409。重放先前的 verify 只读回执。 |
-| 管理员 4 提交 `take_over` | 状态 verifying，handlerId 为 4。重放返回原结果，换键重复接手返回 409。 |
+| 管理员 4 提交 `take_over` | 状态 verifying，handlerId 为 4，takenOver 为 true。重放返回原结果，换键重复接手返回 409。 |
 | 管理员 4 调用 `POST /reports/1/closure` | 状态 closed，结案人 4。原键重放不再处置，新键重新核实返回 409。 |
 
 管理员通过 `GET /audit?targetKey=report/1` 查看 verify、escalate、take_over 的操作者、板块和前后经办人。结案日志按 `post/帖子号` 或 `comment/回复号` 查询，包含案件号、决定号与内容状态。已受理且未分配的案件沿用原有一步结案入口。转板后重新核权，原经办版主失去管辖权时只能移交。等待案件锁期间退出登录，写入返回 401，案件仍为已受理。
+
+另测接手后撤销管理员角色、保留本板块版主权限。经办人的队列仍标记 takenOver，界面不显示结案操作。直接请求结案返回 403，帖子仍公开，案件仍在核实，未生成处置决定。原经办人可重新移交，由另一位管理员接手并结案。举报人的进度响应不包含接手标记。
 
 ## 决定、通知与入口实测
 

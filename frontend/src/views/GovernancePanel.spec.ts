@@ -171,10 +171,24 @@ it.each(['lock','unlock','pin','unpin','nominate','withdraw','delete','feature',
   },
 )
 
+it('requires current admin privileges to close a transferred case even for its handler',async()=>{
+  const items = [true,false].map((takenOver,i)=>({
+    ...cases[i],report:{reportId:String(i+1),status:'verifying',handlerId:'4',takenOver},
+  }))
+  fetcher.mockResolvedValueOnce(response({items}))
+  const {view}=await show('moderator')
+  try {
+    expect(view.get('article').text()).toContain('仍有管理员权限')
+    expect(view.find('article textarea').exists()).toBe(false)
+    await view.get('#case-2').trigger('click')
+    expect(view.find('article textarea').exists()).toBe(true)
+  } finally {view.unmount()}
+})
+
 it('only offers closure on unclaimed cases or those assigned to this reviewer',async()=>{
   const items=['escalated','verifying','verifying'].map((status,i)=>({
     ...cases[0],target:{postId:'8',category:'广告',description:'核实'},
-    report:{reportId:String(i+1),status,handlerId:[undefined,'7','4'][i]},
+    report:{reportId:String(i+1),status,handlerId:[undefined,'7','4'][i],takenOver:i===2},
   }))
   fetcher.mockResolvedValueOnce(response({items}))
   const {view}=await show()

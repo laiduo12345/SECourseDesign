@@ -92,6 +92,7 @@ class ReportResult(BaseModel, extra="forbid"):
     reportId: Identifier
     status: State
     handlerId: Identifier | Absent = None
+    takenOver: bool | Absent = None
     decision: features.DecisionResult | Absent = None
     resolution: NonEmpty | Absent = None
 
@@ -238,7 +239,14 @@ def report(request: Request, key: Key, data: PostReport | CommentReport):
         return result
 
 
-REPORTS = """SELECT r.*,p.board_id,d.id AS decision_id,d.action,d.reason,d.decided_at
+# A transferred case never goes back to accepted. The append-only takeover
+# record distinguishes it from an ordinary verification by the same member.
+TAKEN_OVER = """r.status='verifying' AND EXISTS (
+    SELECT 1 FROM audit_logs a WHERE a.target_kind='report'
+    AND a.target_key=CAST(r.id AS text) AND a.action='take_over')"""
+
+REPORTS = f"""SELECT r.*,p.board_id,d.id AS decision_id,d.action,d.reason,d.decided_at,
+ ({TAKEN_OVER}) AS taken_over
  FROM reports r LEFT JOIN comments c ON r.comment_id=c.id
  JOIN posts p ON p.id=coalesce(r.post_id,c.post_id)
  LEFT JOIN moderation_decisions d ON d.report_id=r.id AND d.kind='close' """
@@ -257,6 +265,8 @@ def summary(row, staff):
     value = {"reportId": str(row.id), "status": row.status}
     if staff and row.handler_id:
         value["handlerId"] = str(row.handler_id)
+        if row.taken_over:
+            value["takenOver"] = True
     if row.decision_id:
         value["resolution"] = MODERATION_LABELS.get(row.action, "已处理")
         if staff:
@@ -445,6 +455,8 @@ def handle(request: Request, key: Key, reportId: Identifier, data: ReportStep):
         result = {"reportId": reportId, "status": state}
         if handler:
             result["handlerId"] = str(handler)
+        if action == "take_over":
+            result["takenOver"] = True
         before = {
             "status": case.status,
             "boardId": str(post.board_id),
@@ -603,6 +615,17 @@ def decide(request, key, data, op, ref=None):
             # The original one-step close can claim an unassigned accepted case.
             # Once explicitly claimed, only its handler can finish the review.
             check_handler(report, m)
+            # Read the takeover after locking the case, even if the caller
+            # still has a local moderator grant after losing the admin role.
+            if (
+                boards is not None
+                and report.handler_id
+                and db.scalar(
+                    text(f"SELECT {TAKEN_OVER} FROM reports r WHERE r.id=:id"),
+                    {"id": ref},
+                )
+            ):
+                raise forbidden()
         before = target_state(post, comment)
         effective = change_target(db, post, comment, action, report=report, prior=prior)
         links = {}

@@ -1,0 +1,5 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>重复标识</title>
+  <item><guid isPermaLink="false">same</guid><title>第一条</title><link>https://articles.example.invalid/one</link></item>
+  <item><guid isPermaLink="false">same</guid><title>第二条</title><link>https://articles.example.invalid/two</link></item>
+</channel></rss>

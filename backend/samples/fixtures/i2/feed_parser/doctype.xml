@@ -1,0 +1,3 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE rss [<!ENTITY x "not-allowed">]>
+<rss version="2.0"><channel><title>不应展开实体</title><item><guid>bad</guid><title>&x;</title></item></channel></rss>

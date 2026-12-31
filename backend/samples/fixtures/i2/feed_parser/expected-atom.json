@@ -1,0 +1,15 @@
+{
+  "8c514bbf52625a04ef59d1c4ad813771daee773aa89b51fd778565dceea70ca7": {
+    "title": "Atom 正常条目",
+    "originalUrl": "https://articles.example.invalid/atom-001",
+    "authorName": "Atom 编辑部",
+    "publishedAt": "2026-12-29T01:30:00+00:00",
+    "summary": "带时区的发布时间优先于更新时间。"
+  },
+  "9b323bee5ea4645973e0ebd50a779e31ae87479e8374778280411b478a9c8b98": {
+    "title": "Atom 缺链接条目",
+    "authorName": "独立作者",
+    "publishedAt": "2026-12-29T02:00:00+00:00",
+    "summary": "等待补全原文链接。"
+  }
+}

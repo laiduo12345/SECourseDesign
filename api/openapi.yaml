@@ -4918,6 +4918,7 @@ components:
         intervalMinutes:
           type: integer
           minimum: 1
+          maximum: 2147483647
           description: 采集间隔（分钟）
         enabled:
           type: boolean
@@ -5045,11 +5046,13 @@ components:
         intervalMinutes:
           type: integer
           minimum: 1
+          maximum: 2147483647
           description: 采集间隔（分钟）
         enabled:
           type: boolean
           description: 是否启用
         policy:
+          type: string
           const: review
           default: review
           description: 发布前审核策略

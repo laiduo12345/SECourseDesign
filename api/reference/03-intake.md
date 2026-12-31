@@ -328,7 +328,7 @@ Cookie: df_session=demo-session
 | `items[].config.domain` | string | 是 | 技术领域。订阅主机由 feedUrl 解析，不据此推断板块，最短长度 1 |
 | `items[].config.defaultBoardId` | string / null | 否 | 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核 |
 | `items[].config.reputation` | integer | 是 | 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布，最小值 0，最大值 100 |
-| `items[].config.intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1 |
+| `items[].config.intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1，最大值 2147483647 |
 | `items[].config.enabled` | boolean | 是 | 是否启用 |
 | `items[].config.policy` | string | 是 | 发布前审核策略，可选值 `review`、`auto` |
 | `items[].nextRunAt` | string (date-time) | 是 | 下次运行时间 |
@@ -392,7 +392,7 @@ UC-08。限管理员，新源默认人审。
 | `domain` | string | 是 | 技术领域。订阅主机由 feedUrl 解析，不据此推断板块，最短长度 1 |
 | `defaultBoardId` | string / null | 否 | 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核 |
 | `reputation` | integer | 是 | 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布，最小值 0，最大值 100 |
-| `intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1 |
+| `intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1，最大值 2147483647 |
 | `enabled` | boolean | 是 | 是否启用 |
 | `policy` | string | 否 | 发布前审核策略，固定值 `review`，默认值 review |
 
@@ -431,7 +431,7 @@ Content-Type: application/json
 | `config.domain` | string | 是 | 技术领域。订阅主机由 feedUrl 解析，不据此推断板块，最短长度 1 |
 | `config.defaultBoardId` | string / null | 否 | 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核 |
 | `config.reputation` | integer | 是 | 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布，最小值 0，最大值 100 |
-| `config.intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1 |
+| `config.intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1，最大值 2147483647 |
 | `config.enabled` | boolean | 是 | 是否启用 |
 | `config.policy` | string | 是 | 发布前审核策略，可选值 `review`、`auto` |
 | `nextRunAt` | string (date-time) | 是 | 下次运行时间 |
@@ -493,7 +493,7 @@ UC-08。限管理员。停用后下轮跳过，未审候选暂停通过。
 | `domain` | string | 是 | 技术领域。订阅主机由 feedUrl 解析，不据此推断板块，最短长度 1 |
 | `defaultBoardId` | string / null | 否 | 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核 |
 | `reputation` | integer | 是 | 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布，最小值 0，最大值 100 |
-| `intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1 |
+| `intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1，最大值 2147483647 |
 | `enabled` | boolean | 是 | 是否启用 |
 | `policy` | string | 是 | 发布前审核策略，可选值 `review`、`auto` |
 
@@ -532,7 +532,7 @@ Content-Type: application/json
 | `config.domain` | string | 是 | 技术领域。订阅主机由 feedUrl 解析，不据此推断板块，最短长度 1 |
 | `config.defaultBoardId` | string / null | 否 | 每个来源的默认板块。创建时省略为未配置，更新省略则保留，显式 null 清空。未配置时新文章转人工审核 |
 | `config.reputation` | integer | 是 | 来源信誉。启用 auto 的来源至少需 80 分，且板块有效、资料及质量合格、查重通过，才可自动常规发布，最小值 0，最大值 100 |
-| `config.intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1 |
+| `config.intervalMinutes` | integer | 是 | 采集间隔（分钟），最小值 1，最大值 2147483647 |
 | `config.enabled` | boolean | 是 | 是否启用 |
 | `config.policy` | string | 是 | 发布前审核策略，可选值 `review`、`auto` |
 | `nextRunAt` | string (date-time) | 是 | 下次运行时间 |

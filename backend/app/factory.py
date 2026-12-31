@@ -14,6 +14,7 @@ from .drafts.routes import router as drafts_router
 from .errors import install_handlers
 from .features import router as feature_router
 from .governance import router as governance_router
+from .harvest.routes import router as harvest_router
 from .identity.rate_limit import RateLimiter
 from .identity.routes import router as identity_router
 from .inbox import router as inbox_router
@@ -61,4 +62,5 @@ def create_app(
     app.include_router(adoption_router)
     app.include_router(reading_router)
     app.include_router(intake_router)
+    app.include_router(harvest_router)
     return app

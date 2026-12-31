@@ -18,6 +18,8 @@ const admin = computed(() => session.roles.includes('admin'))
 const available = computed(() => {
   const r = props.report
   if (!session.staff || r.status === 'closed') return []
+  // The legacy queue lacks handling metadata and its API has no PUT route.
+  if (!props.boardId && !r.allowedActions) return []
   const local = admin.value || (!!props.boardId && session.canModerate(props.boardId))
   const mine = !r.handlerId || r.handlerId === session.memberId
   const steps: Step[] = []

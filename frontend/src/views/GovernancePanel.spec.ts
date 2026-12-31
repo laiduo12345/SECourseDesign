@@ -196,3 +196,28 @@ it('preserves a draft on network failure and retires stale actions on conflict',
     expect(writes[1][1].headers.get('Idempotency-Key')).toBe(writes[0][1].headers.get('Idempotency-Key'))
   } finally {view.unmount()}
 })
+
+it('does not offer unsupported handling on the legacy queue, but preserves closure', async()=>{
+  const {view}=await show()
+  try {
+    expect(view.find('.handling').exists()).toBe(false)
+    expect(view.find('article .danger').exists()).toBe(true)
+  } finally { view.unmount() }
+})
+
+it('does not let an escalation-only assignment without a board close the case',async()=>{
+  const {view,session}=await show()
+  try {
+    fetcher.mockResolvedValueOnce(response({items:[{...cases[0],report:{
+      ...cases[0].report,allowedActions:['escalate']
+    }}]}))
+    session.roles=['moderator']
+    await flushPromises()
+    expect(view.get('.handling').text()).toBe('移交管理员')
+    expect(view.find('article .danger').exists()).toBe(false)
+    session.roles=['member']
+    await flushPromises()
+    expect(view.find('.handling').exists()).toBe(false)
+    expect(view.find('article').exists()).toBe(false)
+  } finally {view.unmount()}
+})

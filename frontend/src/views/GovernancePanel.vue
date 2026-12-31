@@ -14,6 +14,7 @@ function handler(item:Entry) {
   return item.report.handlerId ? '经办人 #'+item.report.handlerId : '未显示经办人'
 }
 function canClose(item:Entry) {
+  if (!item.boardId && item.report.allowedActions) return false
   return item.report.status !== 'closed' && item.report.status !== 'escalated' &&
     (!item.boardId || session.canModerate(item.boardId)) &&
     (!item.report.handlerId || item.report.handlerId === session.memberId)

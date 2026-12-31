@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -29,7 +29,7 @@ class Snapshot:
     status: str | None
     retries: int | None
     initial_counts: dict[str, int] | None
-    items: list[dict[str, Any]]
+    items: list[Item]
 
 
 @dataclass(frozen=True)
@@ -73,116 +73,117 @@ def _count_map(value) -> dict[str, int] | None:
     return result
 
 
-def _snapshot(document: Any) -> Snapshot:
+def _add(violations: list[dict], code: str, message: str, **extra) -> None:
+    violations.append({"code": code, "message": message, **extra})
+
+
+def _field(violations: list[dict], where: str, field: str, *values, key=None) -> str | None:
+    """Reconcile API and export aliases, accepting equivalent numeric/string IDs."""
+    normalized = []
+    for value in values:
+        if value is None:
+            continue
+        ident = _ident(value)
+        if ident is None or not ident.strip():
+            _add(violations, "invalid_field", "字段格式无效", where=where, field=field, inputKey=key)
+        elif ident not in normalized:
+            normalized.append(ident)
+    if len(normalized) > 1:
+        _add(violations, "field_conflict", "同一字段的多个值不一致", where=where,
+             field=field, inputKey=key, values=normalized)
+    return normalized[0] if normalized else None
+
+
+def _envelope(document: Any, where: str, violations: list[dict]):
     if isinstance(document, list):
-        run = {}
-        items = document
-    elif isinstance(document, dict):
-        run = document.get("run") if isinstance(document.get("run"), dict) else {}
-        items = document.get("items")
-    else:
-        raise ValueError("snapshot must be an object or an item list")
-    if not isinstance(items, list):
-        raise ValueError("snapshot items must be a list")
-
-    run_id = _ident(_first(document.get("runId") if isinstance(document, dict) else None,
-                           run.get("runId"), run.get("id"),
-                           document.get("id") if isinstance(document, dict) else None))
-    batch = _first(
-        document.get("batchKey") if isinstance(document, dict) else None,
-        document.get("batch") if isinstance(document, dict) else None,
-        run.get("batchKey"), run.get("batch"),
-    )
-    status = _first(run.get("status"), document.get("status") if isinstance(document, dict) else None)
-    retries = _first(run.get("retries"), run.get("retry_count"),
-                     document.get("retries") if isinstance(document, dict) else None,
-                     document.get("retry_count") if isinstance(document, dict) else None)
-    if retries is not None:
-        if isinstance(retries, bool) or not isinstance(retries, int):
-            raise ValueError("retries must be an integer")
-    initial_counts = _count_map(_first(
-        run.get("initialCounts"), run.get("initial_counts"),
-        document.get("initialCounts") if isinstance(document, dict) else None,
-        document.get("initial_counts") if isinstance(document, dict) else None,
-    ))
-    return Snapshot(
-        run_id=run_id,
-        batch_key=str(batch) if batch is not None else None,
-        status=str(status) if status is not None else None,
-        retries=retries,
-        initial_counts=initial_counts,
-        items=[_item(raw, index) for index, raw in enumerate(items)],
-    )
+        document = {"items": document}
+    if not isinstance(document, dict) or not isinstance(document.get("items"), list):
+        raise ValueError(f"{where} items must be a list")
+    run = document.get("run", {})
+    if not isinstance(run, dict):
+        raise ValueError(f"{where} run must be an object")
+    run_id = _field(violations, where, "runId", document.get("runId"), document.get("id"),
+                    run.get("runId"), run.get("id"))
+    batch = _field(violations, where, "batchKey", document.get("batchKey"), document.get("batch"),
+                   run.get("batchKey"), run.get("batch"))
+    return document, run, run_id, batch
 
 
-def _item(raw: Any, index: int) -> Item:
+def _snapshot(document: Any, where: str, violations: list[dict]) -> Snapshot:
+    data, run, run_id, batch = _envelope(document, where, violations)
+    retries = _first(run.get("retries"), run.get("retry_count"), data.get("retries"), data.get("retry_count"))
+    if retries is not None and (type(retries) is not int or retries < 0):
+        raise ValueError("retries must be a non-negative integer")
+    counts = _count_map(_first(run.get("initialCounts"), run.get("initial_counts"),
+                               data.get("initialCounts"), data.get("initial_counts")))
+    items = [_item(raw, index, where, violations) for index, raw in enumerate(data["items"])]
+    owners: dict[str, set[str]] = defaultdict(set)
+    for item in items:
+        if item.receipt is not None and item.key is not None:
+            owners[item.receipt].add(item.key)
+    for receipt_id, keys in sorted(owners.items()):
+        if len(keys) > 1:
+            _add(violations, "duplicate_receipt", "不同输入共用了同一回执", where=where,
+                 receiptId=receipt_id, inputKeys=sorted(keys))
+    return Snapshot(run_id, batch, _first(run.get("status"), data.get("status")), retries, counts, items)
+
+
+def _item(raw: Any, index: int, where: str, violations: list[dict]) -> Item:
     if not isinstance(raw, dict):
-        raise ValueError(f"snapshot item {index} must be an object")
-    key = _ident(_first(raw.get("inputKey"), raw.get("key")))
+        raise ValueError(f"{where} item {index} must be an object")
+    key = _field(violations, where, "inputKey", raw.get("inputKey"), raw.get("key"))
     receipt_raw = raw.get("receipt")
-    receipt_obj = receipt_raw if isinstance(receipt_raw, dict) else {}
-    receipt_id = _first(
-        _ident(receipt_raw) if not isinstance(receipt_raw, dict) else None,
-        _ident(receipt_obj.get("receiptId")),
-        _ident(raw.get("receiptId")),
-    )
-    initial = _first(raw.get("initialOutcome"), raw.get("initial"))
-    current = _first(raw.get("outcome"), receipt_obj.get("outcome"), raw.get("current"))
-    receipt_post = _ident(receipt_obj.get("postId"))
-    receipt_candidate = _ident(receipt_obj.get("candidateId"))
+    nested = receipt_raw if isinstance(receipt_raw, dict) else {}
 
-    posts: list[str] = []
-    raw_posts = raw.get("postIds")
-    if isinstance(raw_posts, list):
-        posts = [post for value in raw_posts if (post := _ident(value)) is not None]
-    else:
-        one_post = _ident(_first(raw.get("postId"), raw.get("post"), receipt_post))
-        if one_post is not None:
-            posts = [one_post]
+    def field(name: str, *aliases) -> str | None:
+        return _field(violations, where, name, raw.get(name), nested.get(name), *aliases, key=key)
 
+    receipt = field("receiptId", None if isinstance(receipt_raw, dict) else receipt_raw)
+    initial = field("initialOutcome", raw.get("initial"))
+    current = field("outcome", raw.get("current"))
+    if receipt is not None and initial is None:
+        _add(violations, "missing_initial_outcome", "回执缺少首次结果", where=where, inputKey=key)
+    if initial is not None and initial not in OUTCOMES:
+        _add(violations, "invalid_initial_outcome", "未知首次结果", where=where, inputKey=key, value=initial)
+    if current is not None and current not in (*OUTCOMES, "returned"):
+        _add(violations, "invalid_outcome", "未知当前结果", where=where, inputKey=key, value=current)
+
+    post = field("postId", raw.get("post"))
+    posts = (post,) if post is not None else ()
+    if "postIds" in raw:
+        if not isinstance(raw["postIds"], list):
+            raise ValueError(f"{where} item {index} postIds must be a list")
+        values = [_ident(value) for value in raw["postIds"]]
+        if any(value is None or not value.strip() for value in values):
+            _add(violations, "invalid_field", "帖子编号无效", where=where, field="postIds", inputKey=key)
+        posts = tuple(value for value in values if value is not None)
+        if post is not None and post not in posts:
+            _add(violations, "field_conflict", "帖子编号与列表不一致", where=where, field="postIds", inputKey=key)
     return Item(
         key=key,
-        initial=str(initial) if initial is not None else None,
-        current=str(current) if current is not None else None,
-        receipt=receipt_id,
-        resource=_ident(_first(raw.get("resourceId"), raw.get("resource"))),
-        posts=tuple(posts),
-        candidate=_ident(_first(raw.get("candidateId"), raw.get("candidate"), receipt_candidate)),
+        initial=initial,
+        current=current,
+        receipt=receipt,
+        resource=field("resourceId", raw.get("resource")),
+        posts=posts,
+        candidate=field("candidateId", raw.get("candidate")),
         snapshot=raw.get("snapshot"),
         index=index,
     )
 
 
-def _manifest(document: Any) -> tuple[str | None, str | None, list[dict[str, Any]], list[dict[str, Any]]]:
-    if isinstance(document, list):
-        run = {}
-        raw_items = document
-    elif isinstance(document, dict):
-        run = document.get("run") if isinstance(document.get("run"), dict) else {}
-        raw_items = document.get("items")
-    else:
-        raise ValueError("manifest must be an object or an item list")
-    if not isinstance(raw_items, list):
-        raise ValueError("manifest items must be a list")
-    run_id = _ident(_first(document.get("runId") if isinstance(document, dict) else None,
-                           run.get("runId"), run.get("id"),
-                           document.get("id") if isinstance(document, dict) else None))
-    batch = _first(
-        document.get("batchKey") if isinstance(document, dict) else None,
-        document.get("batch") if isinstance(document, dict) else None,
-        run.get("batchKey"), run.get("batch"),
-    )
+def _manifest(document: Any, violations: list[dict]):
+    data, _, run_id, batch = _envelope(document, "manifest", violations)
     entries = []
-    violations = []
-    for index, raw in enumerate(raw_items):
+    for index, raw in enumerate(data["items"]):
         if not isinstance(raw, dict):
             raise ValueError(f"manifest item {index} must be an object")
-        key = _ident(_first(raw.get("inputKey"), raw.get("key")))
+        key = _field(violations, "manifest", "inputKey", raw.get("inputKey"), raw.get("key"))
         if key is None:
-            violations.append({"code": "invalid_input_key", "inputKey": None,
-                               "message": f"manifest item {index} has no inputKey"})
+            _add(violations, "invalid_input_key", f"manifest 第 {index} 项缺少 inputKey",
+                 inputKey=None, where="manifest")
         entries.append({"key": key, "snapshot": raw.get("snapshot")})
-    return run_id, str(batch) if batch is not None else None, entries, violations
+    return run_id, batch, entries
 
 
 def _index(items: list[Item]) -> tuple[dict[str, Item], list[str], list[Item]]:
@@ -205,15 +206,12 @@ def _outcome_counts(items: list[Item]) -> dict[str, int]:
     return counts
 
 
-def _add(violations: list[dict], code: str, message: str, **extra) -> None:
-    violations.append({"code": code, "message": message, **extra})
-
-
 def compare(manifest_document: Any, before_document: Any, after_document: Any) -> dict[str, Any]:
     """Return a deterministic report without modifying any input object."""
-    manifest_run, manifest_batch, manifest_entries, violations = _manifest(manifest_document)
-    before = _snapshot(before_document)
-    after = _snapshot(after_document)
+    violations: list[dict] = []
+    manifest_run, manifest_batch, manifest_entries = _manifest(manifest_document, violations)
+    before = _snapshot(before_document, "before", violations)
+    after = _snapshot(after_document, "after", violations)
 
     manifest_map: dict[str, dict[str, Any]] = {}
     duplicate_manifest = []
@@ -239,23 +237,18 @@ def compare(manifest_document: Any, before_document: Any, after_document: Any) -
         for item in items:
             _add(violations, "invalid_input_key", f"{label} 第 {item.index} 项缺少 inputKey", inputKey=None, where=label)
 
-    # Batch identity: manifest, pre-recovery and post-recovery must describe
-    # the same task. A changed run id or batch key is never a normal recovery.
-    batch_checks = [
-        ("manifest", manifest_run, manifest_batch),
-        ("before", before.run_id, before.batch_key),
-        ("after", after.run_id, after.batch_key),
-    ]
+    # If a batch field is provided, both snapshots must corroborate it.
     batch_changes = []
-    for label, run_id, batch_key in batch_checks:
-        if manifest_run is not None and run_id is not None and run_id != manifest_run:
-            batch_changes.append({"field": "runId", "where": label, "expected": manifest_run, "actual": run_id})
-        if manifest_batch is not None and batch_key is not None and batch_key != manifest_batch:
-            batch_changes.append({"field": "batchKey", "where": label, "expected": manifest_batch, "actual": batch_key})
-    if before.run_id is not None and after.run_id is not None and before.run_id != after.run_id:
-        batch_changes.append({"field": "runId", "where": "before->after", "expected": before.run_id, "actual": after.run_id})
-    if before.batch_key is not None and after.batch_key is not None and before.batch_key != after.batch_key:
-        batch_changes.append({"field": "batchKey", "where": "before->after", "expected": before.batch_key, "actual": after.batch_key})
+    for field, declared, old, new in (
+        ("runId", manifest_run, before.run_id, after.run_id),
+        ("batchKey", manifest_batch, before.batch_key, after.batch_key),
+    ):
+        expected = _first(declared, old, new)
+        for where, actual in (("before", old), ("after", new)):
+            if actual != expected:
+                batch_changes.append({
+                    "field": field, "where": where, "expected": expected, "actual": actual,
+                })
     for change in batch_changes:
         _add(violations, "batch_changed", "采集批次标识发生变化", **change)
 
@@ -271,17 +264,13 @@ def compare(manifest_document: Any, before_document: Any, after_document: Any) -
         _add(violations, "missing_receipt", "恢复后条目仍没有回执", inputKey=key)
     for key in unexpected:
         _add(violations, "unexpected_input", "恢复后出现原始清单之外的输入", inputKey=key)
-    for key in before_missing:
-        # Not an anomaly by itself: recovery is allowed to add records that
-        # were not present when the first snapshot was taken.
-        pass
+    for key in sorted(before_keys - set(manifest_keys)):
+        _add(violations, "unexpected_input", "恢复前存在清单之外的输入", inputKey=key, where="before")
 
     added = sorted(
         key for key, item in after_map.items()
         if item.receipt is not None and (key not in before_map or before_map[key].receipt is None)
     )
-    for key in sorted(key for key, item in after_map.items() if item.receipt is not None and item.initial is None):
-        _add(violations, "missing_initial_outcome", "恢复后回执缺少首次处理结果", inputKey=key)
 
     changed_references = []
     initial_changes = []
@@ -291,32 +280,36 @@ def compare(manifest_document: Any, before_document: Any, after_document: Any) -
         old, new = before_map[key], after_map[key]
         if old.snapshot is not None and new.snapshot is not None and old.snapshot != new.snapshot:
             snapshot_changes.append({"inputKey": key, "where": "before->after"})
-        if old.receipt is not None:
-            for field, old_value, new_value in (
-                ("receiptId", old.receipt, new.receipt),
-                ("resourceId", old.resource, new.resource),
-                ("postIds", list(old.posts), list(new.posts)),
-                ("initialOutcome", old.initial, new.initial),
+        if old.initial is not None and old.initial != new.initial:
+            initial_changes.append({"inputKey": key, "before": old.initial, "after": new.initial})
+        if old.receipt is None:
+            continue
+        # Approval or association may fill the first resource/post reference.
+        # An existing reference, receipt, or original candidate is immutable.
+        resolved = (
+            old.initial == new.initial == old.current == "pending"
+            and new.current in ("published", "linked")
+        )
+        for field, old_value, new_value in (
+            ("receiptId", old.receipt, new.receipt),
+            ("candidateId", old.candidate, new.candidate),
+            ("resourceId", old.resource, new.resource),
+            ("postIds", list(old.posts), list(new.posts)),
+        ):
+            if old_value == new_value:
+                continue
+            if resolved and field in ("resourceId", "postIds") and not old_value:
+                continue
+            change = {"inputKey": key, "field": field, "before": old_value, "after": new_value}
+            changed_references.append(change)
+            _add(violations, field + "_changed", "旧条目的既有引用被改写", **change)
+        if old.current != new.current:
+            change = {"inputKey": key, "before": old.current, "after": new.current}
+            current_changes.append(change)
+            if not resolved and not (
+                old.initial == old.current == "pending" and new.current == "returned"
             ):
-                if old_value != new_value:
-                    changed_references.append({
-                        "inputKey": key, "field": field, "before": old_value, "after": new_value,
-                    })
-                    _add(violations, field + "_changed", "旧条目的既有引用被改写",
-                         inputKey=key, field=field, before=old_value, after=new_value)
-            if old.current != new.current:
-                current_changes.append({
-                    "inputKey": key, "before": old.current, "after": new.current,
-                })
-        elif new.receipt is not None:
-            # Placeholder item present before, filled during recovery. This is
-            # the expected path and is reported in ``added``.
-            if new.initial is not None and old.initial is not None and old.initial != new.initial:
-                initial_changes.append({
-                    "inputKey": key, "before": old.initial, "after": new.initial,
-                })
-                _add(violations, "initialOutcome_changed", "旧条目首次结果被改写",
-                     inputKey=key, before=old.initial, after=new.initial)
+                _add(violations, "unexpected_outcome_change", "回执结果变化不符合审核流程", **change)
 
     for value in snapshot_changes:
         _add(violations, "snapshot_changed", "同一输入的快照内容发生变化", **value)

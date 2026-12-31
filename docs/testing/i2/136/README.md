@@ -24,6 +24,12 @@ $fixtures = "backend/samples/fixtures/i2/recovery"
 
 报告包含 `added`（补齐回执的输入）、`missing`、`unexpected`、`duplicates`、`batchChanged/batchChanges`、`changedReferences`、`initialOutcomeChanges`、`currentOutcomeChanges`、`firstCounts`（before/after/delta/expectedDelta）、`sharedResources`、`duplicatePublications`、`violations`。同一原文多份输入共享一个 `resourceId` 和 `postId` 属合法，列入 `sharedResources`；同一原文多帖、同一帖多原文或同一输入多帖才进入 `duplicatePublications` 和失败报告。人工审核只改 `current` 时列入 `currentOutcomeChanges` 而不报错；改写 `initialOutcome` 会报 `initialOutcome_changed` 和/或 `first_statistics_changed`。
 
+## 恢复与审核的区分
+
+同一批次内每份输入必须拥有独立回执。检查器分别核对恢复前后的回执归属，发现重号时返回 `duplicate_receipt` 并给出回执号和全部受影响的输入键。只要任一文件给出批次号或批次键，前后快照就都需提供相同的对应字段。别名、顶层字段和回执内的同名引用必须一致，首次结果必须是 published、linked、pending、failed 之一。
+
+审核通过或关联已有原文时，原待审回执可以补上原来没有的原文和帖子引用。审核退回可以只改变当前结果。三种裁定都必须保留回执号、原候选编号、首次结果和已有引用，且仍要通过重复发布检查。候选合并的去向由 `mergedInto` 表达。
+
 ## 固定样例
 
 `backend/samples/fixtures/i2/recovery/`：
@@ -56,4 +62,4 @@ $fixtures = "backend/samples/fixtures/i2/recovery"
 & $python -m pytest -q backend/tests/tools/test_recovery_check.py
 ```
 
-2026-12-31 本地实跑 **10 passed**：正常/审核/缺项/重复发帖/换批次/改写首次计数，K06 字段兼容，CLI 退出码、JSON 输出及输入文件哈希不变。
+2026-12-31 本地复跑 24 项全部通过，覆盖正常恢复、三种人工裁定、缺项、重复回执与发帖、批次改变或缺失、引用冲突、首次结果和汇总，以及命令行退出码和输入文件只读检查。K06 固定演练记录的输出与随附报告一致。

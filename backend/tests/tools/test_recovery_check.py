@@ -23,6 +23,90 @@ def codes(report):
     return {violation["code"] for violation in report["violations"]}
 
 
+def entry(snapshot, key):
+    return next(row for row in snapshot["items"] if row["inputKey"] == key)
+
+
+@pytest.mark.parametrize("decision", ["published", "linked"])
+@pytest.mark.parametrize("with_resource", [True, False])
+def test_approval_can_fill_missing_references_without_replacing_them(decision, with_resource):
+    before, after = load("before"), load("after")
+    row = entry(after, "reviewed")
+    # The API keeps the original candidate at the item level after review.
+    row.pop("outcome")
+    row["receipt"] = {"receiptId": "9", "outcome": decision, "postId": "2"}
+    if with_resource:
+        row["resourceId"] = "2"
+    report = compare(load("manifest"), before, after)
+    assert report["ok"] and not report["changedReferences"]
+    assert report["currentOutcomeChanges"] == [
+        {"inputKey": "reviewed", "before": "pending", "after": decision}
+    ]
+    row["receipt"]["postId"] = "3"
+    row["postIds"] = ["3", "4"]
+    assert "duplicate_publication" in codes(compare(load("manifest"), before, after))
+
+
+@pytest.mark.parametrize("where", ["before", "after"])
+def test_duplicate_receipt_locates_all_owners(where):
+    before, after = load("before"), load("after")
+    snapshot = before if where == "before" else after
+    entry(snapshot, "known")["receipt"]["receiptId"] = 10
+    report = compare(load("manifest"), before, after)
+    issue = next(v for v in report["violations"] if v["code"] == "duplicate_receipt")
+    assert issue["where"] == where and issue["receiptId"] == "10"
+    assert issue["inputKeys"] == ["fresh", "known"]
+
+
+@pytest.mark.parametrize("field", ["runId", "batchKey"])
+@pytest.mark.parametrize("missing", ["before", "after"])
+def test_missing_batch_identity_is_not_evidence_of_same_batch(field, missing):
+    before, after = load("before"), load("after")
+    (before if missing == "before" else after)["run"].pop(field)
+    report = compare(load("manifest"), before, after)
+    assert not report["ok"] and report["run"]["batchChanged"]
+    assert report["run"]["batchChanges"][0]["field"] == field
+    assert report["run"]["batchChanges"][0]["where"] == missing
+
+
+def test_alias_conflicts_and_original_candidate_change():
+    after = load("after")
+    entry(after, "known")["receipt"]["postId"] = "999"
+    row = entry(after, "reviewed")
+    row["candidateId"] = row["receipt"]["candidateId"] = "99"
+    report = compare(load("manifest"), load("before"), after)
+    assert {"candidateId_changed", "field_conflict"} <= codes(report)
+    assert any(v.get("inputKey") == "known" and v.get("field") == "postId"
+               for v in report["violations"])
+
+
+def test_unknown_initial_outcome_is_invalid_without_summary():
+    after = load("after")
+    after["run"].pop("initialCounts")
+    entry(after, "alias")["initialOutcome"] = "unknown"
+    assert "invalid_initial_outcome" in codes(compare(load("manifest"), load("before"), after))
+
+
+def test_cli_new_receipt_cannot_reuse_old_number(tmp_path, capsys):
+    after = load("after")
+    entry(after, "alias")["receipt"]["receiptId"] = "10"
+    path = tmp_path / "duplicate.json"
+    path.write_text(json.dumps(after), encoding="utf-8")
+    result = main(["--manifest", str(FIXTURES / "manifest.json"), "--before",
+                   str(FIXTURES / "before.json"), "--after", str(path), "--json"])
+    assert result == 1
+    report = json.loads(capsys.readouterr().out)
+    assert not report["ok"] and "duplicate_receipt" in codes(report)
+
+
+def test_real_k06_evidence_report_is_unchanged():
+    def read(name):
+        path = ROOT / "docs/testing/i2/136" / f"real-{name}.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    assert compare(read("manifest"), read("before"), read("after")) == read("report")
+
+
 def test_recovery_snapshot_passes_and_reports_filled_and_shared_resources():
     report = compare(load("manifest"), load("before"), load("after"))
     assert report["ok"] is True

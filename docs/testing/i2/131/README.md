@@ -23,6 +23,8 @@
 ```powershell
 $python = (Resolve-Path backend/.venv/Scripts/python.exe).Path
 & $python -m pytest -q backend/tests/harvest/test_feed_parser.py
+# 以下联测还需要 TEST_DATABASE_URL 指向独立 PostgreSQL 18 测试库
+& $python -m pytest -q backend/tests/harvest/test_feed_parser.py backend/tests/intake/test_harvest.py backend/tests/intake/test_harvest_recovery.py
 ```
 
-本次本地结果：**9 passed**（2026-12-31，Python 3.13）。损坏文档抛出 `InvalidFeed`，下一份正常输入可独立解析；K02 worker 继续使用同一 `parse_feed` 返回结构，已有采集接收测试无需改变调用方。
+2026-12-31 在 Python 3.13 和 PostgreSQL 18.6 上联测，**36 项通过**。RSS 2.0、RSS 1.0 和 Atom 按各自的命名空间取正文，扩展中的图片标题、评论链接不会覆盖文章标题和地址。无法作为 HTTP(S) 地址的 GUID 只参与标识计算。采集测试进一步检查自动发布后数据库中的公开帖标题。

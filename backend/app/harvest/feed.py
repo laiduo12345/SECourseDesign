@@ -16,7 +16,14 @@ from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from xml.etree import ElementTree as ET
 
+from ..dedup import normalize_url
+
 MAX_ENTRIES = 1000
+ATOM = "{http://www.w3.org/2005/Atom}"
+RSS1 = "{http://purl.org/rss/1.0/}"
+RDF = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}"
+DC = "{http://purl.org/dc/elements/1.1/}"
+CONTENT = "{http://purl.org/rss/1.0/modules/content/}"
 
 
 class InvalidFeed(ValueError):
@@ -30,19 +37,6 @@ class _Tree(ET.TreeBuilder):
         raise InvalidFeed("DOCTYPE is not allowed in feeds")
 
 
-def _local(tag: str) -> str:
-    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
-
-
-def _child(node: ET.Element, *names: str) -> ET.Element | None:
-    wanted = set(names)
-    return next((child for child in node if _local(child.tag) in wanted), None)
-
-
-def _children(node: ET.Element, name: str) -> list[ET.Element]:
-    return [child for child in node if _local(child.tag) == name]
-
-
 def _text(node: ET.Element | None) -> str | None:
     if node is None:
         return None
@@ -53,7 +47,7 @@ def _text(node: ET.Element | None) -> str | None:
 
 def _child_text(node: ET.Element, *names: str) -> str | None:
     for name in names:
-        value = _text(_child(node, name))
+        value = _text(node.find(name))
         if value:
             return value
     return None
@@ -69,8 +63,6 @@ def _date(value: str | None, protocol: str) -> str | None:
         return None
     value = value.strip()
     parsers = [datetime.fromisoformat] + ([parsedate_to_datetime] if protocol == "rss" else [])
-    if protocol == "rss":
-        parsers.append(datetime.fromisoformat)
     for parser in parsers:
         try:
             instant = parser(value)
@@ -86,41 +78,31 @@ def _date(value: str | None, protocol: str) -> str | None:
     return None
 
 
-def _atom_link(entry: ET.Element) -> str | None:
-    links = [child for child in _children(entry, "link") if child.get("href")]
-    alternate = next(
-        (link for link in links if (link.get("rel") or "alternate") == "alternate"),
-        None,
-    )
-    if alternate is None:
+def _article_url(value: str | None) -> str | None:
+    """Check using the intake policy, retaining the publisher's spelling."""
+    if not value:
         return None
-    return (alternate.get("href") or "").strip() or None
+    try:
+        normalize_url(value)
+    except ValueError:
+        return None
+    return value
 
 
-def _atom_author(node: ET.Element) -> str | None:
-    for author in _children(node, "author"):
-        name = _child_text(author, "name")
-        if name:
-            return name
+def _atom_link(entry: ET.Element, ns: str) -> str | None:
+    for link in entry.findall(ns + "link"):
+        if link.get("rel", "alternate") == "alternate":
+            url = _article_url(link.get("href", "").strip())
+            if url:
+                return url
     return None
 
 
-def _rss_link(item: ET.Element, protocol: str) -> str | None:
-    link = _child_text(item, "link")
-    if link:
-        return link
-    guid = _child(item, "guid")
-    if guid is not None and (guid.get("isPermaLink") or "true").lower() == "true":
-        # RSS 2.0 defines a true-permalink guid as the article URL. A false
-        # guid is only an opaque identity and must never become a link.
-        return _text(guid)
-    if protocol == "rss" and _local(item.tag) == "item":
-        about = next(
-            (value for key, value in item.attrib.items() if _local(key) == "about"),
-            None,
-        )
-        if about and about.strip():
-            return about.strip()
+def _atom_author(node: ET.Element, ns: str) -> str | None:
+    for author in node.findall(ns + "author"):
+        name = _child_text(author, ns + "name")
+        if name:
+            return name
     return None
 
 
@@ -138,51 +120,45 @@ def _fallback_identity(fields: dict[str, str]) -> str:
     )
 
 
-def _atom_fields(entry: ET.Element, feed: ET.Element) -> dict[str, str | None]:
-    title = _child_text(entry, "title")
+def _atom_fields(
+    entry: ET.Element, feed: ET.Element, ns: str
+) -> tuple[str | None, dict[str, str | None]]:
+    title = _child_text(entry, ns + "title")
     if not title:
         raise InvalidFeed("an Atom entry has no title")
-    author = _atom_author(entry) or _atom_author(feed)
-    published = _child_text(entry, "published") or _child_text(entry, "updated")
-    link = _atom_link(entry)
-    summary = _child_text(entry, "summary") or _child_text(entry, "content")
-    identity = _child_text(entry, "id") or link
-    return {
-        "fields": {
-            "title": title,
-            "originalUrl": link,
-            "authorName": author,
-            "publishedAt": _date(published, "atom"),
-            "summary": summary,
-        },
-        "identity": identity,
+    link = _atom_link(entry, ns)
+    return _child_text(entry, ns + "id") or link, {
+        "title": title,
+        "originalUrl": link,
+        "authorName": _atom_author(entry, ns) or _atom_author(feed, ns),
+        "publishedAt": _date(_child_text(entry, ns + "published", ns + "updated"), "atom"),
+        "summary": _child_text(entry, ns + "summary", ns + "content"),
     }
 
 
-def _rss_fields(item: ET.Element) -> dict[str, str | None]:
-    title = _child_text(item, "title")
+def _rss_fields(item: ET.Element, ns: str) -> tuple[str | None, dict[str, str | None]]:
+    title = _child_text(item, ns + "title")
     if not title:
         raise InvalidFeed("an RSS item has no title")
-    author = _child_text(item, "author", "creator", "managingEditor")
-    published = _child_text(item, "pubDate", "date", "published", "updated")
-    link = _rss_link(item, "rss")
-    summary = _child_text(item, "description", "encoded")
-    identity = _child_text(item, "guid") or link
-    if not identity:
-        about = next(
-            (value for key, value in item.attrib.items() if _local(key) == "about"),
-            None,
-        )
-        identity = about.strip() if about and about.strip() else None
-    return {
-        "fields": {
-            "title": title,
-            "originalUrl": link,
-            "authorName": author,
-            "publishedAt": _date(published, "rss"),
-            "summary": summary,
-        },
-        "identity": identity,
+    link = _article_url(_child_text(item, ns + "link"))
+    if ns == RSS1:
+        about = item.get(RDF + "about", "").strip()
+        link = link or _article_url(about)
+        identity = link or about
+    else:
+        guid = item.find("guid")
+        identity = _text(guid)
+        # An opaque GUID still identifies the item even when it is not a URL.
+        if guid is not None and guid.get("isPermaLink", "true").lower() == "true":
+            link = link or _article_url(identity)
+    return identity or link, {
+        "title": title,
+        "originalUrl": link,
+        "authorName": _child_text(item, ns + "author", DC + "creator", ns + "managingEditor"),
+        "publishedAt": _date(_child_text(
+            item, ns + "pubDate", DC + "date", ns + "date", ns + "published", ns + "updated"
+        ), "rss"),
+        "summary": _child_text(item, ns + "description", CONTENT + "encoded"),
     }
 
 
@@ -206,23 +182,24 @@ def parse_feed(data: bytes, protocol: str) -> dict[str, dict]:
     except (ET.ParseError, LookupError, ValueError) as exc:
         raise InvalidFeed("malformed XML feed") from exc
 
-    root_name = _local(root.tag)
+    # Match the vocabulary of the envelope. An extension such as media:title
+    # must never shadow an article's title, regardless of element order.
     if protocol == "atom":
-        if root_name != "feed":
+        if root.tag not in (ATOM + "feed", "feed"):
             raise InvalidFeed("not an Atom feed")
-        feed = root
-        nodes = _children(root, "entry")
-    elif root_name == "rss":
-        feed = _child(root, "channel")
-        if feed is None:
+        ns = ATOM if root.tag == ATOM + "feed" else ""
+        nodes = root.findall(ns + "entry")
+    elif root.tag == "rss":
+        ns = ""
+        channel = root.find("channel")
+        if channel is None:
             raise InvalidFeed("RSS feed has no channel")
-        nodes = _children(feed, "item")
-    elif root_name == "RDF":
-        # RSS 1.0 feeds normally put items beside the channel under rdf:RDF.
-        feed = _child(root, "channel")
-        if feed is None:
+        nodes = channel.findall("item")
+    elif root.tag == RDF + "RDF":
+        ns = RSS1
+        if root.find(RSS1 + "channel") is None:
             raise InvalidFeed("RSS feed has no channel")
-        nodes = _children(root, "item")
+        nodes = root.findall(RSS1 + "item")
     else:
         raise InvalidFeed("not an RSS feed")
 
@@ -231,10 +208,11 @@ def parse_feed(data: bytes, protocol: str) -> dict[str, dict]:
 
     entries: dict[str, dict] = {}
     for node in nodes:
-        parsed = _atom_fields(node, feed) if protocol == "atom" else _rss_fields(node)
-        values = parsed["fields"]
+        identity, values = (
+            _atom_fields(node, root, ns) if protocol == "atom" else _rss_fields(node, ns)
+        )
         fields = {name: value for name, value in values.items() if value}
-        identity = parsed["identity"] or _fallback_identity(fields)
+        identity = identity or _fallback_identity(fields)
         key = sha256(identity.encode("utf-8")).hexdigest()
         prior = entries.get(key)
         if prior is not None and prior != fields:

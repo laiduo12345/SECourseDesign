@@ -479,6 +479,8 @@ CREATE TABLE placements (
     position integer NOT NULL CHECK (position > 0),
     post_id bigint NOT NULL REFERENCES posts,
     slot text NOT NULL CHECK (slot IN ('regular','explore')),
+    approval_id bigint,
+    FOREIGN KEY (post_id, approval_id) REFERENCES featured_decisions (post_id, id),
     PRIMARY KEY (list_id, position),
     UNIQUE (list_id, post_id)
 );

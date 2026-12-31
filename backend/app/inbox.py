@@ -1,12 +1,14 @@
 """Deliver in the originating transaction. Replays must never reset read state."""
 
 from typing import Literal
+
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import text
 
 from .community.discussion import Cursor, Limit
-from .community.shared import Key, writer, recheck_writer
+from .community.shared import Key, recheck_writer, writer
+from .delivery import MODERATION_LABELS
 from .drafts.repository import lock_member
 from .errors import Rejected
 from .http import csrf_header, errors, session_cookie
@@ -51,7 +53,13 @@ def inbox(
         # The rows, tab total and unread badge must describe the same snapshot.
         db.execution_options(isolation_level="REPEATABLE READ")
         member = require_member(db, request)
-        params = dict(m=member, archived=archived, only=unreadOnly, cursor=cursor, n=limit + 1)
+        params = {
+            "m": member,
+            "archived": archived,
+            "only": unreadOnly,
+            "cursor": cursor,
+            "n": limit + 1,
+        }
         rows = (
             db.execute(
                 text("""WITH page AS (SELECT i.event_key AS "eventKey", e.kind,
@@ -59,7 +67,9 @@ def inbox(
                 THEN e.object_key END AS "objectKey", i.delivered_at AS "deliveredAt",
             i.read_at IS NOT NULL AS read, i.archived_at IS NOT NULL AS archived
             FROM inbox_items i JOIN notification_events e USING(event_key)
-            LEFT JOIN moderation_decisions d ON d.kind='close' AND e.kind='closed' AND e.event_key=concat('closed/',d.report_id)
+            LEFT JOIN moderation_decisions d ON
+                (d.kind='close' AND e.kind='closed' AND e.event_key=concat('closed/',d.report_id))
+                OR (d.kind='direct' AND e.kind='moderated' AND e.event_key=concat('moderated/',d.id))
             LEFT JOIN reports r ON r.id=d.report_id
             WHERE i.member_id=:m AND (i.archived_at IS NOT NULL)=:archived
             AND (NOT :only OR i.read_at IS NULL)
@@ -70,7 +80,7 @@ def inbox(
             parsed AS (
               SELECT "eventKey", CAST(CASE
                 WHEN kind='adoption' THEN substring("objectKey" FROM '^([1-9][0-9]{0,18})$')
-                WHEN kind IN ('reply','restore','featured') THEN substring("objectKey" FROM '^post/([1-9][0-9]{0,18})$')
+                WHEN kind IN ('reply','restore','featured','moderated') THEN substring("objectKey" FROM '^post/([1-9][0-9]{0,18})$')
               END AS numeric) AS ref FROM page
             ), targets AS (
               SELECT "eventKey", CASE WHEN ref<=9223372036854775807 THEN CAST(ref AS bigint) END AS id
@@ -92,12 +102,14 @@ def inbox(
             if row.kind == "accepted":
                 msg = f"案件 #{row.objectKey.split('/')[-1]} 已受理。"
             elif row.kind == "closed":
-                label = f"案件 #{row.objectKey.split('/')[-1]}" if row.objectKey else "相关举报"
-                msg = label + "已结案：" + {
-                    "dismiss": "举报不成立",
-                    "hide_comment": "回复已隐藏",
-                    "hide_post": "帖子已隐藏",
-                }.get(row.action, "已处理")
+                label = (
+                    f"案件 #{row.objectKey.split('/')[-1]}"
+                    if row.objectKey
+                    else "相关举报"
+                )
+                msg = label + "已结案，" + MODERATION_LABELS.get(row.action, "已处理")
+            elif row.kind == "moderated":
+                msg = MODERATION_LABELS.get(row.action, "内容已处理") + "。"
             item = dict(row, message=msg)
             item.pop("action")
             item.pop("pid")
@@ -114,7 +126,7 @@ def inbox(
                 FROM inbox_items WHERE member_id=:m"""),
             params,
         ).one()
-        result = dict(items=items, unread=counts.unread, total=counts.total)
+        result = {"items": items, "unread": counts.unread, "total": counts.total}
         if len(rows) > limit:
             result["nextCursor"] = items[-1]["eventKey"]
         return result
@@ -160,7 +172,7 @@ def mark(request: Request, key: Key, data: Single | All):
             if not db.execute(
                 text(f"""UPDATE inbox_items SET {change}
                 WHERE member_id=:m AND event_key=:key"""),
-                dict(m=member, key=data.eventKey),
+                {"m": member, "key": data.eventKey},
             ).rowcount:
                 raise Rejected(404, "NOT_FOUND", "消息不存在。")
         result = {"unread": unread(db, member)}

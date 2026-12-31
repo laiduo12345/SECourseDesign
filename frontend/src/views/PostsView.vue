@@ -65,7 +65,12 @@ const emptyTitle = computed(() => {
   return '没有找到匹配的帖子'
 })
 function query(filters: Filters) {
-  return Object.fromEntries(Object.entries(filters).filter(([,value]) => value !== ''))
+  const params = Object.fromEntries(Object.entries(filters).filter(([,value]) => value !== ''))
+  // Board pins apply to the main feed only, including bookmarked board filters.
+  if (params.entry === 'latest' || params.entry === 'board') {
+    params.entry = params.boardId ? 'board' : 'latest'
+  }
+  return params
 }
 async function catalogLoad() {
   catalogError.value = ''
@@ -133,7 +138,6 @@ async function load() {
 
 function apply(changes: Partial<Filters> = {}) {
   const filters = { ...form, ...changes, q: (changes.q ?? form.q).trim() }
-  if (filters.entry === 'board' && !filters.boardId) filters.entry = 'latest'
   if (filters.entry === 'questions') filters.kind = filters.source = ''
   if (filters.entry === 'featured') {
     filters.sort = 'rank'

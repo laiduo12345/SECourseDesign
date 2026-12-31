@@ -20,10 +20,11 @@ beforeEach(()=>{
   fetcher.mockReset().mockImplementation(async()=>response({items:cases,pendingCount:2,closedCount:0}))
 })
 afterEach(()=>{ vi.unstubAllGlobals() })
-async function show() {
+async function show(role='admin') {
   const pinia = createPinia()
   const session = useSession(pinia)
-  session.roles=['admin']
+  session.memberId='4'
+  session.roles=[role]
   const view = mount(GovernancePanel,{global:{plugins:[pinia],stubs:{RouterLink:true}}})
   await flushPromises()
   return {view,session}
@@ -122,14 +123,101 @@ it('does not lose an unconfirmed receipt when another case is inspected',async()
   } finally {view.unmount()}
 })
 
-function queue(status:string, handlerId?:string, allowedActions?:string[]) {
-  return response({items:[{...cases[0],boardId:'7',report:{reportId:'1',status,handlerId,allowedActions}}]})
+it('limits board moderators to board actions and isolates the manual target type',async()=>{
+  const {view}=await show('moderator')
+  try {
+    await view.get('nav button:last-child').trigger('click')
+    const available=view.findAll('option').map(item=>item.element.value)
+    expect(available).toEqual(expect.arrayContaining(['pin','unpin','lock','unlock','nominate','restore']))
+    for(const action of ['withdraw','delete','feature']) expect(available).not.toContain(action)
+    await view.get('select').setValue('hide_comment')
+    await view.get('input').setValue('42')
+    await view.get('textarea').setValue('无关推广')
+    await view.get('form').trigger('submit')
+    expect(view.get('dialog').text()).toContain('回复 #42')
+    fetcher.mockResolvedValueOnce(response({decisionId:'19',reason:'无关推广'}))
+    await view.get('dialog .danger').trigger('click')
+    await flushPromises()
+    const [url,init]=fetcher.mock.calls[1]
+    expect(url).toContain('/moderation-decisions')
+    expect(JSON.parse(init.body)).toEqual({commentId:'42',action:'hide_comment',reason:'无关推广'})
+    expect(view.get('[role=status]').text()).toContain('#19')
+  } finally {view.unmount()}
+})
+
+it.each(['lock','unlock','pin','unpin','nominate','withdraw','delete','feature','restore'])(
+  'confirms the exact manual %s request', async action=>{
+    const {view}=await show()
+    try {
+      await view.get('nav button:last-child').trigger('click')
+      await view.get('select').setValue(action)
+      await view.get('input').setValue('51')
+      await view.get('textarea').setValue(' 核实依据 ')
+      await view.get('form').trigger('submit')
+      expect(fetcher).toHaveBeenCalledOnce()
+      const dialog=view.get('dialog')
+      expect(dialog.text()).toContain(action==='restore'?'决定 #51':'帖子 #51')
+      if(action==='feature') expect(dialog.text()).toContain('公开')
+      if(action==='delete') expect(dialog.text()).toContain('不能通过版务恢复')
+      fetcher.mockResolvedValueOnce(response({decisionId:'28',reason:'核实依据'}))
+      await dialog.get('button:last-child').trigger('click')
+      await flushPromises()
+      const [url,init]=fetcher.mock.calls[1]
+      expect(url).toBe('/api/v1/moderation-decisions'+(action==='restore'?'/51/restoration':''))
+      expect(JSON.parse(init.body)).toEqual(action==='restore'
+        ? {reason:'核实依据'} : {reason:'核实依据',action,postId:'51'})
+      expect(view.get('input').element.value).toBe('')
+    } finally {view.unmount()}
+  },
+)
+
+it('requires current admin privileges to close a transferred case even for its handler',async()=>{
+  const items = [true,false].map((takenOver,i)=>({
+    ...cases[i],report:{reportId:String(i+1),status:'verifying',handlerId:'4',takenOver},
+  }))
+  fetcher.mockResolvedValueOnce(response({items}))
+  const {view}=await show('moderator')
+  try {
+    expect(view.get('article').text()).toContain('仍有管理员权限')
+    expect(view.find('article textarea').exists()).toBe(false)
+    await view.get('#case-2').trigger('click')
+    expect(view.find('article textarea').exists()).toBe(true)
+  } finally {view.unmount()}
+})
+
+it('only offers closure on unclaimed cases or those assigned to this reviewer',async()=>{
+  const items=['escalated','verifying','verifying'].map((status,i)=>({
+    ...cases[0],target:{postId:'8',category:'广告',description:'核实'},
+    report:{reportId:String(i+1),status,handlerId:[undefined,'7','4'][i],takenOver:i===2},
+  }))
+  fetcher.mockResolvedValueOnce(response({items}))
+  const {view}=await show()
+  try {
+    expect(view.get('article').text()).toContain('等待管理员接手')
+    expect(view.find('article textarea').exists()).toBe(false)
+    await view.get('#case-2').trigger('click')
+    expect(view.get('article').text()).toContain('经办人 #7')
+    expect(view.find('article textarea').exists()).toBe(false)
+    await view.get('#case-3').trigger('click')
+    await view.get('textarea').setValue('核实')
+    await view.findAll('article button').find(button=>button.text()==='下架并结案')!.trigger('click')
+    expect(view.get('dialog').text()).toContain('案件 #3')
+    fetcher.mockResolvedValueOnce(response({decisionId:'90',reason:'核实'}))
+      .mockResolvedValueOnce(response({items:[]}))
+    await view.get('dialog .danger').trigger('click')
+    await flushPromises()
+    expect(fetcher.mock.calls[1][0]).toContain('/reports/3/closure')
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({action:'withdraw',reason:'核实'})
+  } finally {view.unmount()}
+})
+
+function queue(status:string, handlerId?:string, takenOver?:boolean) {
+  return response({items:[{...cases[0],report:{reportId:'1',status,handlerId,takenOver}}]})
 }
 
 it('confirms takeover once, then refreshes both handler labels', async()=>{
-  fetcher.mockResolvedValueOnce(queue('escalated','18'))
-  const {view,session}=await show()
-  session.memberId='9'
+  fetcher.mockResolvedValueOnce(queue('escalated'))
+  const {view}=await show()
   try {
     await view.get('.handling button').trigger('click')
     expect(view.get('.handling section').text()).toContain('证据1')
@@ -137,7 +225,7 @@ it('confirms takeover once, then refreshes both handler labels', async()=>{
     expect(fetcher).toHaveBeenCalledOnce()
     await view.get('.handling button').trigger('click')
     fetcher.mockResolvedValueOnce(response({reportId:'1',status:'verifying'}))
-      .mockResolvedValueOnce(queue('verifying','9'))
+      .mockResolvedValueOnce(queue('verifying','4',true))
     const submit=view.get('.handling .primary')
     await Promise.all([submit.trigger('click'),submit.trigger('click')])
     await flushPromises()
@@ -146,26 +234,7 @@ it('confirms takeover once, then refreshes both handler labels', async()=>{
     expect(url).toBe('/api/v1/reports/1/handling')
     expect(options.method).toBe('PUT')
     expect(JSON.parse(options.body)).toEqual({action:'take_over'})
-    for(const selector of ['#case-1','article']) expect(view.get(selector).text()).toContain('经办人 #9')
-    expect(view.find('.handling').exists()).toBe(false)
-  } finally {view.unmount()}
-})
-
-it('restricts out-of-board moderators to explicitly granted escalation',async()=>{
-  const {view,session}=await show()
-  try {
-    fetcher.mockResolvedValueOnce(queue('accepted',undefined,['escalate']))
-    session.roles=['moderator']
-    session.grantedBoards=['3']
-    await flushPromises()
-    expect(view.get('.handling').text()).toBe('移交管理员')
-    expect(view.find('article .danger').exists()).toBe(false)
-    await view.get('.handling button').trigger('click')
-    fetcher.mockResolvedValueOnce(response({reportId:'1',status:'escalated'}))
-      .mockResolvedValueOnce(queue('escalated'))
-    await view.get('.handling .primary').trigger('click')
-    await flushPromises()
-    expect(JSON.parse(fetcher.mock.calls.at(-2)![1].body)).toEqual({action:'escalate'})
+    for(const selector of ['#case-1','article']) expect(view.get(selector).text()).toContain('经办人 #4')
     expect(view.find('.handling').exists()).toBe(false)
   } finally {view.unmount()}
 })
@@ -178,18 +247,18 @@ it('preserves a draft on network failure and retires stale actions on conflict',
     session.grantedBoards=['7']
     await flushPromises()
     await view.get('textarea').setValue('保留核实依据')
-    await view.get('.handling button').trigger('click')
+    await view.get('article .handling button').trigger('click')
     fetcher.mockRejectedValueOnce(new Error('offline'))
-    await view.get('.handling .primary').trigger('click')
+    await view.get('article .handling .primary').trigger('click')
     await flushPromises()
     expect(view.get('textarea').element.value).toBe('保留核实依据')
-    expect(view.get('.handling [role=alert]').text()).toContain('无法连接')
+    expect(view.get('article .handling [role=alert]').text()).toContain('无法连接')
     fetcher.mockResolvedValueOnce(new Response('{}',{status:409}))
       .mockResolvedValueOnce(queue('verifying','45'))
-    await view.get('.handling .primary').trigger('click')
+    await view.get('article .handling .primary').trigger('click')
     await flushPromises()
     expect(view.get('#case-1').text()).toContain('经办人 #45')
-    expect(view.find('.handling').exists()).toBe(false)
+    expect(view.find('article .handling').exists()).toBe(false)
     expect(view.find('article .danger').exists()).toBe(false)
     const writes=fetcher.mock.calls.filter(([url])=>url.endsWith('/handling'))
     expect(JSON.parse(writes[0][1].body)).toEqual({action:'verify'})
@@ -197,27 +266,73 @@ it('preserves a draft on network failure and retires stale actions on conflict',
   } finally {view.unmount()}
 })
 
-it('does not offer unsupported handling on the legacy queue, but preserves closure', async()=>{
-  const {view}=await show()
+it('uses the scoped queue for verification and escalation without extra permission fields',async()=>{
+  const {view}=await show('moderator')
   try {
-    expect(view.find('.handling').exists()).toBe(false)
-    expect(view.find('article .danger').exists()).toBe(true)
-  } finally { view.unmount() }
+    const actions=()=>view.findAll('article .handling button').map(b=>b.text())
+    expect(actions()).toEqual(['开始核实','移交管理员'])
+    await view.get('textarea').setValue('保留本案输入')
+    for (const [action,status,handler] of [['verify','verifying','4'],['escalate','escalated',undefined]] as const) {
+      await view.get('article .handling button').trigger('click')
+      fetcher.mockResolvedValueOnce(response({reportId:'1',status,handlerId:handler}))
+        .mockResolvedValueOnce(queue(status,handler))
+      await view.get('article .handling .primary').trigger('click')
+      await flushPromises()
+      expect(JSON.parse(fetcher.mock.calls.at(-2)![1].body)).toEqual({action})
+      if (handler) {
+        expect(actions()).toEqual(['移交管理员'])
+        expect(view.get('textarea').element.value).toBe('保留本案输入')
+      }
+    }
+    expect(actions()).toEqual([])
+    expect(view.find('article textarea').exists()).toBe(false)
+    for (const selector of ['#case-1','article']) expect(view.get(selector).text()).toContain('待管理员接手')
+  } finally {view.unmount()}
 })
 
-it('does not let an escalation-only assignment without a board close the case',async()=>{
-  const {view,session}=await show()
+it('forwards a known out-of-scope ID without loading its evidence or offering closure',async()=>{
+  fetcher.mockResolvedValueOnce(response({items:[]}))
+  const {view,session}=await show('moderator')
   try {
-    fetcher.mockResolvedValueOnce(response({items:[{...cases[0],report:{
-      ...cases[0].report,allowedActions:['escalate']
-    }}]}))
-    session.roles=['moderator']
-    await flushPromises()
-    expect(view.get('.handling').text()).toBe('移交管理员')
-    expect(view.find('article .danger').exists()).toBe(false)
+    expect(view.find('article').exists()).toBe(false)
+    const field = 'details input'
+    await view.get(field).setValue('0')
+    expect(view.get('details button').attributes('disabled')).toBeDefined()
+    await view.get(field).setValue('52')
+    await view.get('details form').trigger('submit')
+    expect(view.get('details section').text()).toContain('案件 #52')
+    await view.get('details section button').trigger('click')
+    expect(fetcher).toHaveBeenCalledOnce()
+    expect(view.get<HTMLInputElement>(field).element.value).toBe('52')
+    for (const status of [409,200]) {
+      await view.get('details form').trigger('submit')
+      fetcher.mockResolvedValueOnce(new Response('{}',{status})).mockResolvedValueOnce(response({items:[]}))
+      await view.get('details .primary').trigger('click')
+      await flushPromises()
+      const [path,options]=fetcher.mock.calls.at(-2)!
+      expect(path).toBe('/api/v1/reports/52/handling')
+      expect(options.method).toBe('PUT')
+      expect(JSON.parse(options.body)).toEqual({action:'escalate'})
+      expect(fetcher.mock.calls.at(-1)![0]).toBe('/api/v1/reports?closed=false')
+      expect(view.get<HTMLInputElement>(field).element.value).toBe(status===409?'52':'')
+    }
+    expect(fetcher).toHaveBeenCalledTimes(5)
     session.roles=['member']
     await flushPromises()
     expect(view.find('.handling').exists()).toBe(false)
-    expect(view.find('article').exists()).toBe(false)
+  } finally {view.unmount()}
+})
+
+it('never offers a second takeover or handling on a closed case',async()=>{
+  fetcher.mockResolvedValueOnce(queue('verifying','4',true))
+  const {view}=await show()
+  try {
+    expect(view.find('.handling').exists()).toBe(false)
+    expect(view.find('article textarea').exists()).toBe(true)
+    fetcher.mockResolvedValueOnce(queue('closed','4'))
+    await view.get('nav button:nth-child(2)').trigger('click')
+    await flushPromises()
+    expect(view.find('.handling').exists()).toBe(false)
+    expect(view.find('article textarea').exists()).toBe(false)
   } finally {view.unmount()}
 })

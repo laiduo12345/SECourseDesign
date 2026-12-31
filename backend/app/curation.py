@@ -191,6 +191,8 @@ def change_vote(
                     at,
                     added_positive=result.status == "effective"
                     and data.direction == "positive",
+                    added_negative=result.status == "effective"
+                    and data.direction == "negative",
                 )
 
     receipt.record(db, payload, result.model_dump(mode="json", exclude_none=True))

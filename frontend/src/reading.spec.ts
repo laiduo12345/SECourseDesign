@@ -17,8 +17,8 @@ function deferred() {
   return {promise,resolve}
 }
 
-async function setup(request: ReturnType<typeof vi.fn>, path='/') {
-  vi.stubGlobal('fetch',(url:string) => url.endsWith('/catalog') ? Promise.resolve(response({boards:[],tags:[],sources:[]})) : request(url))
+async function setup(request: ReturnType<typeof vi.fn>, path='/', boards: {id:string;name:string}[]=[]) {
+  vi.stubGlobal('fetch',(url:string) => url.endsWith('/catalog') ? Promise.resolve(response({boards,tags:[],sources:[]})) : request(url))
   const router = createRouter({ history:createMemoryHistory(),routes:[
     {path:'/',name:'home',component:PostsView},
     {path:'/posts/:postId',name:'post',component:PostDetailView},
@@ -87,6 +87,32 @@ it('renders code but excludes raw HTML, images and unsafe link protocols',()=>{
   expect(wrapper.findAll('a')).toHaveLength(1)
   expect(wrapper.get('a').attributes('href')).toBe('https://example.org')
   expect(wrapper.get('pre code').text()).toContain('x < y')
+})
+
+it('uses pinned ordering when browsing a board and keeps other feeds independent',async()=>{
+  const request = vi.fn().mockResolvedValue(page('1',40))
+  const {wrapper,router} = await setup(request,'/',[{id:'1',name:'开发'}])
+  const params = () => new URL(request.mock.lastCall?.[0],'https://forum.test').searchParams
+  const click = async (selector:string) => {
+    await wrapper.get(selector).trigger('click')
+    await flushPromises()
+  }
+  try {
+    await click('.sidebar .board')
+    expect(router.currentRoute.value.query).toMatchObject({entry:'board',boardId:'1'})
+    expect(params().get('entry')).toBe('board')
+    await click('[aria-label="下一页"]')
+    expect(Object.fromEntries(params())).toMatchObject({entry:'board',boardId:'1',page:'2'})
+    await click('.sidebar .board')
+    expect(params().get('entry')).toBe('latest')
+    expect(params().has('boardId')).toBe(false)
+    await router.push('/?entry=latest&boardId=1')
+    await flushPromises()
+    expect(params().get('entry')).toBe('board')
+    await wrapper.findAll('.tabs button').find(b=>b.text()==='精选')!.trigger('click')
+    await flushPromises()
+    expect(Object.fromEntries(params())).toMatchObject({entry:'featured',boardId:'1',sort:'rank'})
+  } finally {wrapper.unmount()}
 })
 
 it('uses ranking only on the featured list and clears incompatible filters when changing tabs', async () => {

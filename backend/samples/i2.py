@@ -4,7 +4,7 @@ import argparse
 import json
 import os
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import psycopg
@@ -16,7 +16,7 @@ from backend.samples.tables import DATA_TABLES
 ROOT = Path(__file__).parent / "fixtures" / "i2"
 TARGET = ("devforum_i2", "public", "devforum_i2_owner")
 MARKER = "DevForum I2 #130 / seed v1"
-EPOCH = datetime(2026, 12, 30, tzinfo=timezone.utc)
+EPOCH = datetime(2026, 12, 30, tzinfo=UTC)
 
 
 @dataclass
@@ -114,7 +114,7 @@ def run(db, mode, password=""):
     if target != TARGET:
         raise RuntimeError("数据库、模式或角色不匹配，拒绝操作")
     if db.execute("SELECT to_regclass('alembic_version')").fetchone()[0] is None or (
-        db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0004_i2_candidate_review",)]
+        db.execute("SELECT version_num FROM alembic_version").fetchall() != [("0005_i2_placement_approval",)]
     ):
         raise RuntimeError("请先升级 I2 数据库")
     if mode != "verify":

@@ -1845,6 +1845,8 @@ export interface components {
              * @enum {string}
              */
             status: "accepted" | "verifying" | "escalated" | "closed";
+            /** @description 当前核实人或结案人编号，仅向有权审核人员显示，移交待接手时省略 */
+            handlerId?: string;
             /** @description 可见的处置决定 */
             decision?: components["schemas"]["DecisionResult"];
             /** @description 结案说明 */
@@ -3205,7 +3207,7 @@ export interface components {
              * @enum {string}
              */
             action: "hide_post" | "withdraw" | "delete" | "lock" | "unlock" | "pin" | "unpin" | "nominate" | "feature";
-            /** @description 须填写具体理由 */
+            /** @description 须填写具体理由。feature 的理由将作为公开入选理由，请勿填写内部信息 */
             reason: string;
         } | {
             /** @description 评论或回复编号 */

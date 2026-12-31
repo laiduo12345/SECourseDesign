@@ -154,6 +154,9 @@ def posts(
     conditions = ["p.publication_state = 'public'"]
     params = {"size": limit + 1}
     joins = ""
+    # Pinning only changes board order. Both pagination paths use the same
+    # (pinned, time, id) tuple, including the jump to the first unpinned post.
+    pin_order = "p.pinned DESC," if entry == "board" else ""
     order = "p.updated_at" if sort == "updated" else "p.published_at"
     if entry == "questions":
         conditions.append("p.kind = 'question'")
@@ -234,8 +237,18 @@ def posts(
             json.dumps([entry, sort, params], sort_keys=True).encode()
         ).hexdigest()[:24]
         if cursor:
+            if pin_order:
+                flag, _, cursor = cursor.partition("/")
+                if flag not in ("0", "1"):
+                    raise invalid()
+                params["pinned"] = flag == "1"
             params["stamp"], params["key"] = after(cursor, scope, entry == "featured")
-            conditions.append(f"({order}, p.id) < (:stamp, :key)")
+            if pin_order:
+                conditions.append(
+                    f"(p.pinned, {order}, p.id) < (:pinned, :stamp, :key)"
+                )
+            else:
+                conditions.append(f"({order}, p.id) < (:stamp, :key)")
 
         total = None
         params["viewer"] = viewer
@@ -255,11 +268,11 @@ def posts(
             WITH page AS (
                 SELECT p.id, {order} AS sort_key FROM posts p {joins}
                 WHERE {" AND ".join(conditions)}
-                ORDER BY sort_key DESC, p.id DESC LIMIT :size OFFSET :skip
+                ORDER BY {pin_order} sort_key DESC, p.id DESC LIMIT :size OFFSET :skip
             )
             SELECT {FIELDS}, left({BODY}, 180) AS body, page.sort_key, {FILTERED} AS filtered
             FROM page JOIN posts p ON p.id = page.id {JOINS}
-            ORDER BY page.sort_key DESC, page.id DESC
+            ORDER BY {pin_order} page.sort_key DESC, page.id DESC
         """),
             params,
         ).all()
@@ -274,7 +287,8 @@ def posts(
     if len(rows) > limit:
         last = rows[limit - 1]
         value = last.sort_key if entry == "featured" else last.sort_key.isoformat()
-        page.nextCursor = f"{scope}/{value}/{last.id}"
+        prefix = f"{int(last.pinned)}/" if pin_order else ""
+        page.nextCursor = f"{prefix}{scope}/{value}/{last.id}"
     return page
 
 

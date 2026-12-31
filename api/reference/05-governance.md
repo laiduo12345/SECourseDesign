@@ -149,6 +149,7 @@ Content-Type: application/json
 | --- | --- | --- | --- |
 | `reportId` | string | 是 | 举报案件编号，正整数的十进制字符串 |
 | `status` | string | 是 | 当前处理状态，可选值 `accepted`、`verifying`、`escalated`、`closed` |
+| `handlerId` | string | 否 | 当前核实人或结案人编号，仅向有权审核人员显示，移交待接手时省略，正整数的十进制字符串 |
 | `decision` | DecisionResult | 否 | 可见的处置决定 |
 | `decision.decisionId` | string | 是 | 决定编号，正整数的十进制字符串 |
 | `decision.action` | string | 是 | 执行的动作，最短长度 1 |
@@ -216,6 +217,7 @@ Cookie: df_session=demo-session
 | `items[].report` | ReportResult | 是 | 举报案件 |
 | `items[].report.reportId` | string | 是 | 举报案件编号，正整数的十进制字符串 |
 | `items[].report.status` | string | 是 | 当前处理状态，可选值 `accepted`、`verifying`、`escalated`、`closed` |
+| `items[].report.handlerId` | string | 否 | 当前核实人或结案人编号，仅向有权审核人员显示，移交待接手时省略，正整数的十进制字符串 |
 | `items[].report.decision` | DecisionResult | 否 | 可见的处置决定 |
 | `items[].report.decision.decisionId` | string | 是 | 决定编号，正整数的十进制字符串 |
 | `items[].report.decision.action` | string | 是 | 执行的动作，最短长度 1 |
@@ -432,6 +434,7 @@ Cookie: df_session=demo-session
 | --- | --- | --- | --- |
 | `reportId` | string | 是 | 举报案件编号，正整数的十进制字符串 |
 | `status` | string | 是 | 当前处理状态，可选值 `accepted`、`verifying`、`escalated`、`closed` |
+| `handlerId` | string | 否 | 当前核实人或结案人编号，仅向有权审核人员显示，移交待接手时省略，正整数的十进制字符串 |
 | `decision` | DecisionResult | 否 | 可见的处置决定 |
 | `decision.decisionId` | string | 是 | 决定编号，正整数的十进制字符串 |
 | `decision.action` | string | 是 | 执行的动作，最短长度 1 |
@@ -501,6 +504,7 @@ Content-Type: application/json
 | --- | --- | --- | --- |
 | `reportId` | string | 是 | 举报案件编号，正整数的十进制字符串 |
 | `status` | string | 是 | 当前处理状态，可选值 `accepted`、`verifying`、`escalated`、`closed` |
+| `handlerId` | string | 否 | 当前核实人或结案人编号，仅向有权审核人员显示，移交待接手时省略，正整数的十进制字符串 |
 | `decision` | DecisionResult | 否 | 可见的处置决定 |
 | `decision.decisionId` | string | 是 | 决定编号，正整数的十进制字符串 |
 | `decision.action` | string | 是 | 执行的动作，最短长度 1 |
@@ -551,7 +555,7 @@ UC-18。版主仅限授权板块的允许动作，管理员全站处置。
 | --- | --- | --- | --- |
 | 方案 1 · `postId` | string | 是 | 帖子编号，正整数的十进制字符串 |
 | 方案 1 · `action` | string | 是 | 执行的动作，可选值 `hide_post`、`withdraw`、`delete`、`lock`、`unlock`、`pin`、`unpin`、`nominate`、`feature` |
-| 方案 1 · `reason` | string | 是 | 须填写具体理由，最短长度 1 |
+| 方案 1 · `reason` | string | 是 | 须填写具体理由。feature 的理由将作为公开入选理由，请勿填写内部信息，最短长度 1 |
 | 方案 2 · `commentId` | string | 是 | 评论或回复编号，正整数的十进制字符串 |
 | 方案 2 · `action` | string | 是 | 执行的动作，可选值 `hide_comment` |
 | 方案 2 · `reason` | string | 是 | 须填写具体理由，最短长度 1 |

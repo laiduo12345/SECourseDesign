@@ -93,26 +93,32 @@ def test_slow_delay_is_controllable_and_does_not_block_normal_source():
 
 def test_shutdown_endpoint_stops_server_and_releases_port():
     server = FixtureServer().start()
-    port = server.port
-    assert port is not None
-    assert json.loads(get(server, "/_control/counts"))["rss"] == 0
-    assert control(server, "/_control/shutdown", {}) == {"stopping": True}
-    deadline = time.monotonic() + 3
-    while True:
-        try:
-            socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
-        except OSError:
-            break
-        assert time.monotonic() < deadline
-        time.sleep(0.02)
+    try:
+        port = server.port
+        assert port is not None
+        assert control(server, "/_control/shutdown", {}) == {"stopping": True}
+        server.thread.join(timeout=3)
+        assert not server.thread.is_alive()
+        assert server.httpd.socket.fileno() == -1
+        with socket.socket() as replacement:
+            replacement.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            replacement.bind(("127.0.0.1", port))
+            replacement.listen()
+    finally:
+        server.close()
     server.close()
 
 
 def test_invalid_control_requests_are_rejected():
     with FixtureServer() as server:
-        with pytest.raises(HTTPError) as bad_version:
-            control(server, "/_control/version", {"source": "rss", "version": 9})
-        assert bad_version.value.code == 400
+        for valid in (2, "1", "v2"):
+            state = control(server, "/_control/version", {"source": "rss", "version": valid})
+            assert state["sources"]["rss"]["version"] == (1 if valid == "1" else 2)
+        for invalid in (9, True, False, 2.5, 1.0, "01", "2.5", None):
+            with pytest.raises(HTTPError) as bad_version:
+                control(server, "/_control/version", {"source": "rss", "version": invalid})
+            assert bad_version.value.code == 400
+            assert server.state.state() == state
         with pytest.raises(HTTPError) as bad_scenario:
             control(server, "/_control/scenario", {"source": "missing", "scenario": "ok"})
         assert bad_scenario.value.code == 400

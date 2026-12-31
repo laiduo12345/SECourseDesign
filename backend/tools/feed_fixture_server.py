@@ -104,7 +104,7 @@ class FeedState:
             raise ValueError("unknown source")
         if scenario is not None and scenario not in SCENARIOS:
             raise ValueError("scenario must be ok, slow or bad")
-        if version is not None and version not in VERSIONS:
+        if version is not None and (type(version) is not int or version not in VERSIONS):
             raise ValueError("version must be 1 or 2")
         if delay is not None:
             if isinstance(delay, bool) or not isinstance(delay, (int, float)) or not 0 <= delay <= 30:
@@ -218,15 +218,12 @@ class FeedHandler(BaseHTTPRequestHandler):
 
 
 def _parse_version(value: Any) -> int:
-    if isinstance(value, str) and value.startswith("v"):
-        value = value[1:]
-    try:
-        version = int(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("version must be 1 or 2") from exc
-    if version not in VERSIONS:
-        raise ValueError("version must be 1 or 2")
-    return version
+    if type(value) is int and value in VERSIONS:
+        return value
+    for version in VERSIONS:
+        if value in (str(version), f"v{version}"):
+            return version
+    raise ValueError("version must be 1 or 2")
 
 
 class FixtureServer:
@@ -241,12 +238,21 @@ class FixtureServer:
         self.port: int | None = None
 
     def start(self) -> "FixtureServer":
+        if self.httpd is not None:
+            raise RuntimeError("close the existing server before starting it again")
         self.httpd = _Server((self.host, self.requested_port), FeedHandler)
         self.httpd.state = self.state  # type: ignore[attr-defined]
         self.port = self.httpd.server_address[1]
-        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self._serve, args=(self.httpd,), daemon=True)
         self.thread.start()
         return self
+
+    @staticmethod
+    def _serve(httpd: _Server) -> None:
+        # shutdown() stops the loop but does not close the listening socket.
+        # Both CLI and embedded control requests must release it before join().
+        with httpd:
+            httpd.serve_forever()
 
     def url(self, source: str) -> str:
         if self.port is None:
@@ -262,11 +268,10 @@ class FixtureServer:
     def close(self) -> None:
         if self.httpd is not None:
             self.httpd.shutdown()
-            self.httpd.server_close()
-            self.httpd = None
         if self.thread is not None:
-            self.thread.join(timeout=2)
+            self.thread.join()
             self.thread = None
+        self.httpd = None
         self.port = None
 
     def __enter__(self) -> "FixtureServer":

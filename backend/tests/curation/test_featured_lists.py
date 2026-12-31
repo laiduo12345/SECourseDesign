@@ -250,7 +250,33 @@ def test_ignore_candidate_before_approval(member, client, db, clock):
     assert summary(a, 1)["positiveVotes"] == 3
 
 
-def test_new_approval_does_not_reuse_pre_moderation_placement(member, db, clock):
+def test_legacy_placements_keep_old_approvals_but_not_new_ones(member, db, clock):
+    admin = member("admin")
+    with db.begin():
+        db.execute(
+            text("""INSERT INTO featured_lists(publish_key,local_day,is_first,published_at)
+                    VALUES ('legacy', :day, true, :now)"""),
+            {"day": clock.now().date(), "now": clock.now()},
+        )
+        db.execute(
+            text("""INSERT INTO placements(list_id,position,post_id,slot)
+                           VALUES (1,1,3,'regular'), (1,2,5,'regular')""")
+        )
+    # Post 3 has a traceable earlier approval. Post 5 lacks old decision logs.
+    assert ids(posts(admin)) == [3, 5]
+    db.execute(
+        text("""INSERT INTO featured_decisions(post_id,operator_id,action,reason,decided_at)
+                VALUES (5,1,'approve','reapproved',:now)"""),
+        {"now": clock.now()},
+    )
+    db.commit()
+    assert ids(posts(admin)) == [3]
+
+
+@pytest.mark.parametrize("elapsed", [0, 60])
+def test_new_approval_does_not_reuse_pre_moderation_placement(
+    member, db, clock, elapsed
+):
     admin = member("admin")
     original = publish(db, clock)
     hidden = write(
@@ -268,12 +294,15 @@ def test_new_approval_does_not_reuse_pre_moderation_placement(member, db, clock)
         json={"reason": "误判"},
     )
     assert response.status_code == 200
-    clock.advance(60)
-    approve(admin, 3)
+    clock.advance(elapsed)
+    approved = approve(admin, 3)
     assert slots(db, original) == [(3, "regular")]
     assert posts(admin, page=1) == {"items": [], "total": 0}
     publish(db, clock, "new-approval")
     assert ids(posts(admin)) == [3]
+    assert db.scalars(
+        text("SELECT approval_id FROM placements WHERE post_id=3 ORDER BY list_id")
+    ).all() == [1, int(approved["decisionId"])]
 
 
 def low(actor, post=3, key="negative"):

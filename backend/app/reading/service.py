@@ -168,11 +168,14 @@ def posts(
             + APPROVAL_JOIN
         )
         conditions.append("p.feature_state = 'featured'")
-        # Preserve legacy placements without a decision log. A new approval
-        # cannot take an older approval's slot after moderation resets the post.
-        conditions.append(
-            "(last_decision.id IS NULL OR approval.decided_at <= fl.published_at)"
-        )
+        # Same-time approvals are distinct. Only legacy slots lack a binding.
+        # Keep those if there is no log or the approval predates publication.
+        conditions.append("""(
+            pl.approval_id = approval.id OR (
+                pl.approval_id IS NULL AND
+                (last_decision.id IS NULL OR approval.decided_at < fl.published_at)
+            )
+        )""")
         order = "(-pl.position)"
     elif sort == "rank":
         raise invalid()

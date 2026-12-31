@@ -10,7 +10,9 @@ IMAGE = "postgres@sha256:3a82e1f56c8f0f5616a11103ac3d47e632c3938698946a7ad26da0d
 
 
 def run(*args, sql=None):
-    p = sp.run(["docker", *args], input=sql, encoding="utf-8", capture_output=True, timeout=90)
+    p = sp.run(
+        ["docker", *args], input=sql, encoding="utf-8", capture_output=True, timeout=90, check=False
+    )
     if p.returncode:
         raise RuntimeError(p.stderr or p.stdout)
     return p.stdout.strip()
@@ -96,7 +98,7 @@ def check(cid):
             SELECT count(DISTINCT table_name), count(*) FROM information_schema.columns
             WHERE table_schema = 'public';
         """)
-        if totals != "53|289":
+        if totals != "53|290":
             raise RuntimeError("unexpected table and column counts: " + totals)
         run(*client(cid, db), sql=(ROOT / "checks.sql").read_text(encoding="utf-8"))
         print(db, totals, "schema and constraint checks PASS")

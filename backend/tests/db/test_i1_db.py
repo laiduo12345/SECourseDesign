@@ -21,7 +21,7 @@ from backend.samples.i1 import run_seed, verify_seed
 from backend.tests.db.helpers import dsn, migration_config, upgrade
 
 ROOT = Path(__file__).resolve().parents[3]
-HEAD = "0004_i2_candidate_review"
+HEAD = "0005_i2_placement_approval"
 BASELINE_TABLES = {
     "members", "profiles", "sessions", "roles", "member_roles", "boards",
     "board_grants", "account_restrictions", "posts", "external_drafts", "tags",
@@ -236,6 +236,44 @@ def test_versioned_i1_upgrade_is_atomic_and_repeatable(empty_database_url, monke
         for score in (-1, 101):
             with pytest.raises(psycopg.errors.CheckViolation), db.transaction():
                 db.execute("UPDATE sources SET reputation=%s", (score,))
+
+
+def test_placement_upgrade_keeps_history_and_rejects_unrelated_approval(
+    empty_database_url, monkeypatch
+):
+    url = empty_database_url
+    config = migration_config(url, monkeypatch)
+    command.upgrade(config, "0004_i2_candidate_review")
+    with psycopg.connect(dsn(url)) as db:
+        db.execute("INSERT INTO members(login,password_hash) VALUES ('reviewer','x')")
+        db.execute(
+            "INSERT INTO posts(author_id,kind,title) VALUES (1,'article','A'),(1,'article','B')"
+        )
+        db.execute("""
+            INSERT INTO featured_decisions(post_id,operator_id,action,reason)
+            VALUES (1,1,'approve','approved')
+        """)
+        db.execute(
+            "INSERT INTO featured_lists(publish_key,local_day,is_first) VALUES ('old',current_date,true)"
+        )
+        db.execute("INSERT INTO placements VALUES (1,1,1,'regular')")
+
+    command.upgrade(config, "head")
+    with psycopg.connect(dsn(url)) as db:
+        assert db.execute("SELECT * FROM placements").fetchall() == [
+            (1, 1, 1, "regular", None)
+        ]
+        with pytest.raises(psycopg.errors.ForeignKeyViolation), db.transaction():
+            db.execute("INSERT INTO placements VALUES (1,2,2,'regular',1)")
+        db.execute("UPDATE placements SET approval_id=1")
+    command.downgrade(config, "0004_i2_candidate_review")
+    with psycopg.connect(dsn(url)) as db:
+        assert db.execute("SELECT * FROM placements").fetchall() == [
+            (1, 1, 1, "regular")
+        ]
+    command.upgrade(config, "head")
+    with psycopg.connect(dsn(url)) as db:
+        assert db.execute("SELECT approval_id FROM placements").fetchone() == (None,)
 
 
 def test_match_upgrade_preserves_unversioned_evidence(empty_database_url, monkeypatch):

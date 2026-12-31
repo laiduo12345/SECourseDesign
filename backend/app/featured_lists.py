@@ -57,7 +57,7 @@ def publish_list(
     db.execute(
         text(f"""
             WITH ranked AS (
-                SELECT p.id,
+                SELECT p.id, approval.id AS approval_id,
                     row_number() OVER (
                         ORDER BY votes.positive DESC, p.updated_at DESC, p.id DESC
                     ) AS rank,
@@ -69,12 +69,12 @@ def publish_list(
                   AND p.publication_state='public' AND p.feature_state='featured'
                   AND approval.decided_at <= :at
             ), ordered AS (
-                SELECT id, rank, min(rank) FILTER (WHERE fresh) OVER () AS explore
+                SELECT id, approval_id, rank, min(rank) FILTER (WHERE fresh) OVER () AS explore
                 FROM ranked
             )
-            INSERT INTO placements(list_id, position, post_id, slot)
+            INSERT INTO placements(list_id, position, post_id, slot, approval_id)
             SELECT :list_id, row_number() OVER (ORDER BY (rank=explore) DESC,rank), id,
-                   CASE WHEN rank=explore THEN 'explore' ELSE 'regular' END
+                   CASE WHEN rank=explore THEN 'explore' ELSE 'regular' END, approval_id
             FROM ordered ORDER BY (rank=explore) DESC,rank LIMIT :size
         """),
         {

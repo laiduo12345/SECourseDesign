@@ -122,7 +122,9 @@
 | `position` | `integer NOT NULL CHECK (position > 0)` | 排序位置 |
 | `post_id` | `bigint NOT NULL REFERENCES posts` | 原帖 |
 | `slot` | `text NOT NULL CHECK (slot IN ('regular','explore'))` | 常规位或探索位 |
+| `approval_id` | `bigint` | 发布时原帖的批准记录。升级前的历史位置可为空 |
 
+- `FOREIGN KEY (post_id, approval_id) REFERENCES featured_decisions (post_id, id)`
 - `PRIMARY KEY (list_id, position)`
 - `UNIQUE (list_id, post_id)`
 - `CREATE INDEX ix_placement_history ON placements (post_id, list_id)`

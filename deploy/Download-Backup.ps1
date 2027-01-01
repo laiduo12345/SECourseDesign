@@ -8,6 +8,18 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+function Publish-DevForumBackup {
+    param([string] $TemporaryFile, [string] $FinalFile, [string] $ExpectedChecksum)
+    if ((Get-FileHash -LiteralPath $TemporaryFile -Algorithm SHA256).Hash -ne $ExpectedChecksum) {
+        throw 'Backup checksum verification failed.'
+    }
+    # Move fails rather than replacing a local copy created by another operator.
+    [IO.File]::Move($TemporaryFile, $FinalFile)
+}
+
+if ($MyInvocation.InvocationName -eq '.') { return }
+
 if ($Server -notmatch '\A([a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9_][a-zA-Z0-9_.-]*\z') {
     throw 'Specify -Server with the SSH alias of the operator account.'
 }
@@ -51,10 +63,10 @@ if (Test-Path -LiteralPath $final) {
 $partial = Join-Path $folder.FullName ("$Backup." + [guid]::NewGuid().ToString('N') + '.partial')
 try {
     & scp @options -q "${Server}:$remote/$Backup" $partial
-    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $partial -Algorithm SHA256).Hash -ne $expected) {
-        throw 'Download or checksum verification failed.'
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Backup download failed.'
     }
-    [IO.File]::Move($partial, $final)
+    Publish-DevForumBackup $partial $final $expected
     Write-Output "Verified: $final"
 }
 finally {

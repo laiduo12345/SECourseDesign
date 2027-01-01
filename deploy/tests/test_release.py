@@ -52,6 +52,8 @@ class Engine:
                 return self.revision
             if "harvest_runs" in sql:
                 return "12\n13"
+            if "resource_versions" in sql:
+                return "3|2|20"
             return "0"
         if "pg_dump" in cmd:
             kwargs["stdout"].write(b"private backup")

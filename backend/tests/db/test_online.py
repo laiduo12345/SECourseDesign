@@ -125,6 +125,17 @@ def test_fetch_schedule_deduplication_and_cleanup(installed, db, monkeypatch):
     with pytest.raises(TimeoutError):
         smoke.smoke_feed(db.engine, timeout=0)
     assert not db.scalar(text("SELECT enabled FROM sources WHERE feed_url=:u"), {"u": seed.FIXED_URL})
+    # An otherwise valid response with different articles must not certify this deployment.
+    monkeypatch.setattr(smoke.time, "sleep",
+                        lambda _: worker.tick(db.engine, lambda url: rss(2), accept_item))
+    with pytest.raises(RuntimeError, match="receipts"):
+        smoke.smoke_feed(db.engine)
+    assert not db.scalar(text("SELECT enabled FROM sources WHERE feed_url=:u"), {"u": seed.FIXED_URL})
+    db.execute(text("UPDATE sources SET policy='auto' WHERE feed_url=:u"), {"u": seed.FIXED_URL})
+    db.commit()
+    with pytest.raises(RuntimeError, match="configuration"):
+        smoke.smoke_feed(db.engine)
+    assert not db.scalar(text("SELECT enabled FROM sources WHERE feed_url=:u"), {"u": seed.FIXED_URL})
 
 
 def test_https_session_and_read_contract(app, installed, db, monkeypatch):
@@ -150,7 +161,7 @@ def test_https_session_and_read_contract(app, installed, db, monkeypatch):
 
 @pytest.mark.parametrize("target", [
     "app@db/devforum_test", "app@db/devforum?options=-csearch_path%3Ddefault",
-    "postgres@db/devforum", "app@other/devforum", "app@db:6000/devforum",
+    "postgres@db/devforum", "app@other/devforum", "app@db:6000/devforum", "app@db:0/devforum",
 ])
 def test_online_database_restrictions(target):
     with pytest.raises(ValueError):

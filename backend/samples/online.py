@@ -35,9 +35,9 @@ def show_password(login):
 
 def online_url(raw):
     url = make_url(raw)
-    if (url.drivername, url.host, url.port or 5432, url.database, url.username) != (
-        "postgresql+psycopg", "db", 5432, "devforum", "app"
-    ) or url.query:
+    if ((url.drivername, url.host, url.database, url.username) != (
+        "postgresql+psycopg", "db", "devforum", "app"
+    ) or url.port not in (None, 5432) or url.query):
         raise ValueError("unexpected deployment database")
     return url
 
@@ -47,12 +47,12 @@ def run(action, key):
         raise ValueError("unexpected public origin")
     if action == "read":
         return read_site(key)
-    engine = create_engine(online_url(os.environ["DATABASE_URL"]), poolclass=NullPool,
-                           hide_parameters=True)
+    engine = create_engine(
+        online_url(os.environ["DATABASE_URL"]), poolclass=NullPool, hide_parameters=True,
+        connect_args={"connect_timeout": 5, "options": "-c search_path=public -c lock_timeout=10s"},
+    )
     try:
         with engine.begin() as db:
-            db.exec_driver_sql("SET LOCAL search_path=public")
-            db.exec_driver_sql("SET LOCAL lock_timeout='10s'")
             target = db.exec_driver_sql("SELECT current_database(),current_schema(),current_user").one()
             if tuple(target) != ("devforum", "public", "app"):
                 raise RuntimeError("database identity mismatch")

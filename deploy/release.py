@@ -161,6 +161,7 @@ class Release:
         return revision
 
     def up(self, *services):
+        log("starting", services=list(services), release=self.name)
         self.compose("up", "-d", "--no-build", "--pull", "never", "--no-deps",
                      "--wait", "--wait-timeout", "180", *services)
         for service in services:
@@ -172,6 +173,7 @@ class Release:
                   "running image mismatch")
 
     def online(self, action):
+        log("checking", action=action, release=self.name)
         with (self.root / "seed.key").open("rb") as seed:
             output = self.compose("exec", "-T", "-w", "/srv", "api", "python", "-m",
                                   "backend.samples.online", action, stdin=seed, timeout=420)
@@ -190,7 +192,7 @@ class Release:
                 status = source.get("status")
                 if status in ("queued", "running", "completed", "failed", "none"):
                     counts = {key: source[key] for key in ("sourceId", "enabled", "runId",
-                              "pending", "linked", "published", "failed", "retries")
+                              "pending", "linked", "published", "failed", "retries", "failureCode")
                               if type(source.get(key)) in (int, bool)}
                     log("source", status=status, **counts)
         log(action, **fields)
@@ -206,6 +208,12 @@ class Release:
               "backup directory must be private")
         size = int(self.sql("SELECT pg_database_size(current_database())"))
         check(shutil.disk_usage(folder).free > size, "insufficient backup space")
+        counts = self.sql(
+            "SELECT (SELECT count(*) FROM resource_versions), "
+            "(SELECT count(*) FROM adoptions WHERE ended_at IS NULL), "
+            "(SELECT count(*) FROM audit_logs)"
+        )
+        versions, adoptions, audits = map(int, counts.split("|"))
         timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         target = folder / f"{timestamp}-{self.name}.dump"
         check(not target.exists(), "backup already exists")
@@ -226,7 +234,8 @@ class Release:
                 publish(folder / (target.name + ".sha256"), f"{checksum}  {target.name}\n")
             finally:
                 temp.unlink(missing_ok=True)
-        log("backup", file=target.name, bytes=target.stat().st_size)
+        log("backup", file=target.name, bytes=target.stat().st_size,
+            versions=versions, active_adoptions=adoptions, audits=audits)
 
     def activate(self, *, initialize):
         self.up("api")
@@ -268,7 +277,7 @@ def deploy(new):
         file = root / name
         check(file.is_file() and not file.is_symlink() and private(file),
               "missing or unprotected host configuration")
-    check(re.fullmatch(rb"[!-~]{32,}", (root / "seed.key").read_bytes().strip()),
+    check(re.fullmatch(rb"[!-~]{32,}", (root / "seed.key").read_bytes().rstrip(b"\r\n")),
           "invalid seed key")
     log("preflight", release=new.name, sha=new.sha, branch=new.branch, target=new.head)
     new.prepare(load=True, first=not old)
@@ -304,8 +313,9 @@ def deploy(new):
         new.activate(initialize=True)
         stage = "commit"
         commit(new)
-    except (Exception, KeyboardInterrupt):
-        log("failure", stage=stage)
+    except (Exception, KeyboardInterrupt) as error:
+        reason = str(error) if isinstance(error, Failure) else type(error).__name__
+        log("failure", stage=stage, reason=reason)
         if stage in ("activate", "commit"):
             new.stop()
         if old:

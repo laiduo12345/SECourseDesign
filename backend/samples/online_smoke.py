@@ -105,8 +105,10 @@ def _switch(db, source, enabled):
     result = db.execute(text("""
         UPDATE sources SET enabled=:enabled,
             next_run_at=CASE WHEN :enabled THEN clock_timestamp() ELSE next_run_at END
-        WHERE id=:id AND feed_url=:url AND protocol='rss' AND policy='review'
-          AND interval_minutes=1440 AND reputation=0 AND default_board_id IS NULL
+        WHERE id=:id AND (NOT :enabled OR (
+            feed_url=:url AND protocol='rss' AND policy='review'
+            AND interval_minutes=1440 AND reputation=0 AND default_board_id IS NULL
+        ))
     """), {"id": source, "url": FIXED_URL, "enabled": enabled})
     if result.rowcount != 1:
         raise RuntimeError("reserved source configuration changed")
@@ -133,7 +135,8 @@ def _check_batch(db, run, previous):
         raise RuntimeError("unexpected fixed-feed receipts")
     if any(r.input_key in previous and r.candidate_id != previous[r.input_key] for r in rows):
         raise RuntimeError("pending candidate was duplicated")
-    return {"runId": run, "receipts": len(rows), "published": 0, "reused": len(previous)}
+    reused = sum(r.input_key in previous for r in rows)
+    return {"runId": run, "receipts": len(rows), "published": 0, "reused": reused}
 
 
 def smoke_feed(engine, *, timeout=210):
@@ -142,7 +145,9 @@ def smoke_feed(engine, *, timeout=210):
         source = marker(db)["fixed"]
         enabled = db.execute(text("SELECT enabled FROM sources WHERE id=:id FOR UPDATE"),
                              {"id": source}).scalar_one()
-        if enabled:
+        if enabled or db.scalar(text("""
+            SELECT EXISTS (SELECT FROM harvest_runs WHERE source_id=:s AND status IN ('queued','running'))
+        """), {"s": source}):
             raise RuntimeError("reserved source is in use")
         last = db.scalar(text("SELECT coalesce(max(id),0) FROM harvest_runs WHERE source_id=:s"),
                          {"s": source})

@@ -50,6 +50,7 @@ class Stack:
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("COMPOSE_")}
         self.api = self.env["DEVFORUM_API_IMAGE"]
         self.web = self.env["DEVFORUM_WEB_IMAGE"]
+        self.db = self.env.get("DEVFORUM_DB_IMAGE") or "postgres:18"
         owner, app, csrf = [secrets.token_hex(24) for _ in range(3)]
         https_port, web_port = port(), port()
         while https_port == web_port:
@@ -108,7 +109,7 @@ class Stack:
         assert config["networks"]["egress"]["internal"]
         assert services["worker"]["image"] == services["api"]["image"] == self.api
         assert services["web"]["image"] == self.web
-        assert services["db"]["image"] == (self.env.get("DEVFORUM_DB_IMAGE") or "postgres:18")
+        assert services["db"]["image"] == self.db
         for service in services.values():
             for binding in service.get("ports", []):
                 assert binding["host_ip"] == "127.0.0.1"
@@ -194,14 +195,24 @@ def check_worker(stack):
     member = session("/session")["memberId"]
     compose(*HARVEST, *UP, "worker")
     assert session("/session")["memberId"] == member
-    ids = [compose(*HARVEST, "ps", "-q", name) for name in ("api", "worker", "db")]
+    ids = [compose(*HARVEST, "ps", "-q", name) for name in ("api", "worker", "db", "web")]
     images = subprocess.check_output(
         ["docker", "inspect", "--format", "{{.Image}} {{len .HostConfig.PortBindings}}", *ids],
         text=True,
     ).splitlines()
-    assert images[0] == images[1] and all(x.endswith(" 0") for x in images)
+    assert images[0] == images[1] and all(x.endswith(" 0") for x in images[:3])
+    for actual, tag in zip(images, (stack.api, stack.api, stack.db, stack.web), strict=True):
+        expected = subprocess.check_output(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", tag], text=True,
+        ).strip()
+        assert actual.split()[0] == expected
+    print("Verified runtime images, API/Worker ID and zero host ports:", images[0])
+    print("Container memory sample, not a peak:")
+    subprocess.run(["docker", "stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}", *ids],
+                   timeout=30, check=True)
     compose(*HARVEST, "stop", "worker")
-    print("API/Worker image ID and zero host ports:", images[0])
+    compose(*HARVEST, "run", "--rm", "-T", "--no-deps", "-e", "HARVEST_HOSTS=",
+            "worker", expected=1)
     compose(*HARVEST, *UP, "fixture")
     sql("""
         INSERT INTO boards(name) VALUES ('backend');

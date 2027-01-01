@@ -38,16 +38,17 @@ sudo nginx -t && sudo systemctl reload nginx
 
 按 Certbot 显示的证书名称和实际路径核对完整链与私钥位置。未启动 Web 时，专属站点尚不能提供业务服务。证书、私钥只在宿主机使用。公共入口的 80 端口保留 [HTTP-01 验证路径](https://letsencrypt.org/zh-cn/docs/challenge-types/)，其他请求重定向到本站 HTTPS。
 
-启用发行版提供的 Certbot 续期定时器或已有 cron，核对 `systemctl list-timers --all` 或相应的调度记录，避免重复安排。为该证书安装可执行的 [续期成功钩子](https://eff-certbot.readthedocs.io/en/stable/using.html#renewing-certificates)，例如 `/etc/letsencrypt/renewal-hooks/deploy/devforum`。仅由管理员写入。
+演示主机上的 Certbot 路径为 `/opt/certbot/bin/certbot`，上文命令请换成该绝对路径。先核对 `systemctl list-timers --all` 和 cron，避免重复安排。本机使用[专属服务](nginx/devforum-renew.service)和[定时器](nginx/devforum-renew.timer)，每日上午和下午各检查一次，仅在成功续期后检查配置并重载。
 
 ```sh
-#!/bin/sh
-set -eu
-[ "$RENEWED_LINEAGE" = /etc/letsencrypt/live/devforum.wyrnm.top ] || exit 0
-nginx -t && systemctl reload nginx
+sudo install -m 0644 deploy/nginx/devforum-renew.service deploy/nginx/devforum-renew.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now devforum-renew.timer
+sudo /opt/certbot/bin/certbot renew --cert-name devforum.wyrnm.top --no-directory-hooks \
+    --dry-run --run-deploy-hooks --deploy-hook '/usr/sbin/nginx -t && /usr/bin/systemctl reload nginx'
 ```
 
-执行 `sudo certbot renew --cert-name devforum.wyrnm.top --dry-run --run-deploy-hooks`。核对演练成功、重载通过，其他站点的域名、证书和原有响应无变化。续期演练不会替代实际证书的有效期检查。
+核对演练成功、重载通过，其他站点的域名、证书和原有响应无变化。续期演练不会替代实际证书的有效期检查。
 
 ## 3　接入已获批的版本
 

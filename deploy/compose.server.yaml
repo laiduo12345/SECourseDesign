@@ -1,0 +1,38 @@
+# Second file after compose.yaml. Only use the images approved for this release.
+x-api-image: &api-image ${DEVFORUM_API_IMAGE:?set DEVFORUM_API_IMAGE}
+x-service: &runtime
+  pull_policy: never
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  db:
+    <<: *runtime
+    image: ${DEVFORUM_DB_IMAGE:-postgres:18}
+  api:
+    <<: *runtime
+    image: *api-image
+    build: !reset null
+  worker:
+    <<: *runtime
+    image: *api-image
+  web:
+    <<: *runtime
+    image: ${DEVFORUM_WEB_IMAGE:?set DEVFORUM_WEB_IMAGE}
+    build: !reset null
+    ports: !override ["127.0.0.1:${DEVFORUM_WEB_PORT:-18445}:80"]
+    volumes: !override
+      - ./deploy/nginx/inner.conf:/etc/nginx/templates/default.conf.template:ro
+      - ./deploy/nginx/feed.rss:/etc/nginx/feed.rss:ro
+    environment:
+      DEVFORUM_PROXY_IP: ${DEVFORUM_PROXY_IP:-10.239.83.1}
+      NGINX_ENVSUBST_FILTER: '^DEVFORUM_PROXY_IP'
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health/feed.rss"]
+      interval: 3s
+      timeout: 2s
+      retries: 15

@@ -1,4 +1,4 @@
-"""Install one verified release on the Linux host. Secrets never enter the bundle."""
+"""Install a verified release or back up the running site on the Linux host."""
 
 from __future__ import annotations
 
@@ -200,8 +200,8 @@ class Release:
     def stop(self):
         self.compose("stop", "-t", "45", "worker", "web", "api")
 
-    def backup(self):
-        """Run after writers stop. A checksum is the final publication marker."""
+    def backup(self, *, live=False):
+        """Publish only verified archives. Live counts are sampled before pg_dump."""
         folder = self.root / "backups"
         folder.mkdir(mode=0o700, exist_ok=True)
         check(not folder.is_symlink() and private(folder),
@@ -235,6 +235,7 @@ class Release:
             finally:
                 temp.unlink(missing_ok=True)
         log("backup", file=target.name, bytes=target.stat().st_size,
+            counts="pre_dump_sample" if live else "writers_stopped",
             versions=versions, active_adoptions=adoptions, audits=audits)
 
     def activate(self, *, initialize):
@@ -264,6 +265,29 @@ def commit(new):
     tmp.replace(new.root / "current")
 
 
+def live_revision(site):
+    database = site.compose("ps", "-q", "db")
+    check(database and run("docker", "inspect", "--format", "{{.Image}}", database) ==
+          (site.root / "database-image").read_text().strip(), "running database image mismatch")
+    return site.revision()
+
+
+def check_config(file):
+    check(file.is_file() and not file.is_symlink() and private(file),
+          "missing or unprotected host configuration")
+
+
+def backup_current(root, project="devforum"):
+    """Operator-only online dump. Caller holds the same lock as a deployment."""
+    check(not (root / "pending.json").exists(), "interrupted deployment requires inspection")
+    active = previous(root, project)
+    check(active is not None, "no successful deployment")
+    check_config(root / ".env")
+    check(live_revision(active) == active.head, "live database differs from active release")
+    log("online-backup", release=active.name, sha=active.sha, migration=active.head)
+    active.backup(live=True)
+
+
 def deploy(new):
     root = new.root
     pending = root / "pending.json"
@@ -274,9 +298,7 @@ def deploy(new):
         if new.order[0] == old.order[0]:
             check(new.sha == old.sha and new.branch == old.branch, "run identity changed")
     for name in (".env", "seed.key"):
-        file = root / name
-        check(file.is_file() and not file.is_symlink() and private(file),
-              "missing or unprotected host configuration")
+        check_config(root / name)
     check(re.fullmatch(rb"[!-~]{32,}", (root / "seed.key").read_bytes().rstrip(b"\r\n")),
           "invalid seed key")
     log("preflight", release=new.name, sha=new.sha, branch=new.branch, target=new.head)
@@ -285,10 +307,7 @@ def deploy(new):
         old.prepare(load=False)  # rollback must be possible before taking down the old version
     else:
         new.up("db")
-    database = new.compose("ps", "-q", "db")
-    check(run("docker", "inspect", "--format", "{{.Image}}", database) ==
-          (root / "database-image").read_text().strip(), "running database image mismatch")
-    before = new.revision()
+    before = live_revision(new)
     check(not old or before == old.head, "live database differs from active release")
     check(before is None or before in new.revisions, "target does not recognize live migration")
     log("schema", previous=before, target=new.head)
@@ -334,18 +353,27 @@ def deploy(new):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
-    parser.add_argument("--release", required=True, type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--release", type=Path)
+    mode.add_argument("--backup-current", action="store_true",
+                      help="administrator only: back up the active database without stopping writers")
     args = parser.parse_args()
     os.umask(0o077)
+    failure = "backup stopped" if args.backup_current else "deployment stopped"
     try:
+        if args.backup_current:
+            check(os.geteuid() == 0, "online backup requires the site administrator")
         root = args.root.resolve(strict=True)
         with exclusive(root):
-            deploy(Release(root, args.release))
+            if args.backup_current:
+                backup_current(root)
+            else:
+                deploy(Release(root, args.release))
     except Failure as exc:
-        log("deployment stopped", reason=str(exc))
+        log(failure, reason=str(exc))
         return 1
     except Exception:
-        log("deployment stopped", reason="inspect local service health and pending marker")
+        log(failure, reason="inspect local service health and pending marker")
         return 1
     return 0
 

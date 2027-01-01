@@ -155,6 +155,18 @@ def receive(stream, root):
     return release
 
 
+def host_ready(root):
+    # Account for the running stack on upgrades. Keep room for image imports
+    # and other sites on this shared machine, even before opening a release.
+    memory = Path("/proc/meminfo").read_text()
+    available = int(re.search(r"^MemAvailable:\s+(\d+) kB$", memory, re.M)[1]) // 1024
+    minimum = 256 if (root / "current").is_symlink() else 512
+    print(f"Available memory: {available} MiB, required: {minimum} MiB", flush=True)
+    require(available >= minimum, "insufficient available memory")
+    nginx = subprocess.run(["/usr/sbin/nginx", "-t"], capture_output=True, timeout=20)
+    require(nginx.returncode == 0, "host nginx configuration invalid")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_mutually_exclusive_group(required=True)
@@ -166,8 +178,9 @@ def main():
         return
     os.umask(0o077)
     try:
+        host_ready(ROOT)
         release = receive(sys.stdin.buffer, ROOT)
-    except (OSError, TypeError, ValueError, KeyError) as exc:
+    except (OSError, TypeError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
         # Only locally defined validation messages are safe for the Actions log.
         message = str(exc) if isinstance(exc, Rejected) else "invalid release or host state"
         raise SystemExit(message) from None

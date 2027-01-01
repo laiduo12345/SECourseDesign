@@ -116,19 +116,25 @@ def exercise(root, images):
             "web", "api", "worker", "db"
         }
 
-        dump, = (root / "backups").glob("*.dump")
-        assert release.digest(dump) == Path(str(dump) + ".sha256").read_text().split()[0]
-        first.compose("exec", "-T", "db", "createdb", "-U", "postgres", "isolated_restore")
-        with dump.open("rb") as data:
-            first.compose("exec", "-T", "db", "pg_restore", "--exit-on-error",
-                          "--no-owner", "--no-privileges", "-U", "postgres",
-                          "-d", "isolated_restore", stdin=data)
-        restored = first.compose("exec", "-T", "db", "psql", "-X", "-qAt", "-v",
-                                 "ON_ERROR_STOP=1", "-U", "postgres", "-d",
-                                 "isolated_restore", "-c", RECORDS)
-        assert restored == before
+        upgrade, = (root / "backups").glob("*.dump")
+        containers = first.compose("ps", "-q").split()
+        with release.exclusive(root):
+            release.backup_current(root, project)
+        live, = (root / "backups").glob(f"*-{first.name}.dump")
+        assert sorted(first.compose("ps", "-q").split()) == sorted(containers)
+        for dump, database in ((upgrade, "isolated_restore"), (live, "live_restore")):
+            assert release.digest(dump) == Path(str(dump) + ".sha256").read_text().split()[0]
+            first.compose("exec", "-T", "db", "createdb", "-U", "postgres", database)
+            with dump.open("rb") as data:
+                first.compose("exec", "-T", "db", "pg_restore", "--exit-on-error",
+                              "--no-owner", "--no-privileges", "-U", "postgres",
+                              "-d", database, stdin=data)
+            restored = first.compose("exec", "-T", "db", "psql", "-X", "-qAt", "-v",
+                                     "ON_ERROR_STOP=1", "-U", "postgres", "-d", database,
+                                     "-c", RECORDS)
+            assert restored == before
         release.log("isolated-restore", compared=len(restored.splitlines()),
-                    appRollback=True, migration=first.head)
+                    appRollback=True, liveBackup=True, migration=first.head)
     finally:
         # The random project and its volume exist only in this temporary directory.
         first.compose("down", "--volumes", "--remove-orphans")

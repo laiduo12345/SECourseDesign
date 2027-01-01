@@ -133,6 +133,49 @@ class TestDeploy(unittest.TestCase):
         self.assertLess(events.index("worker"), events.index("read"))
         self.assertLess(events.index("devforum"), events.index("init"))
         self.assertNotRegex(self.logs.getvalue(), r"secret|sensitive|private backup|X{32}")
+        self.assertIn('"counts":"writers_stopped"', self.logs.getvalue())
+
+    def test_live_backup_keeps_services_running(self):
+        self.deploy_old()
+        args = ["release.py", "--root", str(self.root), "--backup-current"]
+        with patch("sys.argv", args), patch.object(os, "geteuid", return_value=0, create=True), \
+                patch.object(os, "umask"), patch.object(release, "exclusive") as lock:
+            self.assertEqual(release.main(), 0)
+            lock.assert_called_once_with(self.root)
+        self.assertActive("1-1")
+        self.assertTrue(all(cmd[0] in ("ps", "exec") for _, cmd in self.engine.history))
+        self.assertFalse(any("backend.samples.online" in cmd for _, cmd in self.engine.history))
+        backup, = (self.root / "backups").glob("*.dump")
+        self.assertEqual(Path(str(backup) + ".sha256").read_text(),
+                         f"{release.digest(backup)}  {backup.name}\n")
+        self.assertIn('"counts":"pre_dump_sample"', self.logs.getvalue())
+
+    def test_live_backup_refuses_unverified_state(self):
+        with self.assertRaisesRegex(release.Failure, "no successful"):
+            release.backup_current(self.root)
+        self.deploy_old()
+        self.engine.revision = "0006"
+        with self.assertRaisesRegex(release.Failure, "differs"):
+            release.backup_current(self.root)
+        self.engine.revision = "0005"
+        (self.root / "database-image").write_text("other")
+        with self.assertRaisesRegex(release.Failure, "image mismatch"):
+            release.backup_current(self.root)
+        (self.root / "pending.json").write_text("{}")
+        with self.assertRaisesRegex(release.Failure, "interrupted"):
+            release.backup_current(self.root)
+        self.assertFalse((self.root / "backups").exists())
+
+    def test_live_backup_requires_admin_and_separate_mode(self):
+        args = ["release.py", "--root", str(self.root), "--backup-current"]
+        with patch("sys.argv", args), patch.object(os, "geteuid", return_value=1000, create=True), \
+                patch.object(os, "umask"), patch.object(release, "exclusive") as lock:
+            self.assertEqual(release.main(), 1)
+            lock.assert_not_called()
+        with patch("sys.argv", [*args, "--release", str(self.first.path)]), \
+                patch("sys.stderr", io.StringIO()), self.assertRaises(SystemExit) as exit_code:
+            release.main()
+        self.assertEqual(exit_code.exception.code, 2)
 
     def test_stale_approval_and_rerun(self):
         self.deploy_old()

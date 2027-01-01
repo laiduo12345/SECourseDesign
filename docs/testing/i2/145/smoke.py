@@ -250,6 +250,12 @@ def check_worker(stack):
         assert sql(f"SELECT count(*) FROM {table}") == "2"
     assert sql("SELECT count(*) FROM posts WHERE resource_id IS NOT NULL") == "0"
     print("Two RSS inputs, one missing receipt recovered, no automatic publication")
+    for service in ("api", "worker", "db", "web"):
+        # Linux cgroup v2 tracks the high-water mark for this container lifetime.
+        # The restarted worker's value covers recovery, not the previous process.
+        peak = compose(*HARVEST, "exec", "-T", service, "sh", "-c",
+                       "cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo unavailable")
+        print("Container memory peak (bytes)", service, peak)
 
 
 def check_proxy(stack):

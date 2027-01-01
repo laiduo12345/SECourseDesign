@@ -24,6 +24,8 @@ sudo /usr/bin/python3 -I deploy/install.py < ci.pub
 
 ## 部署一次推送
 
+复用工作流时，调用方按名称传递两个 SSH 密钥配置，被调用方在 `workflow_call.secrets` 声明必需项。仅在受审批保护的 `deploy` 作业中读取 `devforum` 的实际值。缺少任一配置将停止传输，日志只显示缺失提示。检查两端声明及环境中的配置名称，勿打印或复制密钥到仓库级别。详见 [GitHub 的复用工作流说明](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)。
+
 1. 向 `dev` 或 `main` 推送。PR 和功能分支仅验证。检查 [application](../.github/workflows/i1.yml) 的默认与采集配置、中断恢复和回退演练是否均通过。只有成功的目标分支推送才会打包该次 Web、API 和 PostgreSQL 镜像。Worker 复用 API。产物保留 5 天。
 2. [gate](check_ci.py) 查询同一仓库、分支、提交对应的推送，确认 [design 和 postgres](../.github/workflows/verify.yml) 均成功。若检查取消、失败、缺失或等待超时，停止。已获准的部署任务会再次核对。
 3. 打开该次 Actions 运行，在 Summary 核对分支、完整提交、迁移号、三份镜像 ID、包校验值和验证链接。确认当前演示允许短暂停写，再选择 Review deployments → devforum → Approve and deploy。拒绝或保持待审均不会传包。不要沿用已过期或已被新版本替代的任务，必要时重新运行整个工作流并重新审批。发布到 main 另需遵守[发布 PR 规则](../docs/project-operation-rules.md)。

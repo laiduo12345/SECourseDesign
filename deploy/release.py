@@ -33,7 +33,7 @@ def log(event, **fields):
     print(json.dumps(dict(event=event, **fields), separators=(",", ":")), flush=True)
 
 
-def run(*args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=300, env=None):
+def run(*args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=300, env=None, raw=False):
     # Docker, compose, pg_dump and the application can include private values in
     # diagnostics. Do not interpolate argv, environment or raw output into logs.
     try:
@@ -43,6 +43,8 @@ def run(*args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=300, en
         )
     except (OSError, subprocess.SubprocessError):
         raise Failure("command failed or timed out") from None
+    if raw:
+        return result.stdout
     return result.stdout.decode().strip() if result.stdout is not None else ""
 
 
@@ -52,6 +54,33 @@ def digest(file):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             value.update(chunk)
     return value.hexdigest()
+
+
+def verified_blob(identifier):
+    """Read only content addressed by its exact digest in Docker's local store."""
+    check(re.fullmatch(r"sha256:[0-9a-f]{64}", identifier), "invalid OCI digest")
+    data = run("ctr", "-n", "moby", "content", "get", identifier, raw=True, timeout=30)
+    check("sha256:" + hashlib.sha256(data).hexdigest() == identifier, "OCI digest mismatch")
+    return json.loads(data)
+
+
+def verify_image(actual, expected, reason="image ID mismatch"):
+    # A classic Docker image ID is the config digest. Docker's containerd
+    # store can identify the same loaded image by its OCI manifest digest.
+    if actual == expected:
+        return
+    check(re.fullmatch(r"sha256:[0-9a-f]{64}", actual), reason)
+    manifest = verified_blob(actual)
+    check(manifest.get("schemaVersion") == 2 and
+          manifest.get("config", {}).get("digest") == expected, reason)
+    config = verified_blob(expected)
+    check((config.get("os"), config.get("architecture")) == ("linux", "amd64"),
+          "unexpected OCI image platform")
+    layers = json.loads(run("docker", "image", "inspect", "--format",
+                            "{{json .RootFS.Layers}}", actual))
+    check(layers and layers == config["rootfs"]["diff_ids"] and
+          len(layers) == len(manifest["layers"]), "OCI image layers differ")
+    log("verified-oci", manifest=actual, config=expected, layers=len(layers))
 
 
 @contextmanager
@@ -134,7 +163,7 @@ class Release:
             image = self.images[key]
             reference = image["tag"] if load else tag
             actual = run("docker", "image", "inspect", "--format", "{{.Id}}", reference)
-            check(actual == image["id"], "image ID mismatch")
+            verify_image(actual, image["id"])
             if key == "db":
                 pin = self.root / "database-image"
                 if first and not pin.exists():
@@ -169,8 +198,8 @@ class Release:
                 continue
             container = self.compose("ps", "-q", service)
             actual = run("docker", "inspect", "--format", "{{.Image}}", container)
-            check(actual == self.images["api" if service == "worker" else service]["id"],
-                  "running image mismatch")
+            verify_image(actual, self.images["api" if service == "worker" else service]["id"],
+                         "running image mismatch")
 
     def online(self, action):
         log("checking", action=action, release=self.name)

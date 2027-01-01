@@ -6,6 +6,7 @@ import shutil
 import sys
 
 import pytest
+import yaml
 
 from deploy import bundle, check_ci
 
@@ -13,6 +14,28 @@ from deploy import bundle, check_ci
 REPO = "laiduo12345/SECourseDesign"
 SHA = "a" * 40
 BASE = Path(__file__).resolve().parents[2]
+
+
+def test_environment_secrets_are_explicitly_passed_to_the_protected_job():
+    def workflow(name):
+        path = BASE / ".github/workflows" / name
+        return yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+    caller = workflow("i1.yml")["jobs"]["delivery"]
+    callee = workflow("deploy-i2.yml")
+    assert caller["uses"] == "./.github/workflows/deploy-i2.yml"
+    assert caller["needs"] == "application"
+    expected = {"DEPLOY_KEY": "DEVFORUM_SSH_KEY", "HOST_KEY": "DEVFORUM_KNOWN_HOSTS"}
+    references = {name: "${{ secrets." + name + " }}" for name in expected.values()}
+    assert caller.get("secrets") == references
+    required = callee["on"]["workflow_call"]["secrets"]
+    assert required == {name: {"required": "true"} for name in expected.values()}
+    protected = callee["jobs"]["deploy"]
+    assert protected["environment"]["name"] == "devforum"
+    assert protected["needs"] == "gate"
+    delivery, = [step["env"] for step in protected["steps"] if "DEPLOY_KEY" in step.get("env", {})]
+    for key, name in expected.items():
+        assert delivery[key] == references[name]
 
 
 def results(**changes):

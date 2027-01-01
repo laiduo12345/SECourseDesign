@@ -79,6 +79,9 @@ jobs:
     needs: application
     if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && !github.event.deleted
     uses: ./.github/workflows/deploy-i2.yml
+    secrets:
+      DEVFORUM_SSH_KEY: ${{ secrets.DEVFORUM_SSH_KEY }}
+      DEVFORUM_KNOWN_HOSTS: ${{ secrets.DEVFORUM_KNOWN_HOSTS }}
     with:
       checksum: ${{ needs.application.outputs.checksum }}
       artifact: ${{ needs.application.outputs.artifact }}

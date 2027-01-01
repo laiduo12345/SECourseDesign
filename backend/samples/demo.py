@@ -99,12 +99,17 @@ def populate(db, password):
         raise RuntimeError(
             "请通过标准输入或 DEVFORUM_SEED_PASSWORD 提供至少 8 位的单行口令"
         )
+    return populate_accounts(db, lambda login: password)
+
+
+def populate_accounts(db, password_for):
+    """Share the same baseline with the independently provisioned online accounts."""
     script(db, "01_base.sql")
     hasher = PasswordHasher(memory_cost=19456, time_cost=2, parallelism=1)
     logins = db.scalars(text("SELECT login FROM demo_people")).all()
     db.execute(
         text("UPDATE demo_people SET password_hash=:hash WHERE login=:login"),
-        [{"hash": hasher.hash(password), "login": login} for login in logins],
+        [{"hash": hasher.hash(password_for(login)), "login": login} for login in logins],
     )
     for name in (
         "02_members.sql",

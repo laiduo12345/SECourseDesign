@@ -1,13 +1,18 @@
-name: I1 application
+name: DevForum application
 on:
   push:
   pull_request:
     branches: [dev, main]
 permissions:
   contents: read
+  actions: read
 jobs:
   application:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      checksum: ${{ steps.package.outputs.checksum }}
+      artifact: ${{ steps.publish.outputs.artifact-id }}
     services:
       postgres:
         image: postgres:18
@@ -18,8 +23,13 @@ jobs:
         options: --health-cmd "pg_isready -U postgres" --health-interval 3s --health-retries 20
     env:
       TEST_DATABASE_URL: postgresql+psycopg://postgres:ci-only@localhost/devforum_test
+      DEVFORUM_API_IMAGE: devforum-api:${{ github.sha }}
+      DEVFORUM_WEB_IMAGE: devforum-web:${{ github.sha }}
+      DEVFORUM_DB_IMAGE: devforum-db:${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -27,11 +37,11 @@ jobs:
         with:
           node-version: 24
       - name: Install backend dependencies
-        run: python -m pip install -r backend/requirements-dev.txt
+        run: python -m pip install -r backend/requirements-dev.txt 'cryptography>=42'
       - name: Validate deployment and load the real API
         run: python -m deploy.check_compose
       - name: Backend and contract tests
-        run: python -m pytest -q backend/tests
+        run: python -m pytest -q backend/tests deploy/tests
       - name: Web tests and production build
         working-directory: frontend
         run: |
@@ -40,7 +50,35 @@ jobs:
           git diff --exit-code -- src/api/schema.d.ts
           npm test
           npm run build
-      - name: Build API image
-        run: docker build -f deploy/api.Dockerfile -t devforum-api:ci .
-      - name: Build Web image
-        run: docker build -f deploy/web.Dockerfile -t devforum-web:ci .
+      - name: Build once and pin the PostgreSQL image used by this run
+        run: |
+          docker build -f deploy/api.Dockerfile -t "$DEVFORUM_API_IMAGE" .
+          docker build -f deploy/web.Dockerfile -t "$DEVFORUM_WEB_IMAGE" .
+          docker tag postgres:18 "$DEVFORUM_DB_IMAGE"
+      - name: Default, harvest, interrupted worker and shared nginx
+        run: python -u docs/testing/i2/145/smoke.py
+      - name: Isolated backup, restore and failed update
+        run: |
+          python -m deploy.tests.drill --api "$DEVFORUM_API_IMAGE" \
+            --web "$DEVFORUM_WEB_IMAGE" --db "$DEVFORUM_DB_IMAGE"
+      - name: Seal the tested images
+        id: package
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && !github.event.deleted
+        run: python -m deploy.bundle --build "$RUNNER_TEMP/devforum.bin"
+      - name: Retain the exact deployment payload for approval
+        id: publish
+        if: steps.package.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: devforum-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/devforum.bin
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+  delivery:
+    needs: application
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && !github.event.deleted
+    uses: ./.github/workflows/deploy-i2.yml
+    with:
+      checksum: ${{ needs.application.outputs.checksum }}
+      artifact: ${{ needs.application.outputs.artifact }}

@@ -2,7 +2,14 @@
 
 [部署图](../models/detail/deployment.svg) · [网络与恢复设计](../docs/detail/deployment.md) · [浏览器验收](../docs/testing/i1/72/README.md)
 
-以下命令在仓库根目录执行。基础服务为 Nginx、FastAPI 和 PostgreSQL 18。已有站点请直接看[常规配置](#常规配置)。
+以下命令在仓库根目录执行。基础服务为 Nginx、FastAPI 和 PostgreSQL 18。独占 443 的站点参见[常规配置](#常规配置)。
+
+## I2 共用演示站
+
+1. 在获授权的主机上按[共用 Nginx](SERVER.md)确认资源、DNS、TLS 和现有站点，按[审批和交付](DELIVERY.md)安装接收入口。两条分支共用一个项目和一个持久卷。
+2. 推送到 `dev` 或 `main` 并通过全部检查。在 Actions 核对这一次构建的版本，批准部署后由 GitHub 将镜像直传到主机。PR 不会申请部署。
+3. 按[线上演示数据](SAMPLES.md)核对首次初始化、固定源和六个真实来源。按[备份和回退](RECOVERY.md)保留第一份转储并下载至个人电脑。
+4. 在 [#145 验收记录](../docs/testing/i2/145/README.md)中区分隔离演练和真实部署。线上库严禁使用下文的本机重置和独立测试命令。
 
 <a id="local-demo"></a>
 

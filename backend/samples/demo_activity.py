@@ -59,6 +59,9 @@ class Activity:
     def run(self):
         self.links()
         self.discussions()
+        self.close_sessions()
+
+    def close_sessions(self):
         # Temporary sessions must never survive the import.
         for token in self.tokens.values():
             self.db.execute(

@@ -1,0 +1,30 @@
+# Unchanged API, Web and Worker images with disposable credentials and a local fixture.
+services:
+  db:
+    image: ${DEVFORUM_DB_IMAGE:-postgres:18}
+    pull_policy: never
+  api:
+    image: ${DEVFORUM_API_IMAGE}
+    build: !reset null
+  web:
+    image: ${DEVFORUM_WEB_IMAGE}
+    build: !reset null
+    pull_policy: never
+    ports: !override ["127.0.0.1:${SMOKE_PORT}:443"]
+    volumes: !override
+      - ${SMOKE_TLS}:/etc/nginx/tls:ro
+  worker:
+    image: ${DEVFORUM_API_IMAGE}
+  fixture:
+    profiles: [harvest]
+    image: ${DEVFORUM_API_IMAGE}
+    pull_policy: never
+    networks: [egress]
+    command: ["python", "-m", "tools.feed_fixture_server", "--host", "0.0.0.0", "--port", "8001"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost',8001),timeout=1).close()"]
+      interval: 2s
+      retries: 15
+networks:
+  egress:
+    internal: true

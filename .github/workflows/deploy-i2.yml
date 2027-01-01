@@ -1,0 +1,81 @@
+name: DevForum deployment
+on:
+  workflow_call:
+    inputs:
+      checksum:
+        type: string
+        required: true
+      artifact:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  gate:
+    if: github.event_name == 'push' && github.repository == 'laiduo12345/SECourseDesign' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+      - name: Confirm design and postgres for the tested push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKSUM: ${{ inputs.checksum }}
+          ARTIFACT: ${{ inputs.artifact }}
+        run: python3 -m deploy.check_ci
+  deploy:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment:
+      name: devforum
+      url: https://devforum.wyrnm.top
+    concurrency:
+      group: devforum-shared-host
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+      - name: Fetch only the artifact selected for this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/delivery
+          digest-mismatch: error
+      - name: Recheck CI and payload after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKSUM: ${{ inputs.checksum }}
+          ARTIFACT: ${{ inputs.artifact }}
+        run: |
+          python3 -m deploy.check_ci --approved
+          printf '%s  %s\n' "$CHECKSUM" "$RUNNER_TEMP/delivery/devforum.bin" | sha256sum -c -
+      - name: Send the approved bundle to the fixed receiver
+        env:
+          DEPLOY_KEY: ${{ secrets.DEVFORUM_SSH_KEY }}
+          HOST_KEY: ${{ secrets.DEVFORUM_KNOWN_HOSTS }}
+          HOST: ${{ vars.DEVFORUM_HOST }}
+          PORT: ${{ vars.DEVFORUM_SSH_PORT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$HOST_KEY" || exit 1
+          [[ "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ && "$PORT" =~ ^[0-9]{1,5}$ ]] || exit 1
+          directory=$(mktemp -d)
+          trap 'rm -f "$directory/key" "$directory/known_hosts"; rmdir "$directory"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$directory/key"
+          printf '%s\n' "$HOST_KEY" > "$directory/known_hosts"
+          unset DEPLOY_KEY HOST_KEY
+          ssh -F /dev/null -T -p "$PORT" -i "$directory/key" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            -o UserKnownHostsFile="$directory/known_hosts" -o ForwardAgent=no \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
+            "devforum-deploy@$HOST" receive < "$RUNNER_TEMP/delivery/devforum.bin"

@@ -1,0 +1,23 @@
+# Apply after #141's fixture and the server overlay. The outer TLS proxy is test-only.
+services:
+  worker:
+    restart: "no"
+  fixture:
+    image: ${DEVFORUM_API_IMAGE}
+  proxy:
+    image: ${DEVFORUM_WEB_IMAGE}
+    pull_policy: never
+    ports: ["127.0.0.1:${SMOKE_PORT}:443"]
+    volumes:
+      - ${SMOKE_TLS}:/etc/letsencrypt/live/devforum.wyrnm.top:ro
+      - ${SMOKE_PROXY}:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      edge:
+        ipv4_address: ${DEVFORUM_PROXY_IP}
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 2s
+      retries: 12

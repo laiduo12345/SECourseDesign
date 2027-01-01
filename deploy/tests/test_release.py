@@ -1,4 +1,5 @@
 """Exercise the host's failure paths with a deterministic Docker boundary."""
+import hashlib
 import io
 import json
 import os
@@ -9,6 +10,53 @@ from pathlib import Path
 from unittest.mock import patch
 
 from deploy import release
+
+
+class TestImageIdentity(unittest.TestCase):
+    def setUp(self):
+        self.store = {}
+        self.layers = ["sha256:" + s * 64 for s in ("a", "b")]
+        self.config = self.add({"os": "linux", "architecture": "amd64",
+                                "rootfs": {"diff_ids": list(self.layers)}})
+        self.manifest = self.add({"schemaVersion": 2, "config": {"digest": self.config},
+                                  "layers": [{}, {}]})
+
+    def add(self, obj):
+        data = json.dumps(obj).encode() + b"\n"
+        digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        self.store[digest] = data
+        return digest
+
+    def local(self, *args, **kwargs):
+        if args[0] == "ctr":
+            self.assertEqual(args[:-1], ("ctr", "-n", "moby", "content", "get"))
+            self.assertTrue(kwargs["raw"])
+            return self.store[args[-1]]
+        self.assertEqual(args[-1], self.manifest)
+        return json.dumps(self.layers)
+
+    def test_classic_store_does_not_require_ctr(self):
+        with patch.object(release, "run") as call:
+            release.verify_image(self.config, self.config)
+            call.assert_not_called()
+
+    def test_containerd_verified_by_config_and_ordered_layers(self):
+        with patch.object(release, "run", self.local):
+            release.verify_image(self.manifest, self.config)
+            self.layers.reverse()
+            with self.assertRaisesRegex(release.Failure, "layers differ"):
+                release.verify_image(self.manifest, self.config)
+
+    def test_wrong_image_or_corrupted_blob_is_rejected(self):
+        with patch.object(release, "run", self.local):
+            with self.assertRaisesRegex(release.Failure, "image ID mismatch"):
+                release.verify_image(self.manifest, "sha256:" + "f" * 64)
+            for identifier in (self.manifest, self.config):
+                before = self.store[identifier]
+                self.store[identifier] = before.rstrip()
+                with self.assertRaisesRegex(release.Failure, "digest mismatch"):
+                    release.verify_image(self.manifest, self.config)
+                self.store[identifier] = before
 
 
 class Engine:

@@ -469,8 +469,8 @@ async function submitDecide() {
     <template v-else>
       <nav aria-label="外链管理">
         <button :aria-pressed="!importing && !deciding" @click="importing=false; deciding=false">待审核</button>
-        <button :aria-pressed="importing" :disabled="!!decisionAttempt || decisionBusy" @click="importing=true; deciding=false">批量收录</button>
         <button :aria-pressed="deciding" :disabled="importing || !!decisionAttempt || decisionBusy" @click="importing=false; toggleDecide()">批量审核</button>
+        <button :aria-pressed="importing" :disabled="!!decisionAttempt || decisionBusy" @click="importing=true; deciding=false">批量收录</button>
       </nav>
       <p v-if="catalogError" class="error" role="alert">
         板块加载失败。{{ catalogError }} <button type="button" @click="loadBoards">重试板块加载</button>

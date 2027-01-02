@@ -22,6 +22,7 @@ export const router = createRouter({
     { path: '/receipts', name: 'receipts', component: () => import('../views/ReceiptsView.vue'), meta: { memberOnly: true } },
     { path: '/receipts/drafts/:draftId([1-9][0-9]*)', name: 'draft-receipts', component: () => import('../views/ReceiptsView.vue'), props: true, meta: { memberOnly: true } },
     { path: '/receipts/:receiptId([1-9][0-9]*)', name: 'receipt', component: () => import('../views/ReceiptView.vue'), props: true, meta: { memberOnly: true } },
+    { path: '/admin/harvest', name: 'harvest-admin', component: () => import('../views/HarvestView.vue'), meta: { memberOnly: true } },
     { path: '/admin/intake', name: 'intake-admin', component: () => import('../views/IntakeAdminView.vue'), meta: { memberOnly: true } },
     { path: '/sources', name: 'sources', component: () => import('../views/SourcesView.vue'), meta: { memberOnly: true } },
     { path: '/members/:memberId([1-9][0-9]*)', name: 'member', component: () => import('../views/MemberView.vue'), props: true },

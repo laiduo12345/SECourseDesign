@@ -438,9 +438,11 @@ async function submitDecide() {
   decideError.value = ''
   const body: Schema['BatchDecisions'] = { items: items.map(c => {
     const pick = choices.value[c.candidateId]
-    const decision: Schema['IntakeDecision'] = pick.action === 'link'
-      ? { action: pick.action, resourceId: pick.target, reason: pick.reason }
-      : { action: pick.action, reason: pick.reason }
+    // 前面的校验已保证 pick.action 非空，这里收窄到合法动作。
+    const action = pick.action as 'approve' | 'link' | 'return'
+    const decision: Schema['IntakeDecision'] = action === 'link'
+      ? { action: action, resourceId: pick.target, reason: pick.reason }
+      : { action: action, reason: pick.reason }
     return { candidateId: c.candidateId, version: c.version, decision }
   }) }
   try {

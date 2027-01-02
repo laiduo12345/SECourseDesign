@@ -71,6 +71,33 @@ const receiptError = ref('')
 const receiptBusy = ref(false)
 const relatedIds = ref<string[]>([])
 
+// —— 补全候选信息（completeCandidate）——
+const completing = ref(false)
+const editTitle = ref('')
+const editSummary = ref('')
+const editOriginalUrl = ref('')
+const editBoardId = ref('')
+const editSource = ref('')
+const editAttribution = ref('')
+const completeBusy = ref(false)
+const completeError = ref('')
+const completeInvalid = ref(false)
+
+// —— 批量审核（batchDecide）——
+const deciding = ref(false)
+const selectedIds = ref<Set<string>>(new Set())
+const choices = ref<Record<string, { action: Choice; target: string; reason: string }>>({})
+function choice(id: string) {
+  if (!choices.value[id]) choices.value[id] = { action: '', target: '', reason: '' }
+  return choices.value[id]
+}
+function decideResultText(r: Schema['BatchDecisionResult']['items'][number]) {
+  return 'receiptId' in r.result ? '已处理 · 回执 #' + r.result.receiptId : r.result.message
+}
+const decideBusy = ref(false)
+const decideError = ref('')
+const decideResults = ref<Schema['BatchDecisionResult']['items']>([])
+
 function hasAccess(version: number) {
   return admin.value && version === accessVersion
 }
@@ -166,6 +193,11 @@ watch(admin, granted => {
   boards.value = []
   catalogError.value = queueError.value = batchError.value = decisionError.value = receiptError.value = ''
   reason.value = target.value = selectionNotice.value = ''
+  completing.value = deciding.value = false
+  selectedIds.value = new Set()
+  choices.value = {}
+  decideResults.value = []
+  completeError.value = decideError.value = ''
   invalidField.value = undefined
   batchReason.value = ''
   batchAttempt.value = undefined
@@ -217,6 +249,7 @@ function remember() {
 }
 function choose(candidate: Candidate) {
   remember()
+  completing.value = false
   selectionNotice.value = ''
   const prior = drafts.get(candidate.candidateId)
   selected.value = candidate
@@ -332,6 +365,98 @@ async function decide(confirmed = false) {
     if (hasAccess(version)) decisionBusy.value = false
   }
 }
+
+function openComplete() {
+  const candidate = selected.value
+  if (!candidate) return
+  editTitle.value = candidate.title ?? ''
+  editSummary.value = candidate.summary ?? ''
+  editOriginalUrl.value = candidate.originalUrl ?? ''
+  editBoardId.value = candidate.boardId ?? ''
+  editSource.value = candidate.source ?? ''
+  editAttribution.value = candidate.attribution ?? ''
+  completeError.value = ''
+  completeInvalid.value = false
+  completing.value = true
+}
+
+async function submitComplete() {
+  const candidate = selected.value
+  if (!admin.value || !candidate || completeBusy.value) return
+  completeInvalid.value = editOriginalUrl.value !== '' && !/^https?:\/\/\S+$/.test(editOriginalUrl.value)
+  if (completeInvalid.value) return
+  const version = accessVersion
+  completeBusy.value = true
+  completeError.value = ''
+  const body: Schema['CandidateEdit'] = { version: candidate.version, title: editTitle.value, boardId: editBoardId.value }
+  if (editSummary.value) body.summary = editSummary.value
+  if (editOriginalUrl.value) body.originalUrl = editOriginalUrl.value
+  if (editSource.value) body.source = editSource.value
+  if (editAttribution.value) body.attribution = editAttribution.value
+  try {
+    await apiRequest('/candidates/' + candidate.candidateId, writeOptions('PUT', body, crypto.randomUUID()))
+    if (!hasAccess(version)) return
+    completing.value = false
+    await loadQueue(activeCursor.value)
+  } catch (e) {
+    if (rejectAccess(e, version)) return
+    completeError.value = explain(e)
+  } finally {
+    if (hasAccess(version)) completeBusy.value = false
+  }
+}
+
+function toggleSelect(id: string) {
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = next
+}
+
+function toggleDecide() {
+  deciding.value = !deciding.value
+  if (!deciding.value) {
+    selectedIds.value = new Set()
+    choices.value = {}
+    decideError.value = ''
+    decideResults.value = []
+  }
+}
+
+async function submitDecide() {
+  if (!admin.value || decideBusy.value) return
+  const items = candidates.value.filter(c => selectedIds.value.has(c.candidateId))
+  if (!items.length) { decideError.value = '请先选择候选。'; return }
+  for (const c of items) {
+    const pick = choices.value[c.candidateId]
+    if (!pick || !pick.action) { decideError.value = '请为每个选中候选选择动作。'; return }
+    if (pick.action === 'link' && !/^[1-9][0-9]*$/.test(pick.target)) { decideError.value = '关联动作需要填写有效的原文编号。'; return }
+    if (pick.action !== 'approve' && !pick.reason) { decideError.value = '退回或关联需要填写理由。'; return }
+  }
+  const version = accessVersion
+  decideBusy.value = true
+  decideError.value = ''
+  const body: Schema['BatchDecisions'] = { items: items.map(c => {
+    const pick = choices.value[c.candidateId]
+    const decision: Schema['IntakeDecision'] = pick.action === 'link'
+      ? { action: pick.action, resourceId: pick.target, reason: pick.reason }
+      : { action: pick.action, reason: pick.reason }
+    return { candidateId: c.candidateId, version: c.version, decision }
+  }) }
+  try {
+    const result = await apiRequest<Schema['BatchDecisionResult']>('/candidate-decisions', writeOptions('POST', body, crypto.randomUUID()))
+    if (!hasAccess(version)) return
+    decideResults.value = result.items
+    selectedIds.value = new Set()
+    choices.value = {}
+    await loadQueue(activeCursor.value)
+  } catch (e) {
+    if (rejectAccess(e, version)) return
+    decideError.value = explain(e)
+  } finally {
+    if (hasAccess(version)) decideBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -343,8 +468,9 @@ async function decide(confirmed = false) {
     </p>
     <template v-else>
       <nav aria-label="外链管理">
-        <button :aria-pressed="!importing" @click="importing=false">待审核</button>
-        <button :aria-pressed="importing" :disabled="!!decisionAttempt || decisionBusy" @click="importing=true">批量收录</button>
+        <button :aria-pressed="!importing && !deciding" @click="importing=false; deciding=false">待审核</button>
+        <button :aria-pressed="importing" :disabled="!!decisionAttempt || decisionBusy" @click="importing=true; deciding=false">批量收录</button>
+        <button :aria-pressed="deciding" :disabled="importing || !!decisionAttempt || decisionBusy" @click="importing=false; toggleDecide()">批量审核</button>
       </nav>
       <p v-if="catalogError" class="error" role="alert">
         板块加载失败。{{ catalogError }} <button type="button" @click="loadBoards">重试板块加载</button>
@@ -383,6 +509,48 @@ async function decide(confirmed = false) {
             <li v-for="receipt in batchResults" :key="receipt.receiptId"><ReceiptSummary :receipt="receipt" /></li>
           </ol>
         </section>
+      </section>
+
+      <section v-else-if="deciding" class="panel batch" aria-labelledby="batch-decide-heading">
+        <h2 id="batch-decide-heading">批量审核</h2>
+        <p class="muted">勾选候选，为每项选择动作后提交。</p>
+        <ul class="batch-list">
+          <li v-for="item in candidates" :key="item.candidateId">
+            <label>
+              <input type="checkbox" :checked="selectedIds.has(item.candidateId)" @change="toggleSelect(item.candidateId)" />
+              #{{ item.candidateId }} · {{ item.title || '未填写标题' }}
+            </label>
+          </li>
+        </ul>
+        <p v-if="!candidates.length" class="muted">当前没有待审核候选。</p>
+        <div v-for="c in candidates.filter(c => selectedIds.has(c.candidateId))" :key="'choice-' + c.candidateId" class="batch-choice">
+          <strong>#{{ c.candidateId }} · {{ c.title || '未填写标题' }}</strong>
+          <label>动作
+            <select v-model="choice(c.candidateId).action">
+              <option disabled value="">请选择动作</option>
+              <option value="approve">通过并发布</option>
+              <option value="link">关联已有原文</option>
+              <option value="return">退回</option>
+            </select>
+          </label>
+          <label v-if="choice(c.candidateId).action === 'link'">原文编号
+            <input v-model="choice(c.candidateId).target" inputmode="numeric" />
+          </label>
+          <label>理由
+            <textarea v-model="choice(c.candidateId).reason" rows="2"></textarea>
+          </label>
+        </div>
+        <div class="actions">
+          <button class="primary" type="button" :disabled="!selectedIds.size || decideBusy" @click="submitDecide()">提交批量审核</button>
+        </div>
+        <p v-if="decideBusy" class="muted" role="status">正在提交…</p>
+        <p v-if="decideError" class="error" role="alert">{{ decideError }}</p>
+        <ul v-if="decideResults.length" class="batch-results">
+          <li v-for="r in decideResults" :key="r.candidateId">
+            <strong>候选 #{{ r.candidateId }}</strong>
+            <span :class="{ error: !('receiptId' in r.result) }">{{ decideResultText(r) }}</span>
+          </li>
+        </ul>
       </section>
 
       <template v-else>
@@ -425,6 +593,28 @@ async function decide(confirmed = false) {
               <span v-if="selected.sourceId">{{ sources.find(s=>s.id===selected?.sourceId)?.name || '内容源 #' + selected.sourceId }}</span>
             </div>
             <h2 id="decision-heading" ref="decisionHeading" tabindex="-1">{{ selected.title || '未填写标题' }}</h2>
+            <button type="button" class="plain" :disabled="!!decisionAttempt" @click="completing ? (completing = false) : openComplete()">{{ completing ? '收起补全' : '补全信息' }}</button>
+            <div v-if="completing" class="complete">
+              <label>标题 <input v-model.trim="editTitle" required /></label>
+              <label>摘要 <textarea v-model.trim="editSummary" rows="2"></textarea></label>
+              <label>原文地址
+                <input v-model.trim="editOriginalUrl" type="url" placeholder="https://…" :aria-invalid="completeInvalid" @input="completeInvalid = false" />
+                <span v-if="completeInvalid" class="error">请输入有效的 http(s) 地址。</span>
+              </label>
+              <label>板块
+                <select v-model="editBoardId">
+                  <option value="">未指定</option>
+                  <option v-for="board in boards" :key="board.id" :value="board.id">{{ board.name }}</option>
+                </select>
+              </label>
+              <label>来源 <input v-model.trim="editSource" /></label>
+              <label>署名 <input v-model.trim="editAttribution" /></label>
+              <div class="actions">
+                <button class="primary" type="button" :disabled="completeBusy" @click="submitComplete()">保存补全</button>
+              </div>
+              <p v-if="completeBusy" class="muted" role="status">正在保存…</p>
+              <p v-if="completeError" class="error" role="alert">{{ completeError }}</p>
+            </div>
             <a v-if="origin(selected.originalUrl)" :href="selected.originalUrl" target="_blank" rel="noopener noreferrer nofollow">
               {{ origin(selected.originalUrl) }} · 阅读原文 ↗
             </a>
@@ -546,4 +736,13 @@ dialog blockquote { margin: 16px 0; padding: 12px; background: var(--subtle); ma
   .back { display: block; margin-bottom: 14px }
   .review h2 { font-size: 19px }
 }
+.complete, .batch { display: grid; gap: 14px; margin-top: 14px }
+.complete label, .batch-choice label { display: grid; gap: 6px; font-weight: 600 }
+.batch-choice { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; margin-top: 10px }
+.batch-list { margin: 0; padding: 0; list-style: none }
+.batch-list li { padding: 6px 0 }
+.batch-list label { display: flex; gap: 8px; align-items: center; font-weight: 400 }
+.batch-results { margin: 0; padding: 0; list-style: none }
+.batch-results li { padding: 8px 0; border-top: 1px solid var(--line); display: grid; gap: 4px }
+.batch-results li:first-child { border-top: 0 }
 </style>

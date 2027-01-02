@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { usePostFilters } from '../components/usePostFilters'
 import { apiRequest, explain, type Schema } from '../api/client'
 import { useSession } from '../session'
 import Avatar from '../components/Avatar.vue'
@@ -155,6 +156,10 @@ function clear() {
 function toggle(key: 'tag' | 'boardId' | 'source', value: string) {
   apply({ [key]: form[key] === value ? '' : value })
 }
+const { undoIds, pendingId, filterError, setIgnored } = usePostFilters(() => {
+  // Only refresh the current query. An old list must never navigate away from a detail page.
+  if (route.name === 'home' && ['featured', 'following'].includes(applied.entry)) void load()
+})
 function switchEntry(entry: string) {
   const external = entry === 'external'
   apply({ entry: external ? 'latest' : entry, kind: external ? 'external' : '', source: '', sort: 'latest' })
@@ -222,6 +227,15 @@ void catalogLoad()
           </button>
           <button class="plain" @click="clear">清除全部</button>
         </div>
+        <div v-if="session.memberId && form.entry === 'featured'" aria-live="polite">
+          <div v-for="id in undoIds" :key="id" class="chips">
+            已从你的推荐中移除帖子 #{{ id }}
+            <button type="button" class="plain undo" :disabled="!!pendingId" @click="setIgnored(id, false)">
+              {{ pendingId === id ? '正在撤销…' : '撤销' }}
+            </button>
+          </div>
+          <p v-if="filterError" class="chips error" role="alert">{{ filterError }}</p>
+        </div>
         <ul ref="results" class="results" tabindex="-1" :aria-label="'帖子列表第 ' + page + ' 页'">
           <li v-for="item in items" :key="item.id">
             <RouterLink v-if="item.authorId" :to="'/members/' + item.authorId" tabindex="-1" aria-hidden="true">
@@ -244,6 +258,13 @@ void catalogLoad()
                 <time :datetime="item.publishedAt" :title="dateText(item.publishedAt)">{{ shortDate(item.publishedAt) }}</time>
               </div>
               <p v-if="item.excerpt" class="excerpt">{{ excerpt(item.excerpt) }}</p>
+              <template v-if="form.entry === 'featured'">
+                <p v-if="item.featureReason" class="reason">入选理由　{{ item.featureReason }}</p>
+                <button v-if="session.memberId && !undoIds.includes(item.id)" class="plain ignore" type="button"
+                  :disabled="!!pendingId" @click="setIgnored(item.id, true)">
+                  {{ pendingId === item.id ? '正在移除…' : '不感兴趣' }}
+                </button>
+              </template>
               <div class="tags" v-if="item.tags.length">
                 <button v-for="tag in item.tags" :key="tag" :aria-pressed="form.tag === tag" @click="toggle('tag', tag)"># {{ tag }}</button>
               </div>
@@ -290,3 +311,9 @@ void catalogLoad()
     </div>
   </main>
 </template>
+
+<style scoped>
+.reason { margin-top: 8px; color: var(--text); font-size: 14px }
+.ignore { margin-top: 6px; color: var(--muted); font-size: 13px }
+.undo { color: var(--blue) }
+</style>

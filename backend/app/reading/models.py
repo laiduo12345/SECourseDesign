@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from ..drafts.models import OriginalUrl, Version
@@ -69,6 +69,14 @@ class VoteResult(BaseModel, extra="forbid"):
     submissionId: Identifier | Absent = None
     status: Literal["personal", "pending", "effective", "excluded", "inactive", "none"]
     acceptedAt: datetime | Absent = None
+
+    @field_validator("acceptedAt")
+    @classmethod
+    def accepted_at_utc(cls, value: datetime | None) -> datetime | None:
+        # A vote read back from PostgreSQL must match its original receipt.
+        if value is not None and value.tzinfo is not None:
+            return value.astimezone(UTC)
+        return value
 
 
 class Post(BaseModel, extra="forbid"):

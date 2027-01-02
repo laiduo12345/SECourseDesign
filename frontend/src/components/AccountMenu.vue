@@ -39,6 +39,7 @@ watch(() => [route.fullPath, session.memberId], () => { open.value = false })
       <RouterLink :to="'/members/' + session.memberId">我的主页</RouterLink>
       <RouterLink to="/drafts">草稿箱</RouterLink>
       <RouterLink to="/receipts">我的推荐回执</RouterLink>
+      <RouterLink to="/sources">内容源</RouterLink>
       <RouterLink to="/inbox">消息与举报</RouterLink>
       <RouterLink v-if="session.staff" to="/inbox#governance">举报管理</RouterLink>
       <RouterLink v-if="session.roles.includes('admin')" to="/admin/intake">外链管理</RouterLink>

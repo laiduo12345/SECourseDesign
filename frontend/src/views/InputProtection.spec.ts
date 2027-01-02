@@ -41,7 +41,7 @@ it('checks drafts before ending the session and lets the member cancel logout', 
   const router = createRouter({ history:createMemoryHistory(), routes:[
     {path:'/',name:'home',component:{template:'<main>首页</main>'}},
     {path:'/submit',name:'submit',component:DraftView,meta:{memberOnly:true}},
-    ...['login','register','drafts','receipts','inbox','members/2'].map(path => ({
+    ...['login','register','drafts','receipts','sources','inbox','members/2'].map(path => ({
       path:'/'+path, component:{template:'<main />'},
     })),
   ]})
@@ -157,7 +157,7 @@ it('keeps drafts behind a recovery dialog only for the same member', async () =>
   const router = createRouter({ history:createMemoryHistory(), routes:[
     {path:'/',name:'home',component:{template:'<main/>'}},
     {path:'/submit',name:'submit',component:DraftView,meta:{memberOnly:true}},
-    ...['login','register','drafts','receipts','inbox','members/:memberId'].map(path => ({
+    ...['login','register','drafts','receipts','sources','inbox','members/:memberId'].map(path => ({
       path:'/'+path, component:{template:'<main />'},
     })),
   ]})

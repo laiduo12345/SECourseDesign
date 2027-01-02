@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, reactive, ref, watch, type Ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import { apiRequest, explain, type Schema } from '../api/client'
+import { apiRequest, explain, writeOptions, type Schema } from '../api/client'
 import { useSession } from '../session'
 import Avatar from '../components/Avatar.vue'
 import PageNav from '../components/PageNav.vue'
@@ -155,6 +155,15 @@ function clear() {
 function toggle(key: 'tag' | 'boardId' | 'source', value: string) {
   apply({ [key]: form[key] === value ? '' : value })
 }
+async function ignore(item: Schema['PostSummary']) {
+  // 不感兴趣：仅过滤本人的推荐和关注展示（UC-11）。
+  try {
+    await apiRequest('/me/filters/' + item.id, writeOptions('PUT', undefined, crypto.randomUUID()))
+    await load()
+  } catch (e) {
+    error.value = explain(e)
+  }
+}
 function switchEntry(entry: string) {
   const external = entry === 'external'
   apply({ entry: external ? 'latest' : entry, kind: external ? 'external' : '', source: '', sort: 'latest' })
@@ -244,6 +253,8 @@ void catalogLoad()
                 <time :datetime="item.publishedAt" :title="dateText(item.publishedAt)">{{ shortDate(item.publishedAt) }}</time>
               </div>
               <p v-if="item.excerpt" class="excerpt">{{ excerpt(item.excerpt) }}</p>
+              <p v-if="form.entry === 'featured' && item.recommendedBy" class="reason">由 {{ item.recommendedBy }} 推荐入选</p>
+              <button v-if="form.entry === 'featured' && session.memberId" class="plain ignore" type="button" @click="ignore(item)">不感兴趣</button>
               <div class="tags" v-if="item.tags.length">
                 <button v-for="tag in item.tags" :key="tag" :aria-pressed="form.tag === tag" @click="toggle('tag', tag)"># {{ tag }}</button>
               </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ApiError, apiRequest, explain, isWriteRejected, writeOptions, type Schema } from '../api/client'
+import CandidateBatch from '../components/CandidateBatch.vue'
 import ReceiptSummary from '../components/ReceiptSummary.vue'
 import { useSession } from '../session'
 
@@ -38,7 +39,7 @@ const opened = ref(false)
 const confirmation = ref<HTMLDialogElement>()
 const actions = {approve:'通过并发布', link:'关联已有原文', return:'退回'}
 type Choice = keyof typeof actions | ''
-const drafts = new Map<string,{action:Choice;target:string;reason:string}>()
+const drafts = new Map<string,{version:number;action:Choice;target:string;reason:string}>()
 const action = ref<Choice>('')
 const sources = ref<Schema['Catalog']['sources']>([])
 function board(id?:string) {
@@ -71,6 +72,42 @@ const receiptError = ref('')
 const receiptBusy = ref(false)
 const relatedIds = ref<string[]>([])
 
+// —— 补全候选信息（completeCandidate）——
+const completing = ref(false)
+const editTitle = ref('')
+const editSummary = ref('')
+const editOriginalUrl = ref('')
+const editBoardId = ref('')
+const editSource = ref('')
+const editAttribution = ref('')
+const completeBusy = ref(false)
+const completeError = ref('')
+const completeInvalid = ref(false)
+
+const editBase = ref<Candidate>()
+const completeAttempt = ref<WriteAttempt<Schema['CandidateEdit']>>()
+const editLocked = computed(() => completeBusy.value || !!completeAttempt.value)
+const outdated = computed(() => completing.value && (
+  editBase.value?.candidateId !== selected.value?.candidateId ||
+  editBase.value?.version !== selected.value?.version
+))
+const deciding = ref(false)
+const batchLocked = ref(false)
+
+function afterBatch(ids: string[]) {
+  for (const id of ids) drafts.delete(id)
+  candidates.value = candidates.value.filter(c => !ids.includes(c.candidateId))
+  if (selected.value && ids.includes(selected.value.candidateId)) {
+    selected.value = undefined
+    opened.value = completing.value = false
+  }
+  void loadQueue()
+}
+
+function denyBatch(e: ApiError) {
+  rejectAccess(e, accessVersion)
+}
+
 function hasAccess(version: number) {
   return admin.value && version === accessVersion
 }
@@ -89,16 +126,22 @@ function rejectAccess(e: unknown, version: number) {
 function reconcileSelection() {
   // A lost decision response can itself explain why the candidate disappeared.
   // Keep that exact request available for idempotent replay, never a new decision.
-  if (decisionAttempt.value) return
+  if (decisionAttempt.value || completeAttempt.value) return
   confirmation.value?.close()
   if (!selected.value) {
     if (candidates.value.length && !decisionResults.value.length) choose(candidates.value[0])
     return
   }
-  const id = selected.value.candidateId
+  const { candidateId: id, version } = selected.value
   remember()
   selected.value = candidates.value.find(item => item.candidateId === id)
+  if (selected.value?.version !== version) {
+    drafts.delete(id)
+    action.value = reason.value = target.value = ''
+    selectionNotice.value = '候选 #' + id + ' 的资料已更新，请重新核对原文和匹配依据。'
+  }
   if (!selected.value) {
+    completing.value = false
     // A new arrival can move an unresolved item onto another cursor page.
     opened.value = false
     selectionNotice.value = '候选 #' + id + ' 已不在当前待审列表，请重新选择。'
@@ -136,6 +179,7 @@ async function loadQueue(cursor = activeCursor.value): Promise<void> {
       return
     }
     if (cursor !== activeCursor.value && !decisionAttempt.value) {
+      completing.value = false
       remember()
       selected.value = undefined
       opened.value = false
@@ -166,6 +210,10 @@ watch(admin, granted => {
   boards.value = []
   catalogError.value = queueError.value = batchError.value = decisionError.value = receiptError.value = ''
   reason.value = target.value = selectionNotice.value = ''
+  completing.value = deciding.value = false
+  completeAttempt.value = editBase.value = undefined
+  completeBusy.value = batchLocked.value = false
+  completeError.value = ''
   invalidField.value = undefined
   batchReason.value = ''
   batchAttempt.value = undefined
@@ -212,13 +260,15 @@ async function importBatch() {
 
 function remember() {
   if (selected.value) drafts.set(selected.value.candidateId, {
-    action:action.value,reason:reason.value,target:target.value,
+    version:selected.value.version,action:action.value,reason:reason.value,target:target.value,
   })
 }
 function choose(candidate: Candidate) {
   remember()
+  completing.value = false
   selectionNotice.value = ''
-  const prior = drafts.get(candidate.candidateId)
+  const draft = drafts.get(candidate.candidateId)
+  const prior = draft?.version === candidate.version ? draft : undefined
   selected.value = candidate
   action.value = prior?.action ?? ''
   reason.value = prior?.reason ?? ''
@@ -228,7 +278,7 @@ function choose(candidate: Candidate) {
 }
 
 async function openDecision(candidate: Candidate) {
-  if (decisionAttempt.value || queueBusy.value || decisionBusy.value) return
+  if (decisionAttempt.value || editLocked.value || queueBusy.value || decisionBusy.value) return
   choose(candidate)
   opened.value = true
   await nextTick()
@@ -237,6 +287,7 @@ async function openDecision(candidate: Candidate) {
 }
 
 async function cancelDecision() {
+  if (editLocked.value) return
   const id = selected.value?.candidateId
   remember()
   opened.value = false
@@ -274,9 +325,13 @@ async function refreshReceipts() {
 
 async function decide(confirmed = false) {
   const candidate = selected.value
-  if (!admin.value || !candidate || decisionBusy.value || queueBusy.value || receiptBusy.value) return
+  if (!admin.value || !candidate || completing.value || decisionBusy.value || queueBusy.value || receiptBusy.value) return
   if (!decisionAttempt.value) {
     if (!action.value || queueError.value) return
+    if (action.value !== 'return' && !origin(candidate.originalUrl)) {
+      decisionError.value = '请先补全原文地址，或选择退回。'
+      return
+    }
     invalidField.value = action.value === 'link' && !/^[1-9][0-9]*$/.test(target.value) ? 'target'
       : !reason.value ? 'reason' : undefined
     if (invalidField.value) {
@@ -332,6 +387,81 @@ async function decide(confirmed = false) {
     if (hasAccess(version)) decisionBusy.value = false
   }
 }
+
+function openComplete() {
+  const candidate = selected.value
+  if (!candidate || editLocked.value || queueBusy.value) return
+  editBase.value = candidate
+  editTitle.value = candidate.title ?? ''
+  editSummary.value = candidate.summary ?? ''
+  editOriginalUrl.value = candidate.originalUrl ?? ''
+  editBoardId.value = candidate.boardId ?? ''
+  editSource.value = candidate.source ?? ''
+  editAttribution.value = candidate.attribution ?? ''
+  completeError.value = ''
+  completeInvalid.value = false
+  completing.value = true
+}
+
+async function submitComplete() {
+  const base = editBase.value
+  if (!admin.value || !base || completeBusy.value || queueBusy.value || outdated.value || queueError.value) return
+  if (!completeAttempt.value) {
+    completeError.value = ''
+    completeInvalid.value = !!editOriginalUrl.value && !origin(editOriginalUrl.value)
+    if (completeInvalid.value) return
+    if (!editTitle.value || !editBoardId.value) {
+      completeError.value = '请填写标题并选择板块。'
+      return
+    }
+    const data: Schema['CandidateEdit'] = {
+      version: base.version, title: editTitle.value, boardId: editBoardId.value,
+      summary: editSummary.value,
+    }
+    if (editOriginalUrl.value) data.originalUrl = editOriginalUrl.value
+    if (editSource.value) data.source = editSource.value
+    if (editAttribution.value) data.attribution = editAttribution.value
+    completeAttempt.value = { data, key: crypto.randomUUID() }
+  }
+  const version = accessVersion
+  const { data, key } = completeAttempt.value
+  completeBusy.value = true
+  completeError.value = ''
+  try {
+    const updated = await apiRequest<Candidate>('/candidates/' + base.candidateId, writeOptions('PUT', data, key))
+    if (!hasAccess(version)) return
+    completeAttempt.value = editBase.value = undefined
+    completing.value = false
+    const id = base.candidateId
+    drafts.delete(id)
+    action.value = reason.value = target.value = ''
+    if (updated.status === 'pending') {
+      selected.value = updated
+      candidates.value = candidates.value.map(c => c.candidateId === id ? updated : c)
+      selectionNotice.value = '已保存候选 #' + id + '，请核对最新的原文和匹配依据。'
+    } else {
+      candidates.value = candidates.value.filter(c => c.candidateId !== id)
+      selected.value = undefined
+      opened.value = false
+      selectionNotice.value = '候选 #' + id + (updated.status === 'merged'
+        ? ' 已合并至候选 #' + updated.mergedInto : ' 已关联已有原文')
+      if (updated.receiptIds?.length) {
+        relatedIds.value = updated.receiptIds
+        decisionResults.value = []
+        await refreshReceipts()
+        if (!hasAccess(version)) return
+      }
+    }
+    await loadQueue()
+  } catch (e) {
+    if (rejectAccess(e, version)) return
+    if (isWriteRejected(e)) completeAttempt.value = undefined
+    completeError.value = completeAttempt.value ? '保存结果暂未确认，请重试同一次补全。' : explain(e)
+    if (e instanceof ApiError && [404,409].includes(e.status)) await loadQueue()
+  } finally {
+    if (hasAccess(version)) completeBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -343,12 +473,16 @@ async function decide(confirmed = false) {
     </p>
     <template v-else>
       <nav aria-label="外链管理">
-        <button :aria-pressed="!importing" @click="importing=false">待审核</button>
-        <button :aria-pressed="importing" :disabled="!!decisionAttempt || decisionBusy" @click="importing=true">批量收录</button>
+        <button :aria-pressed="!importing && !deciding" :disabled="batchLocked" @click="importing=false; deciding=false">待审核</button>
+        <button :aria-pressed="deciding" :disabled="!!decisionAttempt || decisionBusy || editLocked || batchBusy" @click="importing=false; deciding=true">批量审核</button>
+        <button :aria-pressed="importing" :disabled="!!decisionAttempt || decisionBusy || editLocked || batchLocked" @click="importing=true; deciding=false">批量收录</button>
       </nav>
       <p v-if="catalogError" class="error" role="alert">
         板块加载失败。{{ catalogError }} <button type="button" @click="loadBoards">重试板块加载</button>
       </p>
+      <CandidateBatch v-show="deciding" :candidates="candidates" :loading="queueBusy" :load-error="queueError"
+        :cursor="activeCursor" :next="nextCursor" @refresh="loadQueue" @resolved="afterBatch"
+        @denied="denyBatch" @locked="batchLocked = $event" @cancel="deciding = false" />
       <section v-if="importing" class="panel seed" aria-labelledby="seed-heading">
         <h2 id="seed-heading">批量收录</h2>
         <form @submit.prevent="importBatch">
@@ -385,7 +519,7 @@ async function decide(confirmed = false) {
         </section>
       </section>
 
-      <template v-else>
+      <template v-else-if="!deciding">
         <p v-if="selectionNotice" class="notice" role="status">{{ selectionNotice }}</p>
         <p v-if="queueError" class="error" role="alert">{{ queueError }} <button @click="loadQueue()">重新加载</button></p>
         <section v-if="decisionResults.length" class="panel receipts" aria-labelledby="decision-results">
@@ -400,31 +534,66 @@ async function decide(confirmed = false) {
           <section class="panel queue" aria-labelledby="queue-heading">
             <div class="actions">
               <h2 id="queue-heading">待审核候选</h2>
-              <button class="plain" type="button" :disabled="queueBusy || decisionBusy" @click="loadQueue()">刷新队列</button>
+              <button class="plain" type="button" :disabled="queueBusy || decisionBusy || editLocked" @click="loadQueue()">刷新队列</button>
             </div>
             <p v-if="queueBusy" role="status" class="message">正在读取候选…</p>
             <p v-else-if="!candidates.length && !queueError" role="status" class="message">当前没有待审核候选。</p>
             <button v-for="item in candidates" :key="item.candidateId" class="candidate"
-              :id="'intake-decide-' + item.candidateId" type="button" :disabled="!!decisionAttempt || decisionBusy || queueBusy"
+              :id="'intake-decide-' + item.candidateId" type="button" :disabled="!!decisionAttempt || decisionBusy || queueBusy || editLocked"
               :aria-current="selected?.candidateId === item.candidateId"
               :aria-label="'裁定候选 #' + item.candidateId + ' ' + (item.title || '未填写标题')" @click="openDecision(item)">
               <small>#{{ item.candidateId }} · {{ board(item.boardId) }}</small>
               <strong>{{ item.title || '未填写标题' }}</strong>
-              <span>{{ origin(item.originalUrl) || item.attribution || '未提供有效网址' }}</span>
+              <span>{{ origin(item.originalUrl) || '未提供有效网址' }}<template v-if="item.attribution"> · {{ item.attribution }}</template></span>
               <em v-if="item.matches.length">{{ item.matches.length }} 篇相似原文</em>
             </button>
             <div v-if="activeCursor || nextCursor" class="actions pages">
-              <button v-if="activeCursor" :disabled="queueBusy || !!decisionAttempt || decisionBusy" @click="loadQueue('')">回到首批</button>
-              <button v-if="nextCursor" :disabled="queueBusy || !!decisionAttempt || decisionBusy" @click="loadQueue(nextCursor)">下一页 →</button>
+              <button v-if="activeCursor" :disabled="queueBusy || !!decisionAttempt || decisionBusy || editLocked" @click="loadQueue('')">回到首批</button>
+              <button v-if="nextCursor" :disabled="queueBusy || !!decisionAttempt || decisionBusy || editLocked" @click="loadQueue(nextCursor)">下一页 →</button>
             </div>
           </section>
 
           <form v-if="selected" class="panel review" aria-labelledby="decision-heading" novalidate @submit.prevent="decide()">
-            <button type="button" class="back plain" :disabled="!!decisionAttempt" @click="cancelDecision">← 返回队列</button>
+            <button type="button" class="back plain" :disabled="!!decisionAttempt || editLocked" @click="cancelDecision">← 返回队列</button>
             <div class="meta">候选 #{{ selected.candidateId }} · {{ board(selected.boardId) }}
               <span v-if="selected.sourceId">{{ sources.find(s=>s.id===selected?.sourceId)?.name || '内容源 #' + selected.sourceId }}</span>
             </div>
             <h2 id="decision-heading" ref="decisionHeading" tabindex="-1">{{ selected.title || '未填写标题' }}</h2>
+            <p v-for="input in selected.inputs" :key="input.receiptId" class="muted">
+              <template v-if="input.kind === 'harvest'">{{ input.sourceName }} · 采集任务 #{{ input.runId }} · </template>
+              回执 #{{ input.receiptId }}
+            </p>
+            <p v-if="selected.source">来源　{{ selected.source }}</p>
+            <button type="button" class="plain" :disabled="!!decisionAttempt || editLocked || queueBusy" @click="completing ? (completing = false) : openComplete()">{{ completing ? '收起补全' : '补全信息' }}</button>
+            <div v-if="completing" class="complete">
+              <p v-if="outdated" class="error" role="alert">
+                资料已更新到第 {{ selected.version }} 版，旧表单不能直接保存。请核对后重新载入。
+                <button type="button" @click="openComplete">放弃旧输入并载入最新资料</button>
+              </p>
+              <fieldset :disabled="editLocked || outdated">
+                <label>标题 <input v-model.trim="editTitle" required /></label>
+                <label>摘要 <textarea v-model.trim="editSummary" rows="2"></textarea></label>
+                <label>原文地址
+                  <input v-model.trim="editOriginalUrl" type="url" placeholder="https://…" :aria-invalid="completeInvalid" @input="completeInvalid = false" />
+                  <span v-if="completeInvalid" class="error">请输入有效的 http(s) 地址。</span>
+                </label>
+                <label>板块
+                  <select v-model="editBoardId" required>
+                    <option value="">未指定</option>
+                    <option v-for="board in boards" :key="board.id" :value="board.id">{{ board.name }}</option>
+                  </select>
+                </label>
+                <label>来源 <input v-model.trim="editSource" /></label>
+                <label>署名 <input v-model.trim="editAttribution" /></label>
+              </fieldset>
+              <div class="actions">
+                <button class="primary" type="button" :disabled="completeBusy || queueBusy || outdated || !!queueError" @click="submitComplete()">
+                  {{ completeAttempt && !completeBusy ? '重试补全' : '保存补全' }}
+                </button>
+              </div>
+              <p v-if="completeBusy" class="muted" role="status">正在保存…</p>
+              <p v-if="completeError && !outdated" class="error" role="alert">{{ completeError }}</p>
+            </div>
             <a v-if="origin(selected.originalUrl)" :href="selected.originalUrl" target="_blank" rel="noopener noreferrer nofollow">
               {{ origin(selected.originalUrl) }} · 阅读原文 ↗
             </a>
@@ -437,43 +606,46 @@ async function decide(confirmed = false) {
               <ul v-if="selected.matches.length" aria-label="相似原文">
                 <li v-for="match in selected.matches" :key="match.resourceId">
                   <div>{{ match.title }}<small>原文 #{{ match.resourceId }} · 相似度 {{ (match.similarity * 100).toFixed(1) }}%</small></div>
-                  <button type="button" :aria-pressed="action==='link' && target===match.resourceId" :disabled="!!decisionAttempt"
+                  <button type="button" :aria-pressed="action==='link' && target===match.resourceId" :disabled="!!decisionAttempt || completing || !origin(selected.originalUrl)"
                     @click="link(match.resourceId)">{{ action==='link' && target===match.resourceId ? '已选择' : '选择关联' }}</button>
                 </li>
               </ul>
               <p v-else class="muted">没有相似原文。</p>
             </div>
-            <label>裁定动作
-              <select v-model="action" required :disabled="!!decisionAttempt" @change="invalidField = undefined">
-                <option disabled value="">请选择裁定动作</option>
-                <option v-for="(label, value) in actions" :key="value" :value="value">{{ label }}</option>
-              </select>
-            </label>
-          <label v-if="action === 'link'">关联的原文编号
-            <input ref="targetInput" v-model.trim="target" list="intake-match-ids" inputmode="numeric"
-              required :disabled="!!decisionAttempt" :aria-invalid="invalidField === 'target'"
-              :aria-describedby="invalidField === 'target' ? 'intake-target-error' : undefined"
-              @input="invalidField = undefined" />
-            <span v-if="invalidField === 'target'" id="intake-target-error" class="error" role="alert">
-              请选择或输入有效的原文编号。
-            </span>
-            <datalist id="intake-match-ids">
-              <option v-for="match in selected.matches" :key="match.resourceId" :value="match.resourceId">{{ match.title }}</option>
-            </datalist>
-          </label>
-          <label>裁定理由
-            <textarea ref="reasonInput" v-model.trim="reason" required rows="3" :disabled="!!decisionAttempt"
-              :aria-invalid="invalidField === 'reason'"
-              :aria-describedby="invalidField === 'reason' ? 'intake-reason-error' : undefined"
-              @input="invalidField = undefined"></textarea>
-            <span v-if="invalidField === 'reason'" id="intake-reason-error" class="error" role="alert">请输入裁定理由。</span>
-          </label>
-          <div class="actions">
-            <button class="primary" type="submit" :disabled="!action || decisionBusy || queueBusy || receiptBusy || (!!queueError && !decisionAttempt)">
-              {{ decisionAttempt ? '重试裁定' : '核对裁定' }}
-            </button>
-            <button type="button" :disabled="!!decisionAttempt" @click="cancelDecision">返回队列</button>
-          </div>
+            <template v-if="!completing">
+              <label>裁定动作
+                <select v-model="action" required :disabled="!!decisionAttempt" @change="invalidField = undefined">
+                  <option disabled value="">请选择裁定动作</option>
+                  <option v-for="(label, value) in actions" :key="value" :value="value"
+                    :disabled="value !== 'return' && !origin(selected.originalUrl)">{{ label }}</option>
+                </select>
+              </label>
+              <label v-if="action === 'link'">关联的原文编号
+                <input ref="targetInput" v-model.trim="target" list="intake-match-ids" inputmode="numeric"
+                  required :disabled="!!decisionAttempt" :aria-invalid="invalidField === 'target'"
+                  :aria-describedby="invalidField === 'target' ? 'intake-target-error' : undefined"
+                  @input="invalidField = undefined" />
+                <span v-if="invalidField === 'target'" id="intake-target-error" class="error" role="alert">
+                  请选择或输入有效的原文编号。
+                </span>
+                <datalist id="intake-match-ids">
+                  <option v-for="match in selected.matches" :key="match.resourceId" :value="match.resourceId">{{ match.title }}</option>
+                </datalist>
+              </label>
+              <label>裁定理由
+                <textarea ref="reasonInput" v-model.trim="reason" required rows="3" :disabled="!!decisionAttempt"
+                  :aria-invalid="invalidField === 'reason'"
+                  :aria-describedby="invalidField === 'reason' ? 'intake-reason-error' : undefined"
+                  @input="invalidField = undefined"></textarea>
+                <span v-if="invalidField === 'reason'" id="intake-reason-error" class="error" role="alert">请输入裁定理由。</span>
+              </label>
+              <div class="actions">
+                <button class="primary" type="submit" :disabled="!action || decisionBusy || queueBusy || receiptBusy || (!!queueError && !decisionAttempt)">
+                  {{ decisionAttempt ? '重试裁定' : '核对裁定' }}
+                </button>
+                <button type="button" :disabled="!!decisionAttempt || editLocked" @click="cancelDecision">返回队列</button>
+              </div>
+            </template>
             <p v-if="decisionBusy" role="status">正在裁定…</p>
             <p v-if="decisionError" class="error" role="alert">{{ decisionError }}</p>
           </form>
@@ -546,4 +718,7 @@ dialog blockquote { margin: 16px 0; padding: 12px; background: var(--subtle); ma
   .back { display: block; margin-bottom: 14px }
   .review h2 { font-size: 19px }
 }
+.complete, .complete fieldset, .complete label { display: grid; gap: 10px; min-width: 0 }
+.complete { margin-top: 14px }
+.complete fieldset { border: 0; padding: 0; margin: 0 }
 </style>

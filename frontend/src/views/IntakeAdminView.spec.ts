@@ -32,7 +32,7 @@ it('imports a batch and reloads both candidate and receipt after a link decision
   const pending = { receiptId: '21', outcome: 'pending', candidateId: '3' }
   const linked = { receiptId: '21', outcome: 'linked', postId: '8' }
   const candidate = {
-    candidateId: '3', version: 1, status: 'pending', title: '待裁定', reason: '发现相似原文', attribution: '来源作者', receiptIds: ['21'],
+    candidateId: '3', version: 1, status: 'pending', originalUrl: 'https://example.org/a', title: '待裁定', reason: '发现相似原文', attribution: '来源作者', receiptIds: ['21'],
     matches: [{ resourceId: '7', title: '相似原文', similarity: 0.9 }],
   }
   let decided = false
@@ -108,7 +108,7 @@ it.each([
   const requests = vi.fn((path: string, options: RequestInit) => {
     if (path === '/api/v1/catalog') return answer({ boards: [] })
     if (path === '/api/v1/candidates?status=pending') return answer({
-      items: decided ? [] : [{ candidateId: '5', version: 1, status: 'pending', title: '待审核', reason: '需复核', matches: [] }],
+      items: decided ? [] : [{ candidateId: '5', version: 1, status: 'pending', originalUrl: 'https://example.org/b', title: '待审核', reason: '需复核', matches: [] }],
     })
     if (path === '/api/v1/candidates/5/decision') {
       expect(JSON.parse(String(options.body))).toEqual({ action, reason: '人工复核结果' })
@@ -336,4 +336,152 @@ it('keeps an unconfirmed desktop decision visible if the viewport narrows',async
     expect(view.get('.workspace').classes()).toContain('opened')
     expect(view.get('.review [type=submit]').text()).toBe('重试裁定')
   } finally {view.unmount();vi.unstubAllGlobals()}
+})
+
+const full = { ...sample, title: '旧标题', boardId: '1', originalUrl: 'https://example.org/old' }
+const newer = { ...full, title: '新标题', version: 2, originalUrl: 'https://example.org/new' }
+const batchTab = 'nav button:nth-child(2)'
+const submitBatch = '.batch .primary'
+
+it('requires a new selection and decision after a candidate version changes', async () => {
+  let current = full
+  const handler = vi.fn(async () => answer({ items: [current] }))
+  const view = await setupQueue(handler)
+  try {
+    await view.get(batchTab).trigger('click')
+    await view.get('.batch-list input').setValue(true)
+    await view.get('.batch-choice select').setValue('approve')
+    await view.get('.batch-choice textarea').setValue('原文 A')
+    await view.get('nav button:first-child').trigger('click')
+    current = newer
+    await view.get(refreshButton).trigger('click')
+    await flushPromises()
+    await view.get(batchTab).trigger('click')
+    expect(view.get<HTMLInputElement>('.batch-list input').element.checked).toBe(false)
+    expect(view.get('.batch-list').text()).toContain('重新核对')
+    await view.get('.batch-list input').setValue(true)
+    expect(view.get<HTMLSelectElement>('.batch-choice select').element.value).toBe('')
+    await view.get(submitBatch).trigger('click')
+    expect(handler).toHaveBeenCalledTimes(2)
+    await view.get('.batch .primary + button').trigger('click')
+    expect(handler).toHaveBeenCalledTimes(2)
+  } finally { view.unmount(); vi.unstubAllGlobals() }
+})
+
+it('blocks a stale editor after a 409 and reloads current fields only on explicit discard', async () => {
+  let current = full
+  const writes: RequestInit[] = []
+  const view = await setupQueue(async (path, init) => {
+    if (path === queuePath) return answer({ items: [current] })
+    writes.push(init)
+    current = newer
+    return answer({ message: '已更新' }, 409)
+  })
+  try {
+    await view.get('.review .plain:not(.back)').trigger('click')
+    await view.get('.complete textarea').setValue('修改摘要')
+    await view.get('.complete .primary').trigger('click')
+    await flushPromises()
+    expect(view.get('#decision-heading').text()).toBe('新标题')
+    expect(view.get<HTMLInputElement>('.complete input').element.value).toBe('旧标题')
+    expect(view.get('.complete .primary').attributes('disabled')).toBeDefined()
+    await view.get('.complete .primary').trigger('click')
+    expect(writes).toHaveLength(1)
+    await view.get('.complete [role=alert] button').trigger('click')
+    expect(view.get<HTMLInputElement>('.complete input').element.value).toBe('新标题')
+    expect(view.get<HTMLInputElement>('.complete input[type=url]').element.value).toBe(newer.originalUrl)
+  } finally { view.unmount(); vi.unstubAllGlobals() }
+})
+
+it('rejects an empty approval reason, then retries only the failed item with its draft', async () => {
+  let rows = [full, { ...full, candidateId: '8' }]
+  const requests: RequestInit[] = []
+  const view = await setupQueue(async (path, init) => {
+    if (path === queuePath) return answer({ items: rows })
+    requests.push(init)
+    if (requests.length === 1) {
+      rows = rows.slice(1)
+      return answer({ items: [
+        { candidateId: '3', result: { receiptId: '10', outcome: 'published' } },
+        { candidateId: '8', result: { code: 'UNAVAILABLE', message: '稍后重试' } },
+      ] })
+    }
+    rows = []
+    return answer({ items: [{ candidateId: '8', result: { receiptId: '11', outcome: 'returned' } }] })
+  })
+  try {
+    await view.get(batchTab).trigger('click')
+    for (const input of view.findAll('.batch-list input')) await input.setValue(true)
+    const [a,b] = view.findAll('.batch-choice')
+    await a.get('select').setValue('approve')
+    await a.get('textarea').setValue('  ')
+    await b.get('select').setValue('return')
+    await b.get('textarea').setValue('需补充')
+    await view.get(submitBatch).trigger('click')
+    expect(requests).toHaveLength(0)
+    await a.get('textarea').setValue('内容属实')
+    await view.get(submitBatch).trigger('click')
+    await flushPromises()
+    expect(view.findAll('.batch-choice')).toHaveLength(1)
+    expect(view.get<HTMLTextAreaElement>('.batch-choice textarea').element.value).toBe('需补充')
+    expect(view.get('.batch-results').text()).toContain('稍后重试')
+    await view.get(submitBatch).trigger('click')
+    await flushPromises()
+    expect(JSON.parse(String(requests[1].body)).items).toEqual([
+      { candidateId: '8', version: 1, decision: { action: 'return', reason: '需补充' } },
+    ])
+    expect(view.get('.batch-results').text()).toContain('回执 #10')
+    expect(view.get('.batch-results').text()).toContain('回执 #11')
+  } finally { view.unmount(); vi.unstubAllGlobals() }
+})
+
+it('replays the exact unknown batch and requires review for a conflict', async () => {
+  const writes: RequestInit[] = []
+  const view = await setupQueue(async (path, init) => {
+    if (path === queuePath) return answer({ items: [full] })
+    writes.push(init)
+    if (writes.length === 1) throw Error('lost')
+    return answer({ items: [{ candidateId: '3', result: { code: 'STATE_CONFLICT', message: '状态变化' } }] })
+  })
+  try {
+    await view.get(batchTab).trigger('click')
+    await view.get('.batch-list input').setValue(true)
+    await view.get('.batch-choice select').setValue('return')
+    await view.get('.batch-choice textarea').setValue('已核查')
+    await view.get(submitBatch).trigger('click')
+    await flushPromises()
+    expect(view.get('.batch-choice').attributes('disabled')).toBeDefined()
+    expect(view.get('nav button:first-child').attributes('disabled')).toBeDefined()
+    await view.get(submitBatch).trigger('click')
+    await flushPromises()
+    expect(writes).toHaveLength(2)
+    expect(writes[1].body).toBe(writes[0].body)
+    const key = (init: RequestInit) => new Headers(init.headers).get('Idempotency-Key')
+    expect(key(writes[1])).toBe(key(writes[0]))
+    expect(view.get<HTMLInputElement>('.batch-list input').element.checked).toBe(false)
+    expect(view.get('.batch-results').text()).toContain('审核冲突')
+  } finally { view.unmount(); vi.unstubAllGlobals() }
+})
+
+it('blocks publishing missing URLs and shows the surviving candidate after completion', async () => {
+  let merged = false
+  const view = await setupQueue(async (path) => {
+    if (path === queuePath) return answer({ items: merged ? [] : [{ ...sample, boardId: '1' }] })
+    merged = true
+    return answer({ ...full, status: 'merged', mergedInto: '22' })
+  })
+  try {
+    expect(view.get('.review option[value="approve"]').attributes('disabled')).toBeDefined()
+    await view.get(batchTab).trigger('click')
+    await view.get('.batch-list input').setValue(true)
+    for (const action of ['approve','link']) {
+      expect(view.get('.batch-choice option[value="' + action + '"]').attributes('disabled')).toBeDefined()
+    }
+    await view.get('nav button:first-child').trigger('click')
+    await view.get('.review .plain:not(.back)').trigger('click')
+    await view.get('.complete input[type=url]').setValue(full.originalUrl)
+    await view.get('.complete .primary').trigger('click')
+    await flushPromises()
+    expect(view.text()).toContain('已合并至候选 #22')
+  } finally { view.unmount(); vi.unstubAllGlobals() }
 })

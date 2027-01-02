@@ -42,6 +42,7 @@ watch(() => [route.fullPath, session.memberId], () => { open.value = false })
       <RouterLink to="/inbox">消息与举报</RouterLink>
       <RouterLink v-if="session.staff" to="/inbox#governance">举报管理</RouterLink>
       <RouterLink v-if="session.roles.includes('admin')" to="/admin/intake">外链管理</RouterLink>
+      <RouterLink v-if="session.roles.includes('admin')" to="/admin/harvest">采集历史</RouterLink>
       <button :disabled="leaving" @click="$emit('logout')">退出</button>
     </div>
   </div>

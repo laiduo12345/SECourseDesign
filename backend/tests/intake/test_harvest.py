@@ -69,6 +69,22 @@ def test_manual_contract_and_concurrent_replay(app, author, admin, sources, db):
     check_response(admin.post(PATH, headers=h), ROUTE, 403)
 
 
+def test_manual_blocks_distinct_requests_until_source_is_idle(admin, sources, db):
+    first = write_headers(admin, "first")
+    second = write_headers(admin, "second")
+    original = check_response(admin.post(PATH, headers=first), ROUTE, 202)
+    check_response(admin.post(PATH, headers=second), ROUTE, 409)
+    with db.begin():
+        db.execute(text("UPDATE harvest_runs SET status='running' WHERE id=1"))
+    check_response(admin.post(PATH, headers=second), ROUTE, 409)
+    replay = check_response(admin.post(PATH, headers=first), ROUTE, 202)
+    assert replay == dict(original, status="running")
+    with db.begin():
+        assert db.scalar(text("SELECT count(*) FROM harvest_runs")) == 1
+        db.execute(text("UPDATE harvest_runs SET status='completed' WHERE id=1"))
+    assert check_response(admin.post(PATH, headers=second), ROUTE, 202)["runId"] == "2"
+
+
 def test_concurrent_scans_latest_period_and_disable(app, sources, db):
     clock = FixtureClock()
     gate = Barrier(2)

@@ -64,7 +64,7 @@ def manual(request: Request, source: int, key: str) -> RunResult:
     with request.app.state.engine.begin() as db:
         member = _admin(db, request, key)
         enabled = db.scalar(
-            text("SELECT enabled FROM sources WHERE id=:id FOR SHARE"), {"id": source}
+            text("SELECT enabled FROM sources WHERE id=:id FOR UPDATE"), {"id": source}
         )
         recheck_writer(db, member, request)
         if enabled is None:
@@ -77,6 +77,16 @@ def manual(request: Request, source: int, key: str) -> RunResult:
             return RunResult(runId=str(run), status=status)
         if not enabled:
             raise Rejected(409, "STATE_CONFLICT", "停用来源无法采集。")
+        # Serialize manual submissions per source, including from different admins.
+        # A replay of the original key above must still return the original run.
+        if db.scalar(
+            text("""
+                SELECT 1 FROM harvest_runs
+                WHERE source_id=:source AND status IN ('queued', 'running') LIMIT 1
+            """),
+            {"source": source},
+        ):
+            raise Rejected(409, "STATE_CONFLICT", "该来源已有排队或进行中的采集任务，请刷新查看。")
         batch = f"manual/{member}/{sha256(key.encode()).hexdigest()}"
         run = enqueue(db, source, batch, member)
         result = RunResult(runId=str(run), status="queued")

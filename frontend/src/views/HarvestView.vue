@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ApiError, apiRequest, explain, writeOptions, type Schema } from '../api/client'
+import { ApiError, apiRequest, explain, isWriteRejected, writeOptions, type Schema } from '../api/client'
 import ReceiptSummary from '../components/ReceiptSummary.vue'
 import { useSession } from '../session'
 
@@ -8,8 +8,11 @@ type Run = Schema['RunsPage']['items'][number]
 type Source = Schema['Source']
 
 const session = useSession()
-const admin = computed(() => session.roles.includes('admin'))
+const denied = ref(false)
+const admin = computed(() => !denied.value && session.roles.includes('admin'))
 let accessVersion = 0
+let listRequest = 0
+let detailRequest = 0
 
 const statusLabel: Record<Schema['RunResult']['status'], string> = {
   queued: '排队中',
@@ -26,6 +29,7 @@ const initialOutcomeLabel: Record<Schema['RunItemsPage']['items'][number]['initi
 
 // 来源列表（筛选 + 名称映射 + 手动采集目标）
 const sources = ref<Source[]>([])
+const sourcesBusy = ref(false)
 const sourcesError = ref('')
 
 // 采集任务列表
@@ -43,7 +47,13 @@ const runItemsBusy = ref(false)
 const runItemsError = ref('')
 
 // 手动采集
-const harvestBusy = ref(false)
+const posting = ref('')
+const unconfirmed = new Map<string, string>()
+const source = computed(() => sources.value.find(s => s.sourceId === selectedSourceId.value))
+const active = computed(() => runs.value.some(row => row.sourceId === selectedSourceId.value &&
+  (row.run.status === 'running' || row.run.status === 'queued')))
+const canHarvest = computed(() => !!source.value?.config.enabled && !active.value &&
+  !posting.value && !runsBusy.value && !runsError.value)
 const harvestError = ref('')
 const harvestNotice = ref('')
 
@@ -56,6 +66,7 @@ onBeforeUnmount(() => { accessVersion++ })
 function rejectAccess(e: unknown, version: number) {
   if (!hasAccess(version)) return true
   if (!(e instanceof ApiError) || (e.status !== 401 && e.status !== 403)) return false
+  denied.value = true
   void session.restore()
   return true
 }
@@ -65,93 +76,149 @@ function sourceName(id: string) {
 }
 
 async function loadSources() {
-  if (!admin.value) return
+  if (!admin.value || sourcesBusy.value) return
   const version = accessVersion
+  sourcesBusy.value = true
   sourcesError.value = ''
   try {
-    const page = await apiRequest<Schema['SourcesPage']>('/sources')
-    if (hasAccess(version)) sources.value = page.items
+    const all: Source[] = []
+    let cursor: string | undefined
+    do {
+      const path = cursor ? '/sources?cursor=' + encodeURIComponent(cursor) : '/sources'
+      const page: Schema['SourcesPage'] = await apiRequest(path)
+      if (!hasAccess(version)) return
+      all.push(...page.items)
+      cursor = page.nextCursor
+    } while (cursor)
+    sources.value = all
   } catch (e) {
-    if (hasAccess(version)) sourcesError.value = explain(e)
+    if (!rejectAccess(e, version)) sourcesError.value = explain(e)
+  } finally {
+    if (hasAccess(version)) sourcesBusy.value = false
   }
 }
 
+function clearDetails() {
+  ++detailRequest
+  selectedRun.value = undefined
+  runItems.value = []
+  runItemsNext.value = undefined
+  runItemsError.value = ''
+  runItemsBusy.value = false
+}
+
+function changeSource() {
+  clearDetails()
+  runs.value = []
+  runsNext.value = undefined
+  harvestError.value = harvestNotice.value = ''
+  void loadRuns()
+}
+
+// When refreshing an expanded list, read through its previous boundary so a
+// newly queued run cannot push the selected batch off the visible pages.
 async function loadRuns(cursor = '') {
   if (!admin.value) return
   const version = accessVersion
+  const request = ++listRequest
+  const id = selectedSourceId.value
+  const current = () => hasAccess(version) && listRequest === request && id === selectedSourceId.value
   runsBusy.value = true
   runsError.value = ''
-  const query = new URLSearchParams()
-  if (selectedSourceId.value) query.set('sourceId', selectedSourceId.value)
-  if (cursor) query.set('cursor', cursor)
+  const end = cursor ? undefined : runs.value.at(-1)?.run.runId
+  const rows = cursor ? [...runs.value] : []
+  let next: string | undefined = cursor
   try {
-    const page = await apiRequest<Schema['RunsPage']>('/harvest-runs?' + query)
-    if (!hasAccess(version)) return
-    runs.value = cursor ? [...runs.value, ...page.items] : page.items
-    runsNext.value = page.nextCursor
+    do {
+      const query = new URLSearchParams()
+      if (id) query.set('sourceId', id)
+      if (next) query.set('cursor', next)
+      const page: Schema['RunsPage'] = await apiRequest('/harvest-runs?' + query)
+      if (!current()) return
+      rows.push(...page.items)
+      next = page.nextCursor
+      if (!end || page.items.some(row => row.run.runId === end)) break
+    } while (next)
+    runs.value = rows
+    runsNext.value = next
+    if (selectedRun.value) {
+      const updated = rows.find(row => row.run.runId === selectedRun.value?.run.runId)
+      if (updated) selectedRun.value = updated
+      else clearDetails()
+    }
   } catch (e) {
-    if (!rejectAccess(e, version)) runsError.value = explain(e)
+    if (current() && !rejectAccess(e, version)) runsError.value = explain(e)
   } finally {
-    if (hasAccess(version)) runsBusy.value = false
+    if (current()) runsBusy.value = false
   }
 }
 
-async function openRun(run: Run) {
+function openRun(run: Run) {
+  clearDetails()
   selectedRun.value = run
-  runItems.value = []
-  runItemsNext.value = undefined
-  await loadRunItems(run.run.runId)
+  void loadRunItems()
 }
 
-async function loadRunItems(runId = selectedRun.value?.run.runId, cursor = '') {
-  if (!admin.value || !runId) return
+async function loadRunItems(cursor = '') {
+  const id = selectedRun.value?.run.runId
+  if (!admin.value || !id) return
   const version = accessVersion
+  const request = ++detailRequest
+  const current = () => hasAccess(version) && detailRequest === request && selectedRun.value?.run.runId === id
   runItemsBusy.value = true
   runItemsError.value = ''
-  const query = new URLSearchParams()
-  if (cursor) query.set('cursor', cursor)
+  const keep = cursor ? 0 : runItems.value.length
+  const items = cursor ? [...runItems.value] : []
+  let next: string | undefined = cursor
   try {
-    const page = await apiRequest<Schema['RunItemsPage']>('/harvest-runs/' + runId + '/items?' + query)
-    if (!hasAccess(version)) return
-    runItems.value = cursor ? [...runItems.value, ...page.items] : page.items
-    runItemsNext.value = page.nextCursor
+    do {
+      const query = new URLSearchParams()
+      if (next) query.set('cursor', next)
+      const page: Schema['RunItemsPage'] = await apiRequest('/harvest-runs/' + id + '/items?' + query)
+      if (!current()) return
+      items.push(...page.items)
+      next = page.nextCursor
+    } while (next && items.length < keep)
+    runItems.value = items
+    runItemsNext.value = next
   } catch (e) {
-    if (!rejectAccess(e, version)) runItemsError.value = explain(e)
+    if (current() && !rejectAccess(e, version)) runItemsError.value = explain(e)
   } finally {
-    if (hasAccess(version)) runItemsBusy.value = false
+    if (current()) runItemsBusy.value = false
   }
 }
 
-async function harvest() {
-  if (!admin.value || !selectedSourceId.value || harvestBusy.value) return
-  const version = accessVersion
-  harvestBusy.value = true
-  harvestError.value = ''
-  harvestNotice.value = ''
-  try {
-    await apiRequest('/sources/' + selectedSourceId.value + '/runs', writeOptions('POST', undefined, crypto.randomUUID()))
-    if (!hasAccess(version)) return
-    harvestNotice.value = '已排队采集，请刷新查看进度。'
-    await loadRuns()
-  } catch (e) {
-    if (rejectAccess(e, version)) return
-    harvestError.value = explain(e)
-  } finally {
-    if (hasAccess(version)) harvestBusy.value = false
-  }
+async function refresh() {
+  await Promise.all([loadRuns(), loadRunItems(), loadSources()])
 }
 
-async function retryRun(run: Run) {
-  if (!admin.value || run.run.status === 'running' || run.run.status === 'queued') return
+async function enqueue(row?: Run) {
+  if (!admin.value || posting.value || runsBusy.value) return
+  if (row ? row.run.status !== 'failed' : !canHarvest.value) return
   const version = accessVersion
-  runsError.value = ''
+  const path = row ? '/harvest-runs/' + row.run.runId + '/retry' : '/sources/' + selectedSourceId.value + '/runs'
+  const key = unconfirmed.get(path) ?? crypto.randomUUID()
+  unconfirmed.set(path, key)
+  posting.value = path
+  harvestError.value = harvestNotice.value = ''
   try {
-    await apiRequest('/harvest-runs/' + run.run.runId + '/retry', writeOptions('POST', undefined, crypto.randomUUID()))
+    const result = await apiRequest<Schema['RunResult']>(path, writeOptions('POST', undefined, key))
     if (!hasAccess(version)) return
-    await loadRuns()
+    unconfirmed.delete(path)
+    harvestNotice.value = (row ? '恢复原批次 ' + row.batchKey : '新采集任务 #' + result.runId) +
+      ' · ' + statusLabel[result.status] + '。请刷新查看最新进度。'
+    await refresh()
   } catch (e) {
     if (rejectAccess(e, version)) return
-    runsError.value = explain(e)
+    if (isWriteRejected(e)) {
+      unconfirmed.delete(path)
+      harvestError.value = explain(e)
+      if (e instanceof ApiError && e.status === 409) await refresh()
+    } else {
+      harvestError.value = '结果暂未确认，请刷新进度或重试同一操作。'
+    }
+  } finally {
+    if (hasAccess(version)) posting.value = ''
   }
 }
 
@@ -164,8 +231,11 @@ watch(admin, granted => {
   }
   sources.value = []
   runs.value = []
-  runItems.value = []
-  selectedRun.value = undefined
+  clearDetails()
+  runsNext.value = undefined
+  runsBusy.value = sourcesBusy.value = false
+  unconfirmed.clear()
+  posting.value = harvestNotice.value = ''
   selectedSourceId.value = ''
   sourcesError.value = runsError.value = runItemsError.value = harvestError.value = ''
 }, { immediate: true, flush: 'sync' })
@@ -174,20 +244,25 @@ watch(admin, granted => {
 <template>
   <main class="harvest">
     <header><h1>采集历史</h1></header>
-    <p v-if="!admin" class="error" role="alert">此页面仅管理员可访问。</p>
+    <p v-if="!admin" class="error" role="alert">此页面仅管理员可访问。
+      <button v-if="denied && session.roles.includes('admin')" @click="denied = false">重新加载</button>
+    </p>
 
     <template v-else>
       <section class="panel controls" aria-label="采集控制">
         <label>内容源
-          <select v-model="selectedSourceId" @change="loadRuns()">
+          <select v-model="selectedSourceId" :disabled="!!posting" @change="changeSource">
             <option value="">全部来源</option>
             <option v-for="source in sources" :key="source.sourceId" :value="source.sourceId">{{ source.config.name }}</option>
           </select>
         </label>
         <div class="actions">
-          <button class="primary" type="button" :disabled="!selectedSourceId || harvestBusy" @click="harvest">手动采集</button>
-          <button type="button" :disabled="runsBusy" @click="loadRuns()">刷新</button>
+          <button class="primary" type="button" :disabled="!canHarvest" @click="enqueue()">手动采集</button>
+          <button type="button" :disabled="runsBusy || !!posting" @click="refresh">刷新</button>
         </div>
+        <p v-if="posting" role="status">正在提交任务…</p>
+        <p v-else-if="active" role="status">该来源已有排队或进行中的任务，请刷新查看进度。</p>
+        <p v-else-if="source && !source.config.enabled" role="status">该来源已停用。</p>
         <p v-if="sourcesError" class="error" role="alert">{{ sourcesError }}</p>
         <p v-if="harvestNotice" class="notice" role="status">{{ harvestNotice }}</p>
         <p v-if="harvestError" class="error" role="alert">{{ harvestError }}</p>
@@ -204,14 +279,14 @@ watch(admin, granted => {
               <span class="status" :class="run.run.status">{{ statusLabel[run.run.status] }}</span>
               <strong>{{ sourceName(run.sourceId) }}</strong>
               <small>批次 {{ run.batchKey }} · 重试 {{ run.retries }} 次</small>
-              <span class="counts">新增 {{ run.added }} · 重复 {{ run.duplicates }} · 待审 {{ run.pending }} · 失败 {{ run.failed }}</span>
+              <span class="counts">首次统计 · 新增 {{ run.added }} · 重复 {{ run.duplicates }} · 待审 {{ run.pending }} · 失败 {{ run.failed }}</span>
               <small v-if="run.failure" class="failure">失败原因：{{ run.failure }}</small>
             </button>
-            <button v-if="run.run.status === 'failed'" type="button" @click="retryRun(run)">重跑</button>
+            <button v-if="run.run.status === 'failed'" type="button" :disabled="!!posting || !!runsError || sources.some(s => s.sourceId === run.sourceId && !s.config.enabled)" @click="enqueue(run)">重跑</button>
           </li>
         </ul>
         <div v-if="runsNext" class="actions">
-          <button type="button" :disabled="runsBusy" @click="loadRuns(runsNext)">下一页 →</button>
+          <button type="button" :disabled="runsBusy || !!posting" @click="loadRuns(runsNext)">下一页 →</button>
         </div>
       </section>
       <p v-else class="muted">暂无采集任务。</p>
@@ -234,7 +309,7 @@ watch(admin, granted => {
         </ul>
         <p v-else class="muted">该批次暂无条目。</p>
         <div v-if="runItemsNext" class="actions">
-          <button type="button" :disabled="runItemsBusy" @click="loadRunItems(undefined, runItemsNext)">下一页 →</button>
+          <button type="button" :disabled="runItemsBusy" @click="loadRunItems(runItemsNext)">下一页 →</button>
         </div>
       </section>
     </template>

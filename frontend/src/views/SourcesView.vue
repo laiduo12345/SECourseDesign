@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ApiError, apiRequest, explain, writeOptions, type Schema } from '../api/client'
+import { ApiError, apiRequest, explain, isWriteRejected, writeOptions, type Schema } from '../api/client'
 import { useSession } from '../session'
 
 type Source = Schema['Source']
@@ -8,8 +8,27 @@ type SourceInput = Schema['SourceInput']
 type Suggestion = Schema['Suggestion']
 
 const session = useSession()
-const admin = computed(() => session.roles.includes('admin'))
+const denied = ref(false)
+const admin = computed(() => !denied.value && session.roles.includes('admin'))
 let accessVersion = 0
+let sourcesRequest = 0
+let suggestionsRequest = 0
+// A timeout can arrive after commit. Match the target and payload before reusing a key.
+const attempts = new Map<string, { body: string; key: string }>()
+async function write<T>(path: string, method: 'POST' | 'PUT', data: SourceInput | Suggestion) {
+  const body = JSON.stringify(data)
+  const prior = attempts.get(path)
+  const attempt = prior?.body === body ? prior : { body, key: crypto.randomUUID() }
+  attempts.set(path, attempt)
+  try {
+    const result = await apiRequest<T>(path, writeOptions(method, data, attempt.key))
+    if (attempts.get(path) === attempt) attempts.delete(path)
+    return result
+  } catch (e) {
+    if (isWriteRejected(e) && attempts.get(path) === attempt) attempts.delete(path)
+    throw e
+  }
+}
 
 // 来源列表
 const sources = ref<Source[]>([])
@@ -59,6 +78,7 @@ onBeforeUnmount(() => { accessVersion++ })
 function rejectAccess(e: unknown, version: number) {
   if (!hasAccess(version)) return true
   if (!(e instanceof ApiError) || (e.status !== 401 && e.status !== 403)) return false
+  denied.value = true
   void session.restore()
   return true
 }
@@ -77,38 +97,40 @@ async function loadBoards() {
 async function loadSources(cursor = '') {
   if (!admin.value) return
   const version = accessVersion
+  const request = ++sourcesRequest
   sourcesBusy.value = true
   sourcesError.value = ''
   const query = new URLSearchParams()
   if (cursor) query.set('cursor', cursor)
   try {
     const page = await apiRequest<Schema['SourcesPage']>('/sources?' + query)
-    if (!hasAccess(version)) return
+    if (!hasAccess(version) || request !== sourcesRequest) return
     sources.value = cursor ? [...sources.value, ...page.items] : page.items
     sourcesNext.value = page.nextCursor
   } catch (e) {
-    if (!rejectAccess(e, version)) sourcesError.value = explain(e)
+    if (request === sourcesRequest && !rejectAccess(e, version)) sourcesError.value = explain(e)
   } finally {
-    if (hasAccess(version)) sourcesBusy.value = false
+    if (hasAccess(version) && request === sourcesRequest) sourcesBusy.value = false
   }
 }
 
 async function loadSuggestions(cursor = '') {
   if (!admin.value) return
   const version = accessVersion
+  const request = ++suggestionsRequest
   suggestionsBusy.value = true
   suggestionsError.value = ''
   const query = new URLSearchParams()
   if (cursor) query.set('cursor', cursor)
   try {
     const page = await apiRequest<Schema['SuggestionsPage']>('/source-suggestions?' + query)
-    if (!hasAccess(version)) return
+    if (!hasAccess(version) || request !== suggestionsRequest) return
     suggestions.value = cursor ? [...suggestions.value, ...page.items] : page.items
     suggestionsNext.value = page.nextCursor
   } catch (e) {
-    if (!rejectAccess(e, version)) suggestionsError.value = explain(e)
+    if (request === suggestionsRequest && !rejectAccess(e, version)) suggestionsError.value = explain(e)
   } finally {
-    if (hasAccess(version)) suggestionsBusy.value = false
+    if (hasAccess(version) && request === suggestionsRequest) suggestionsBusy.value = false
   }
 }
 
@@ -120,20 +142,23 @@ async function submitSuggestion() {
   suggestNotice.value = ''
   try {
     const data: Suggestion = { url: suggestionUrl.value, reason: suggestionReason.value }
-    await apiRequest('/source-suggestions', writeOptions('POST', data, crypto.randomUUID()))
+    await write('/source-suggestions', 'POST', data)
     if (!hasAccess(version)) return
     suggestNotice.value = '建议已提交，谢谢。'
     suggestionUrl.value = ''
     suggestionReason.value = ''
+    if (admin.value) void loadSuggestions()
   } catch (e) {
-    if (rejectAccess(e, version)) return
-    suggestError.value = explain(e)
+    if (!hasAccess(version)) return
+    if (e instanceof ApiError && [401, 403].includes(e.status)) void session.restore()
+    suggestError.value = isWriteRejected(e) ? explain(e) : '提交结果暂未确认，保留原内容重试不会重复提交。'
   } finally {
     if (hasAccess(version)) suggestBusy.value = false
   }
 }
 
 function openForm(source?: Source) {
+  if (formOpen.value || formBusy.value || sourcesBusy.value) return
   editing.value = source ?? null
   const config = source?.config
   name.value = config?.name ?? ''
@@ -155,8 +180,8 @@ async function saveSource() {
   const reputationNum = Number(reputation.value)
   const intervalNum = Number(intervalMinutes.value)
   invalidField.value = !/^https?:\/\/\S+$/.test(feedUrl.value) ? 'feedUrl'
-    : !Number.isInteger(intervalNum) || intervalNum <= 0 ? 'intervalMinutes'
-    : !Number.isInteger(reputationNum) || reputationNum < 0 ? 'reputation'
+    : !/^\d+$/.test(intervalMinutes.value) || intervalNum < 1 || intervalNum > 2147483647 ? 'intervalMinutes'
+    : !/^\d+$/.test(reputation.value) || reputationNum > 100 ? 'reputation'
     : ''
   if (invalidField.value) return
 
@@ -170,21 +195,19 @@ async function saveSource() {
     domain: domain.value,
     reputation: reputationNum,
     intervalMinutes: intervalNum,
+    defaultBoardId: defaultBoardId.value || null,
     enabled: enabled.value,
     policy: editing.value ? policy.value : 'review',
   }
-  if (defaultBoardId.value) body.defaultBoardId = defaultBoardId.value
 
   try {
-    const key = crypto.randomUUID()
-    if (editing.value) {
-      await apiRequest('/sources/' + editing.value.sourceId, writeOptions('PUT', body, key))
-    } else {
-      await apiRequest('/sources', writeOptions('POST', body, key))
-    }
+    const saved = editing.value
+      ? await write<Source>('/sources/' + editing.value.sourceId, 'PUT', body)
+      : await write<Source>('/sources', 'POST', body)
     if (!hasAccess(version)) return
+    sources.value = sources.value.map(row => row.sourceId === saved.sourceId ? saved : row)
     formOpen.value = false
-    await Promise.all([loadSources(), loadSuggestions()])
+    await loadSources()
   } catch (e) {
     if (rejectAccess(e, version)) return
     formError.value = explain(e)
@@ -194,29 +217,36 @@ async function saveSource() {
 }
 
 async function toggleSource(source: Source) {
-  if (!admin.value) return
+  if (!admin.value || formOpen.value || formBusy.value || sourcesBusy.value) return
   const version = accessVersion
+  formBusy.value = true
+  sourcesError.value = ''
   try {
-    await apiRequest(
-      '/sources/' + source.sourceId,
-      writeOptions('PUT', { ...source.config, enabled: !source.config.enabled }, crypto.randomUUID()),
-    )
+    const saved = await write<Source>('/sources/' + source.sourceId, 'PUT', {
+      ...source.config, enabled: !source.config.enabled,
+    })
     if (!hasAccess(version)) return
-    await loadSources()
+    sources.value = sources.value.map(row => row.sourceId === source.sourceId ? saved : row)
   } catch (e) {
     if (rejectAccess(e, version)) return
     sourcesError.value = explain(e)
+  } finally {
+    if (hasAccess(version)) formBusy.value = false
   }
 }
 
 watch(admin, granted => {
   accessVersion++
+  suggestBusy.value = false
   if (granted) {
     void loadBoards()
     void loadSources()
     void loadSuggestions()
     return
   }
+  sourcesBusy.value = suggestionsBusy.value = formBusy.value = false
+  for (const path of attempts.keys()) if (path !== '/source-suggestions') attempts.delete(path)
+  sourcesNext.value = suggestionsNext.value = undefined
   sources.value = []
   suggestions.value = []
   formOpen.value = false
@@ -233,10 +263,10 @@ watch(admin, granted => {
       <p class="muted">填写你希望收录的订阅源与理由，管理员审核后决定是否启用。</p>
       <form @submit.prevent="submitSuggestion">
         <label>订阅地址
-          <input v-model.trim="suggestionUrl" type="url" pattern="https?://\S+" required placeholder="https://example.org/feed.xml" />
+          <input :disabled="suggestBusy" v-model.trim="suggestionUrl" type="url" pattern="https?://\S+" required placeholder="https://example.org/feed.xml" />
         </label>
         <label>建议理由
-          <textarea v-model.trim="suggestionReason" required rows="2" placeholder="这个来源为什么值得收录？"></textarea>
+          <textarea :disabled="suggestBusy" v-model.trim="suggestionReason" required rows="2" placeholder="这个来源为什么值得收录？"></textarea>
         </label>
         <button class="primary" type="submit" :disabled="suggestBusy">提交建议</button>
       </form>
@@ -244,13 +274,18 @@ watch(admin, granted => {
       <p v-if="suggestError" class="error" role="alert">{{ suggestError }}</p>
     </section>
 
+    <p v-if="denied && session.roles.includes('admin')" role="alert">
+      无法访问来源管理。<button type="button" @click="denied = false">重新加载</button>
+    </p>
     <template v-if="admin">
       <section class="panel" aria-labelledby="sources-heading">
         <div class="actions">
           <h2 id="sources-heading">订阅源</h2>
-          <button class="primary" type="button" :disabled="formOpen" @click="openForm()">新建来源</button>
+          <button class="primary" type="button" :disabled="formOpen || formBusy || sourcesBusy" @click="openForm()">新建来源</button>
         </div>
-        <p v-if="sourcesError" class="error" role="alert">{{ sourcesError }}</p>
+        <p v-if="sourcesError" class="error" role="alert">{{ sourcesError }}
+          <button type="button" :disabled="formOpen || formBusy || sourcesBusy" @click="loadSources()">刷新来源</button>
+        </p>
         <p v-if="sourcesBusy" class="muted" role="status">正在读取来源…</p>
         <ul v-else-if="sources.length" class="sources">
           <li v-for="source in sources" :key="source.sourceId">
@@ -263,20 +298,21 @@ watch(admin, granted => {
               <small class="url">{{ source.config.feedUrl }}</small>
             </div>
             <div class="actions">
-              <button type="button" @click="openForm(source)">编辑</button>
-              <button type="button" @click="toggleSource(source)">{{ source.config.enabled ? '停用' : '启用' }}</button>
+              <button type="button" :disabled="formOpen || formBusy" @click="openForm(source)">编辑</button>
+              <button type="button" :disabled="formOpen || formBusy" @click="toggleSource(source)">{{ source.config.enabled ? '停用' : '启用' }}</button>
             </div>
           </li>
         </ul>
         <p v-else class="muted">暂无订阅源。</p>
         <div v-if="sourcesNext" class="actions">
-          <button type="button" :disabled="sourcesBusy" @click="loadSources(sourcesNext)">下一页 →</button>
+          <button type="button" :disabled="sourcesBusy || formBusy" @click="loadSources(sourcesNext)">下一页 →</button>
         </div>
       </section>
 
       <section v-if="formOpen" class="panel" aria-labelledby="form-heading">
         <h2 id="form-heading">{{ editing ? '编辑来源' : '新建来源' }}</h2>
-        <form @submit.prevent="saveSource">
+        <p v-if="boardsError" class="error" role="alert">{{ boardsError }} <button @click="loadBoards">重试加载板块</button></p>
+        <form @submit.prevent="saveSource" :inert="formBusy">
           <label>显示名称 <input v-model.trim="name" required /></label>
           <label>订阅地址
             <input v-model.trim="feedUrl" type="url" pattern="https?://\S+" required
@@ -302,12 +338,12 @@ watch(admin, granted => {
             <label>采集间隔（分钟）
               <input v-model.trim="intervalMinutes" inputmode="numeric"
                 :aria-invalid="invalidField === 'intervalMinutes'" @input="invalidField = ''" />
-              <span v-if="invalidField === 'intervalMinutes'" class="error">请输入正整数分钟数。</span>
+              <span v-if="invalidField === 'intervalMinutes'" class="error">请输入 1 至 2147483647 之间的整数。</span>
             </label>
             <label>来源信誉（0-100）
               <input v-model.trim="reputation" inputmode="numeric"
                 :aria-invalid="invalidField === 'reputation'" @input="invalidField = ''" />
-              <span v-if="invalidField === 'reputation'" class="error">请输入不小于 0 的整数。</span>
+              <span v-if="invalidField === 'reputation'" class="error">请输入 0 至 100 之间的整数。</span>
             </label>
           </div>
           <template v-if="editing">

@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from backend.app.featured_lists import main, publish_list
+from backend.app.reading.models import VoteResult
 from backend.tests.community.helpers import assert_contract, check_response
 from backend.tests.contract import PREFIX
 from backend.tests.curation.test_features import (
@@ -24,6 +25,15 @@ from backend.tests.curation.test_features import (
 from backend.tests.drafts.helpers import write_headers
 
 FILTER = "/me/filters/{postId}"
+
+
+def test_vote_receipt_is_stable_across_database_time_zones():
+    def receipt(timestamp):
+        return VoteResult.model_validate(
+            {"status": "effective", "acceptedAt": timestamp}
+        ).model_dump(mode="json")
+
+    assert receipt("2026-12-30T08:00:00+08:00") == receipt("2026-12-30T00:00:00Z")
 
 
 def publish(db, clock, key="first", limit=None):
